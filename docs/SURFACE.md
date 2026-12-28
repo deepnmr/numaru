@@ -79,6 +79,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 |---|---|
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
 | `/code-review` | Work by the code-review skill; a request after it is optional. |
+| `/coding-agent-sessions` | Work by the coding-agent-sessions skill; a request after it is optional. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
 | `/dag-library` | Work by the dag-library skill; a request after it is optional. |
 | `/data-scientist` | Work by the data-scientist skill: /data-scientist <request>. |
@@ -88,6 +89,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/facts` | Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again. |
 | `/frontend` | Work by the frontend skill; a request after it is optional. |
 | `/git-master` | Work by the git-master skill; a request after it is optional. |
+| `/give-me-tips` | Work by the give-me-tips skill; a request after it is optional. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |
 | `/hyperplan` | Work by the hyperplan skill: /hyperplan <request>. |
@@ -100,6 +102,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/memory` | Show what the memory of this project holds. unlock [--force] removes a git lock a crash left behind. |
 | `/memory-repository` | Keep a copy of the memory elsewhere: set <url>, unset, status or push. The copy is only written to. |
 | `/models` | Show model chains and main fallback models. |
+| `/onboarding` | Work by the onboarding skill; a request after it is optional. |
 | `/people` | Show whom the memory knows: [name] [--all] [--ask "question"]. |
 | `/plan` | Research, write and review a project plan. |
 | `/plan-work` | Work by the plan-work skill: /plan-work <request>. |

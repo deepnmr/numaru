@@ -13,7 +13,7 @@ numaru was written from scratch. Before writing it, the authors read what these 
 The Kibitzer feature follows what the feature of that name does in omo: its limits and timings are the same, its code and
 prompt text were written for numaru. The same is true of the messages between sessions (src/thread), the panel (src/panel),
 the formatting after edits (src/edits), the model profiles and the search on X. The skills programming, data-scientist and
-the runtime references of debugging follow the rules, numbers and checks of the skills of those names in kbsi; their text,
+the runtime references of debugging, coding-agent-sessions, give-me-tips and onboarding follow the rules, numbers and checks of the skills of those names in kbsi; their text,
 examples and scripts were written for numaru.
 - go-claude-code-comment-checker (MIT License, code-yeongyu): the check of new comments (src/edits/comments.ts) follows what
   this program reports and leaves out. The search for comments and the text for the agent were written for numaru.

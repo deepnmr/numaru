@@ -3,7 +3,7 @@
 터미널에서 쓰는 코딩 에이전트의 작업 층입니다. mitdol(밑돌) 엔진 위에서 돌고, `nmr` 로 시작합니다.
 하위 에이전트, 모델 배정, 할 일과 목표, 세션이 끝나도 남는 메모, 세션끼리 주고받는 메시지, 코드 도구, 고칠 때마다 하는 검사, 진행 상황 패널, 웹·브라우저 도구, 기본 권한 규칙을 더합니다.
 
-초기 판(2026.12.29-1)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
+초기 판(2026.12.29-2)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
 [알려진 한계](docs/KNOWN-LIMITS.ko.md)를 먼저 읽어 주세요.
 
 ## 필요한 것
@@ -85,6 +85,9 @@ nmr
 | `/frontend` | 웹 페이지를 디자인하고 만들고 다듬습니다. 먼저 `DESIGN.md` 를 쓰고, 스타일 안내와 브랜드 디자인 69개에서 골라, Lighthouse 로 재고 `/visual-qa` 로 봅니다 |
 | `/programming <요청>` | Python·Rust·TypeScript·Go 를 엄격하게 씁니다. 먼저 그 언어의 규칙을 읽고, 자체 검사기와 검토 고리로 확인합니다 |
 | `/data-scientist <질문>` | CSV·Parquet·JSON 파일에 대한 질문에, 살아 있는 Python 세션의 DuckDB·Polars 로 답하고 직접 확인한 그림을 그립니다 |
+| `/coding-agent-sessions` | 이 컴퓨터에 있는 코딩 에이전트 28종(numaru, Claude Code, Codex, OpenCode 등)의 세션을 찾고 읽습니다. 읽기만 하며, 읽은 내용은 대화와 모델 제공자에게 갑니다 |
+| `/give-me-tips` | numaru 가 보여 준 줄이나 기능을 설치된 소스에서 찾아 설명합니다 |
+| `/onboarding` | 처음 쓰는 사람과의 첫 대화입니다. 둘러보기, 다른 에이전트의 설정 옮겨 오기, 지난 세션, 절약 추정, 기억, `AGENTS.md`. 스스로 시작하지 않습니다 |
 | `/hyperplan <요청>` | 입장이 서로 다른 도우미 다섯이 세 차례 다투고, 살아남은 것으로 별도의 계획 담당이 계획을 씁니다. 모델을 15번 넘게 부릅니다 |
 | `/init-deep` | `AGENTS.md` 를 씁니다. 프로젝트에 하나, 필요한 폴더마다 하나입니다. 큰 프로젝트는 도우미들이 나눠 읽습니다 |
 | `/refactor <대상>` | 시험으로 확인하며 작은 단계로 구조를 바꿉니다 |
@@ -107,6 +110,7 @@ nmr
 - `/programming` 의 Python 검사기는 Python 3.10 이상이 필요하고, TypeScript 검사기는 프로젝트의 `typescript` 를 씁니다. 컴파일러나 도구를 직접 깔지 않고 명령을 알려 줍니다.
 - `/data-scientist` 는 `python3` 가 필요합니다. 패키지는 `~/.cache/numaru-data-scientist` 에 받거나 `uv run` 으로 씁니다. uv 를 스스로 깔지 않습니다.
 - `/debugging` 에 런타임마다(Python, Node, Bun, Rust, Go, 네이티브 프로그램, macOS·리눅스 도구) 참고 자료와, 프로그램이 어떻게 묶였는지 알아내고 모듈을 잘라 내는 `bytes.mjs` 가 생겼습니다.
+- `/coding-agent-sessions` 의 SQLite 저장소는 Node.js 22.19 이상이 필요합니다. `/onboarding` 의 절약 추정은 돌 때 `https://models.dev/api.json` 에서 가격을 받습니다.
 - `/visual-qa` 는 웹 페이지에 브라우저(`nmr browser install` 이나 설치된 Chrome), 터미널 프로그램에 `python3` 가 필요합니다.
 
 ## 기억
