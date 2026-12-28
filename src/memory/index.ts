@@ -272,8 +272,11 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         const { ui } = here();
         for (const result of results.filter(({ outcome }) => outcome === "merged").slice(0, 5)) {
           const files = `${result.paths.length} ${result.paths.length === 1 ? "file" : "files"}`;
-          ui.notify(`● Remembered on ${result.trigger === "dream" ? "dreaming" : "reflection"}: ${result.headline || result.paths.join(", ")} (${files}, ${shortSha(result.sha ?? "")})`);
+          const less = result.leftOut ? `; ${result.leftOut} left out, see /sleeptime` : "";
+          ui.notify(`● Remembered on ${result.trigger === "dream" ? "dreaming" : "reflection"}: ${result.headline || result.paths.join(", ")} (${files}, ${shortSha(result.sha ?? "")}${less})`);
         }
+        for (const result of results.filter(({ outcome, leftOut }) => outcome === "no_changes" && leftOut).slice(0, 5))
+          ui.notify(`● Kept nothing from the last ${result.trigger === "dream" ? "dream" : "reflection"}. ${result.detail ?? ""}`);
       }
       /** Single failures stay quiet. A series, and the pause that follows it, is told once per session. */
       function alarm(): void {

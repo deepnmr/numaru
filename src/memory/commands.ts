@@ -12,7 +12,7 @@ import type { Host } from "./index.ts";
 import { Journal, SessionFile } from "./journal.ts";
 import { findPerson, observationLine, parseCard, people, relations, sections } from "./people.ts";
 import { askPersona, initRequest, rememberRequest, unknownAnswer } from "./prompts.ts";
-import { redactUrl } from "./repo.ts";
+import { redactUrl, removeLock } from "./repo.ts";
 import { partOf, type Part, type Reserved } from "./schedule.ts";
 
 interface Parsed {
@@ -92,13 +92,19 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
       const locks = readdirSync(join(repo.dir, ".git"), { recursive: true }).map(String).filter((name) => name.endsWith(".lock"));
       if (locks.length === 0) return "No git lock is left behind.";
       const busy = isLocked(join(repo.runtime, "locks", "write"));
-      const young = locks.filter((name) => Date.now() - statSync(join(repo.dir, ".git", name)).mtimeMs < 60_000);
+      const seen = locks.map((name) => {
+        const { ino, mtimeMs } = statSync(join(repo.dir, ".git", name));
+        return { path: join(repo.dir, ".git", name), ino, changedAt: mtimeMs };
+      });
+      const young = seen.filter(({ changedAt }) => Date.now() - changedAt < 60_000);
       const active = host.tidy().schedule.state().active;
       if (busy || young.length > 0 || active) return `Kept: ${busy ? "a session is writing" : active ? "a memory job is running" : "the lock is younger than a minute"}. Try again later.`;
       const ask = `${locks.join(", ")} in ${repo.dir}/.git. Remove it only when no git command works on this memory.`;
       if (parsed.flags.get("force") !== true && !(context.ui.hasUI && (await context.ui.confirm("Remove the git lock?", ask)))) return `Kept: ${ask} Without a screen, add --force.`;
-      for (const name of locks) rmSync(join(repo.dir, ".git", name), { force: true });
-      return `Removed ${locks.join(", ")}.`;
+      // The question may have stood for long: only what was looked at goes.
+      const kept = isLocked(join(repo.runtime, "locks", "write")) ? locks : locks.filter((_name, i) => !removeLock(seen[i]!));
+      const removed = locks.filter((name) => !kept.includes(name));
+      return [...(removed.length ? [`Removed ${removed.join(", ")}.`] : []), ...(kept.length ? [`Kept ${kept.join(", ")}: in use since it was checked.`] : [])].join(" ");
     }
     if (parsed.words.length > 0) throw new MemoryError("Usage: /memory [unlock [--force]]");
     const head = repo.head()!;

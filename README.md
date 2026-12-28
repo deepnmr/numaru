@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-9: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-10: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -146,9 +146,10 @@ of each session, writes to it with the `memory` tool, and it is also kept up to 
   entries, broken links, skills nobody uses.
 
 **This costs model calls and sends masked conversation text to a model.** The jobs use the model category `quick`, or the
-model of your session when none is configured. Reflections and dreams are separate `nmr` processes with a shell; they work
-on a copy, may write only there (macOS sandbox; on Linux `bwrap` when installed, otherwise **without a sandbox**), and only
-what passes a check is merged. A dream started when you leave runs on after `nmr` has closed.
+model of your session when none is configured. Reflections and dreams are separate `nmr` processes without a shell; they
+change files only in a copy of the memory (a macOS sandbox, or `bwrap` on Linux when installed, holds them there as well). Each
+changed file is then checked: one that looks like it holds a password, is marked `read_only`, or lost most of its lines goes
+back to what it was, and the others are merged. A dream started when you leave runs on after `nmr` has closed.
 
 Look and steer: `/memory`, `/people`, `/search`, `/facts`, `/sleeptime` (state and settings), `/reflect`, `/dream`,
 `/remember <text>`, `/memfs` (backup, restore, reset), `/memory-repository` (a copy at an address of yours).

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ensurePrivateDir } from "../core/private-files.ts";
-import { holdsSecret, redactSecrets } from "../core/secrets.ts";
+import { holdsAssignment, holdsSecret, maskAssignments, redactSecrets } from "../core/secrets.ts";
 
 /** A refusal the model or the user can act on. */
 export class MemoryError extends Error {}
@@ -175,6 +175,27 @@ export function descriptionProblem(text: string): string | undefined {
   return undefined;
 }
 
+/** Repairs the one flaw of a header that has an obvious cure: a description that is too long or lacks its quotes. */
+export function repairDescription(text: string): string {
+  const lines = headerPattern.exec(text)?.[1]?.match(/^description:.*$/gm);
+  const raw = lines?.length === 1 ? lines[0]!.slice(12).trim() : "";
+  if (!raw || /^[>|]/.test(raw)) return text;
+  const given = unquote(raw);
+  if (given === undefined) return text;
+  let fitting = given;
+  if (given.length > maxDescription) {
+    fitting = "";
+    for (const char of given) {
+      if (fitting.length + char.length > maxDescription - 1) break;
+      fitting += char;
+    }
+    const space = given.lastIndexOf(" ", fitting.length);
+    fitting = `${(space > 0 ? given.slice(0, space) : fitting).trimEnd()}…`;
+  }
+  if (fitting === given && (given !== raw || plainSafe(given))) return text;
+  return text.replace(lines![0]!, () => `description: ${scalar(fitting)}`);
+}
+
 /** Paths whose front matter is part of the contract; notes of other folders may look as they like. */
 export const underContract = (path: string) => /^(?:(?:system|reference|people)\/.*\.md|skills\/.+\/SKILL\.md)$/.test(path);
 
@@ -201,17 +222,15 @@ export function headerProblem(text: string): string | undefined {
   return description === undefined ? "description is missing" : descriptionProblem(description);
 }
 
-const assignment = /\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\s*[=:]\s*[^\s"'<>,}\])]{6,256}/gi;
 // Characters that show nothing could split a secret so that no pattern sees it.
 const visible = (text: string) => text.replace(/[\p{Cf}\p{Cc}]/gu, (char) => ("\n\r\t".includes(char) ? char : "")).replaceAll("\u00a0", " ");
 
 /** True when a text must not become part of the history, which is kept and may be copied elsewhere. */
 export function secretLike(text: string): boolean {
   const seen = visible(text);
-  assignment.lastIndex = 0;
-  return holdsSecret(seen) || assignment.test(seen);
+  return holdsSecret(seen) || holdsAssignment(seen);
 }
-export const maskSecrets = (text: string): string => redactSecrets(text).text.replace(assignment, "[masked:assignment]");
+export const maskSecrets = (text: string): string => maskAssignments(redactSecrets(text).text);
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 export const shortHash = hash;

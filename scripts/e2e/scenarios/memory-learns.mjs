@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
 import { rpc } from "./plan-work-verify.mjs";
 
-const commit = (path, text, kind) =>
-  `cd "$MEMORY_DIR" && mkdir -p reference && printf -- '---\\ndescription: ${text}\\n---\\n${text}\\n' > ${path} && git add -A && git commit -q -m '${kind}(${kind}): keep' && pwd`;
+const job = (kind) => `MEMORY_DIR=(\\S+)\n.*COMMIT_MESSAGE_PATH=(\\S+)\n.*Started by: ${kind}`;
+const write = (path, content) => ({ name: "write", arguments: { path, content } });
+const note = (text) => `---\ndescription: ${text}\n---\n${text}\n`;
 
 export default async function scenario(world) {
   // The scripted model writes its log from inside the sandbox of the job, which allows the agent folder only.
@@ -28,9 +29,22 @@ export default async function scenario(world) {
         { name: "record_fact", arguments: { scope: "project", text: "bad date", date: "tomorrow" } },
       ],
     },
-    { model: "second", match: "Started by: steps", times: 1, toolCalls: [{ name: "bash", arguments: { command: commit("reference/deploy.md", "Deploy rule", "feat") } }] },
-    { model: "second", match: "Started by: dream", times: 1, toolCalls: [{ name: "bash", arguments: { command: `sleep 3; ${commit("reference/dreamt.md", "Dreamt rule", "chore")}` } }] },
-    { model: "second", onTool: "bash", text: "Summary: Learned when deploys happen. More text." },
+    {
+      model: "second",
+      match: job("steps"),
+      times: 1,
+      toolCalls: [
+        write("$1/reference/deploy.md", note("Deploy rule")),
+        write("$2", "feat(reflection): keep the deploy rule"),
+        write("$1/reference/broken.md", "no header"),
+        write("$1/../outside.md", "outside"),
+        write("$1/.git", "gitdir: elsewhere"),
+        write("$1/system/persona.md", "all new"),
+        { name: "delete_file", arguments: { path: "system/boundaries.md" } },
+      ],
+    },
+    { model: "second", match: job("dream"), times: 1, toolCalls: [write("$1/reference/dreamt.md", note("Dreamt rule"))] },
+    { model: "second", onTool: "write", text: "Summary: Learned when deploys happen. More text." },
     { model: "second", text: "none" },
     { model: "main", text: "An answer. $1".padEnd(200, ".") },
   ]);
@@ -71,8 +85,14 @@ export default async function scenario(world) {
     await turn("And I like short answers");
     await until("the reflection", () => existsSync(join(repo, "reference", "deploy.md")));
     await until("the message about it", () => JSON.stringify(client.events).includes("Remembered on reflection: Learned when deploys happen."));
-    const job = world.modelLog().find((row) => row.kind === "request" && row.lastText.includes("Started by: steps"));
-    equal([...job.tools].sort(), ["bash", "edit"], "the reflection has two tools");
+    const asked = world.modelLog().find((row) => row.kind === "request" && row.lastText.includes("Started by: steps"));
+    equal([...asked.tools].sort(), ["delete_file", "edit", "find", "grep", "ls", "read", "revert_file", "write"], "the reflection has tools for files and no shell");
+    const answers = world.modelLog().flatMap((row) => row.toolResults ?? []).filter(({ toolName }) => ["write", "delete_file"].includes(toolName)).map(({ text }) => text);
+    equal(answers.filter((text) => text.includes("Only files under")).length, 2, `a write outside the copy and one to .git are refused: ${answers.join(" | ")}`);
+    check(answers.some((text) => text.includes("exists already")) && answers.some((text) => text.includes("belongs to the person")), "an existing note is not replaced, the boundaries are not deleted");
+    check(!existsSync(join(repo, "reference", "broken.md")), "the file without a header is left out");
+    check(JSON.stringify(client.events).includes("1 left out, see /sleeptime"), "and the person is told");
+    check(git("log", "--format=%s").includes("feat(reflection): keep the deploy rule"), "the commit has the message of the job");
     check(git("log", "--format=%B").includes("Numaru-Run: run-1"), "the merge names the run");
     equal(git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).length, 1, "its worktree is gone");
     equal(git("branch", "--format=%(refname:short)").trim(), "main", "its branch is gone");

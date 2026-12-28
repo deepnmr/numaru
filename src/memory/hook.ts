@@ -1,10 +1,9 @@
 /**
- * The pre-commit check for commits that are made by hand or by a background job in a worktree. It lets the writer
- * repair a mistake at once; the full check of a job's work happens in `run.ts` before anything is merged.
+ * The pre-commit check for commits that are made by hand. It lets the writer repair a mistake at once.
+ * What a background job changed is checked in `screen.ts` before anything is merged.
  */
 export const preCommit = `#!/bin/sh
 # Written by numaru; restored by "/memfs repair".
-# mktemp alone ignores TMPDIR on macOS, and only that folder is open to a sandboxed job.
 bad=$(mktemp "\${TMPDIR:-/tmp}/numaru.XXXXXX") || exit 1
 trap 'rm -f "$bad"' EXIT
 git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r path; do
@@ -31,7 +30,7 @@ git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r path; do
   fi
 done
 git diff --cached --diff-filter=ACMR -U0 | grep '^+' |
-  grep -Eq '(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk-[A-Za-z0-9_-]{24}|xox[abprs]-[A-Za-z0-9-]{10}|PRIVATE KEY-----)' &&
+  grep -Eq '(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk-[A-Za-z0-9_-]{24}|[rs]k_(live|test)_[A-Za-z0-9]{16}|(gsk_|xai-|hf_)[A-Za-z0-9]{20}|xox[abprs]-[A-Za-z0-9-]{10}|PRIVATE KEY-----)' &&
   echo "  the change holds something that looks like a key; take it out" >> "$bad"
 if [ -s "$bad" ]; then
   echo "Memory was not committed:"

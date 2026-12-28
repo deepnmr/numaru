@@ -1,6 +1,7 @@
 // Who holds something: a pid alone is not enough, because the system hands the number out again.
 import { execFile, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { sep } from "node:path";
 
 export function processAlive(pid: number): boolean {
   try {
@@ -68,4 +69,25 @@ export function differentBirth(one: string, other: string): boolean {
   const [kind, moment] = [one.slice(0, one.indexOf(":")), Number(one.slice(one.indexOf(":") + 1))];
   if (kind !== other.slice(0, other.indexOf(":"))) return false;
   return kind === "ps" ? !sameSecond(moment, Number(other.slice(3))) : one !== other;
+}
+
+/** Whether a program of this name works in the folder or below it. Undefined when the system does not tell. */
+export function programIn(name: string, folder: string): boolean | undefined {
+  const root = realpathSync(folder);
+  const inside = (path: string) => path === root || path.startsWith(`${root}${sep}`);
+  if (process.platform === "linux")
+    return readdirSync("/proc").some((pid) => {
+      if (!/^\d+$/.test(pid)) return false;
+      try {
+        return readFileSync(`/proc/${pid}/comm`, "utf8").startsWith(name) && inside(readlinkSync(`/proc/${pid}/cwd`));
+      } catch {
+        // It has ended, or it is the process of another user, who cannot enter a private folder.
+        return false;
+      }
+    });
+  if (process.platform !== "darwin") return undefined;
+  const { error, signal, stdout, stderr } = spawnSync("/usr/sbin/lsof", ["-a", "-c", name, "-d", "cwd", "-Fn"], { timeout: 5000, encoding: "utf8" });
+  // It ends with 1 both when nothing was found and when it failed; only a failure has something to say.
+  if (error || signal || (!stdout && stderr.trim())) return undefined;
+  return stdout.split("\n").some((line) => line.startsWith("n") && inside(line.slice(1)));
 }

@@ -11,7 +11,7 @@ import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLi
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
 import type { JobResult, RunFacts } from "./jobs.ts";
 import { addExplicit, findPerson, newPerson, people, renderNewCard, type PeopleLimits, type Person } from "./people.ts";
-import { DirtyMemory, type Changes, type Repo } from "./repo.ts";
+import { DirtyMemory, GitLocked, type Changes, type Repo } from "./repo.ts";
 
 export const factsDeadlineMs = 15 * 60_000;
 const starvedMs = 24 * 3_600_000;
@@ -204,7 +204,7 @@ const day = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1)
 
 /**
  * Picks what one job can take. A conversation is worked through in order: when one of its parts has to wait, the later
- * ones wait too. Those that waited a day come first, then the newest. Parts are never cut.
+ * ones wait too. A part that stopped for good holds nobody up; every fact carries its own date, so it may follow later. Those that waited a day come first, then the newest. Parts are never cut.
  */
 export function selectBatch(
   queue: readonly Range[],
@@ -230,11 +230,12 @@ export function selectBatch(
   for (const group of ordered)
     for (const range of group) {
       const failure = held.get(key(range));
-      if (failure && (failure.state === "parked" || now < Date.parse(failure.nextAt ?? ""))) break;
+      if (failure?.state === "parked") continue;
+      if (failure && now < Date.parse(failure.nextAt ?? "")) break;
       const entry = { conversation: range.conversation, rows: rows(range) };
       if (Buffer.byteLength(text({ ...envelope, entries: [entry] })) > maxPayload) {
         result.tooLarge.push(range);
-        break;
+        continue;
       }
       if (Buffer.byteLength(text({ ...envelope, entries: [...payload.entries, entry] })) > maxPayload) break;
       payload.entries.push(entry);
@@ -386,7 +387,7 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
     queue.done(picked.ranges);
     return written ? "committed" : "none";
   } catch (error) {
-    const reason = error instanceof DirtyMemory ? "dirty" : error instanceof MemoryError && /secret/.test(error.message) ? "secret" : error instanceof Error && error.constructor.name === "LockTimeout" ? "lock" : "other";
+    const reason = error instanceof DirtyMemory ? "dirty" : error instanceof MemoryError && /secret/.test(error.message) ? "secret" : error instanceof GitLocked || (error instanceof Error && error.constructor.name === "LockTimeout") ? "lock" : "other";
     queue.failed(picked.ranges, run, reason, error instanceof Error ? error.message : String(error));
     return "failed";
   } finally {

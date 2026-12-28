@@ -98,7 +98,7 @@ export const guard: FeatureModule = {
         return { block: true, reason: "Private file path (deny)" };
       return undefined;
     });
-    // A memory job reads with its shell, which this rule cannot see.
+    // A memory job may know a file from a search, which this rule cannot see. Its work is checked before it is kept.
     readBeforeEdit(api, () => settings().readBeforeEdit && !process.env[memoryRole]);
     api.on("tool_result", (event) => {
       const { redact, extraPatterns } = settings();

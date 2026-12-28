@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FeatureModule, ModelRef, Session } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-files.ts";
-import { holdsSecret, redactSecrets } from "../core/secrets.ts";
+import { holdsSecret, maskAssignments, maskEnvironment, redactSecrets } from "../core/secrets.ts";
 import type { GuardService, KibitzerStateService, MemoryService, ModelsService } from "../services.ts";
 import { clip, createEvents } from "./events.ts";
 import { planQueries, rank, type Note } from "./rank.ts";
@@ -48,7 +48,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       if (process.env[kibitzerRole]) return;
       const settings = () => effective(shared.settings<Settings>("kibitzer"), api.context().session.cwd());
       const guard = () => (shared.hasService("guard") ? shared.service<GuardService>("guard") : undefined);
-      const mask = (text: string) => guard()?.redact(text).text ?? redactSecrets(text).text;
+      const mask = (text: string) => maskAssignments(maskEnvironment(guard()?.redact(text).text ?? redactSecrets(text).text));
       const secret = (text: string) => guard()?.holdsSecret(text) ?? holdsSecret(text);
       const memory = () => (shared.hasService("memory") ? shared.service<MemoryService>("memory") : undefined);
       const folder = () => join(shared.configRoot(), "kibitzer");

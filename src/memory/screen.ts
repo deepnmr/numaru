@@ -1,0 +1,184 @@
+// What a background job left in its worktree, on its way into the memory: committed for it, checked file by file, and
+// rewritten without the files that break a rule. One bad file must not cost the good ones.
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { headerPattern, headerProblem, maskSecrets, repairDescription, secretLike, underContract } from "./files.ts";
+import { git, type GitOptions, type Repo } from "./repo.ts";
+
+export type Kind = "reflection" | "dream";
+export interface LeftOut {
+  path: string;
+  reason: string;
+}
+export type Screened = { tip: string; paths: string[]; leftOut: LeftOut[] } | { refused: string };
+
+const maxMessage = 16 * 1024;
+const maxRounds = 3;
+const minLostLines = 50;
+const factsFolder = "notes/facts/";
+/** Trailers that only this program may write. */
+const ownTrailer = /^numaru-[a-z-]+:/i;
+/** A job that takes the name of the message file for a path in its worktree writes it to one of these. */
+const misplaced = ["commit-message.txt", "COMMIT_MESSAGE_PATH", "$COMMIT_MESSAGE_PATH"];
+
+/** The names come from the job, so none of them may act as a pattern. */
+const literal = (dir: string, args: readonly string[], options?: GitOptions) => git(dir, ["--literal-pathspecs", ...args], options);
+
+/** Commits the edits of a job, which has no git of its own. An emptied file is never meant as a deletion. */
+export function commitEdits(worktree: string, kind: Kind, messageFile: string): void {
+  const fields = literal(worktree, ["status", "--porcelain", "-z", "--untracked-files=all"]).stdout.split("\0");
+  const edits: { path: string; fresh: boolean }[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!;
+    if (field.length < 4) continue;
+    edits.push({ path: field.slice(3), fresh: field.startsWith("??") });
+    // A move carries its source as the next field.
+    if (/^[RC]/.test(field)) i++;
+  }
+  if (edits.length === 0) return;
+  let message = existsSync(messageFile) && lstatSync(messageFile).isFile() ? readFileSync(messageFile, "utf8") : "";
+  for (const { path, fresh } of edits) {
+    const file = join(worktree, path);
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile()) continue;
+    if (fresh && misplaced.includes(path)) {
+      message ||= readFileSync(file, "utf8");
+      rmSync(file);
+    } else if (info.size === 0) {
+      if (fresh) rmSync(file);
+      else literal(worktree, ["checkout", "--quiet", "HEAD", "--", path]);
+    } else if (underContract(path)) {
+      const text = readFileSync(file, "utf8");
+      const repaired = repairDescription(text);
+      if (repaired !== text) writeFileSync(file, repaired);
+    }
+  }
+  literal(worktree, ["add", "-A", "--", "."]);
+  if (literal(worktree, ["diff", "--cached", "--quiet"], { accept: "any" }).code === 0) return;
+  const said = maskSecrets(message.slice(0, maxMessage).replace(/\r\n?/g, "\n"))
+    .split("\n")
+    .filter((line) => !ownTrailer.test(line.trim()))
+    .join("\n")
+    .trim();
+  const wanted = said && !secretLike(said) ? said : `chore(${kind}): update memory`;
+  literal(worktree, ["commit", "--quiet", "--no-verify", "-F", "-"], { input: `${wanted}\n\nNumaru-Writer: ${kind}\n` });
+}
+
+interface Change {
+  path: string;
+  before: boolean;
+  after: boolean;
+  link: boolean;
+}
+const isLink = (mode: string) => mode === "120000" || mode === "160000";
+function changes(raw: string): Change[] {
+  const fields = raw.split("\0");
+  const found: Change[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [before = "", after = ""] = fields[i]!.slice(1).split(" ");
+    found.push({ path: fields[i + 1]!, before: before !== "000000", after: after !== "000000", link: isLink(after) });
+  }
+  return found;
+}
+
+const lines = (text: string | undefined) => new Set((text ?? "").split(/\r?\n/).filter((line) => line.trim()));
+/**
+ * Notes that were cut to less than half and lost most of their lines: a model that wants to add one line may write the
+ * whole file with only that line. A line that another changed note holds now was moved, not lost.
+ */
+function shrunk(changed: readonly Change[], before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): Map<string, string> {
+  const notes = changed
+    .filter((change) => change.after && change.path.endsWith(".md"))
+    .map(({ path }) => ({ path, old: lines(before.get(path)), now: lines(after.get(path)) }));
+  const found = new Map<string, string>();
+  for (let known = -1; known !== found.size; ) {
+    known = found.size;
+    // A note that goes back to its old text keeps no lines for the others.
+    const staying = notes.filter(({ path }) => !found.has(path));
+    const kept = new Set(staying.flatMap(({ now }) => [...now]));
+    for (const { path, old, now } of staying) {
+      if (now.size >= old.size / 2) continue;
+      const lost = [...old].filter((line) => !kept.has(line)).length;
+      if (lost >= minLostLines && lost > old.size / 2) found.set(path, `the change would lose ${lost} of ${old.size} lines; edit the note instead of rewriting it`);
+    }
+  }
+  return found;
+}
+
+/** Why each changed file of the tip may not stay, judged by what the memory held before. */
+function problems(repo: Repo, base: string, tip: string, kind: Kind, changed: readonly Change[]): Map<string, string> {
+  const paths = changed.map(({ path }) => path);
+  const [before, after] = [repo.texts(base, paths), repo.texts(tip, paths)];
+  const found = new Map<string, string>();
+  for (const change of changed) {
+    const { path } = change;
+    const [old, now] = [before.get(path), after.get(path)];
+    const header = old === undefined ? undefined : headerPattern.exec(old.replace(/\r\n?/g, "\n"))?.[1];
+    if (kind !== "dream" && path.startsWith(factsFolder)) found.set(path, `only the extraction of facts and dreams change ${factsFolder}`);
+    else if (path.endsWith(".md") && header !== undefined && /^read_only:[ \t]*["']?true["']?[ \t]*$/m.test(header)) found.set(path, "the note is marked read_only");
+    else if (path.endsWith(".md") && change.after && old && now === "") found.set(path, "the note would be empty; a note is deleted, not emptied");
+    else if (underContract(path) && now !== undefined) {
+      const problem = headerProblem(now);
+      // An old flaw the job did not touch is not its fault.
+      if (problem && (header === undefined || headerPattern.exec(now.replace(/\r\n?/g, "\n"))?.[1] !== header)) found.set(path, `invalid front matter: ${problem}`);
+    }
+  }
+  return found;
+}
+
+/** One commit on the base with everything but these files. A file that was moved goes back to where it was. */
+function rewrite(worktree: string, base: string, tip: string, without: ReadonlySet<string>, leftOut: readonly LeftOut[], kind: Kind): string {
+  const back = new Set(without);
+  const renames = literal(worktree, ["diff", "--name-status", "-M", "-z", base, tip, "--"]).stdout.split("\0");
+  for (let i = 0; i < renames.length; ) {
+    const moved = /^[RC]/.test(renames[i]!);
+    if (renames[i]!.startsWith("R") && without.has(renames[i + 2]!)) back.add(renames[i + 1]!);
+    i += moved ? 3 : 2;
+  }
+  const subject = maskSecrets(git(worktree, ["log", "-1", "--format=%s", tip]).stdout.trim());
+  literal(worktree, ["reset", "--quiet", "--soft", base]);
+  for (const path of back)
+    if (literal(worktree, ["cat-file", "-e", `${base}:${path}`], { accept: "any" }).code === 0) literal(worktree, ["checkout", "--quiet", base, "--", path]);
+    else literal(worktree, ["rm", "-rfq", "--ignore-unmatch", "--", path]);
+  if (literal(worktree, ["diff", "--cached", "--quiet", base, "--"], { accept: "any" }).code !== 0) {
+    const notes = leftOut.map((item) => `Numaru-Left-Out: ${JSON.stringify({ path: maskSecrets(item.path), reason: maskSecrets(item.reason) })}`);
+    literal(worktree, ["commit", "--quiet", "--no-verify", "-F", "-"], { input: [subject || `chore(${kind}): update memory`, "", `Numaru-Writer: ${kind}`, ...notes, ""].join("\n") });
+  }
+  return git(worktree, ["rev-parse", "--verify", "HEAD"]).stdout.trim();
+}
+
+/** Takes the files that break a rule out of the branch until the rest is sound. */
+export function screen(repo: Repo, worktree: string, base: string, start: string, kind: Kind): Screened {
+  const leftOut = new Map<string, string>();
+  const list = () => [...leftOut].map(([path, reason]) => ({ path, reason }));
+  let tip = start;
+  for (let round = 0; ; round++) {
+    const changed = changes(repo.run(["diff", "--raw", "--no-renames", "--no-abbrev", "-z", base, tip, "--"]).stdout);
+    if (changed.length === 0) return { tip: base, paths: [], leftOut: list() };
+    // The merge keeps the whole history of the branch, so every version on the way counts.
+    const commits = repo.run(["rev-list", "--reverse", `${base}..${tip}`]).stdout.split("\n").filter(Boolean);
+    const secrets = new Map<string, string>();
+    for (const sha of commits)
+      for (const { path, link } of changes(repo.run(["diff-tree", "-r", "-m", "--no-commit-id", "--no-renames", "--diff-filter=AMT", "--raw", "-z", sha]).stdout)) {
+        if (link) return { refused: `${maskSecrets(path)} is a link.` };
+        if (secretLike(path) || secretLike(repo.show(sha, path) ?? "")) secrets.set(path, "it holds something that looks like a secret");
+      }
+    const bad = problems(repo, base, tip, kind, changed);
+    if (kind !== "dream" && bad.size === 0 && secrets.size === 0) {
+      const paths = changed.map(({ path }) => path);
+      for (const [path, reason] of shrunk(changed, repo.texts(base, paths), repo.texts(tip, paths))) bad.set(path, reason);
+    }
+    if (bad.size === 0 && secrets.size === 0) return { tip, paths: changed.map(({ path }) => path), leftOut: list() };
+    if (round >= maxRounds) {
+      const [[path, reason]] = [...secrets, ...bad] as [[string, string]];
+      return { refused: `${maskSecrets(path)}: ${reason}` };
+    }
+    // A secret of an earlier commit may be gone from the tip: made one commit first, only what is still there counts.
+    if (commits.length === 1) for (const [path, reason] of secrets) bad.set(path, reason);
+    for (const [path, reason] of bad) if (!leftOut.has(path)) leftOut.set(path, reason);
+    tip = rewrite(worktree, base, tip, new Set(bad.keys()), list(), kind);
+  }
+}
+
+export const describeLeftOut = (leftOut: readonly LeftOut[]): string =>
+  `Left out ${leftOut.length} ${leftOut.length === 1 ? "change" : "changes"}: ${leftOut.map(({ path, reason }) => `${maskSecrets(path)} (${maskSecrets(reason)})`).join("; ")}`;

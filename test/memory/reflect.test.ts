@@ -62,14 +62,10 @@ test("enough answers start a reflection; its commit is checked, merged, announce
 });
 
 test("nothing is merged that breaks a rule, and the conversation stays open for another try", async () => {
-  const secret = ["gh", "p_", "a".repeat(36)].join("");
   const cases: [Work, string, string][] = [
     [() => ({ code: 1, stderr: "    at x\nTypeError: broken" }), "failed", "TypeError: broken"],
     [() => ({ code: 143, timedOut: true }), "timed_out", "The job ended"],
-    [({ worktree }) => (writeFileSync(join(worktree, "left.md"), "x"), {}), "dirty_uncommitted", "left.md"],
-    [keep("reference/a.md", "no header"), "failed", "front matter"],
-    [keep("notes/a.md", `x ${secret}`), "failed", "secret"],
-    [(spec, git) => (keep("notes/a.md", secret)(spec, git), git("rm", "-q", "notes/a.md"), git("commit", "-q", "-m", "gone"), {}), "failed", "secret"],
+    [({ worktree }) => (symlinkSync("/etc", join(worktree, "left")), {}), "failed", "link"],
     [({ worktree }, git) => (symlinkSync("/etc", join(worktree, "etc")), git("add", "-A"), git("commit", "-q", "--no-verify", "-m", "x"), {}), "failed", "link"],
     [(_spec, git) => (git("config", "user.name", "somebody"), {}), "failed", "administration"],
     ["lost" as never, "failed", "cut off"],

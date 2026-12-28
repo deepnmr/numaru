@@ -24,11 +24,11 @@ before numaru 0.1.1 has no record to compare with; the command says so and keeps
 
 ## Build a bundle from source
 
-For numaru 2026.12.29-9, use mitdol 2026.12.29-1 from commit `b6ca82c1eb13366df3f2d130d256cf88c23e9591` (`engine.pin`).
+For numaru 2026.12.29-10, use mitdol 2026.12.29-1 from commit `b6ca82c1eb13366df3f2d130d256cf88c23e9591` (`engine.pin`).
 Verify `mitdol-2026.12.29-1.tgz` before bundling: SHA-256 `70035c7fae98bf0a0ead55d69ccc709ed8adad568b270666bfa27b08aa22542b`.
 
 No network access is needed for a local bundle.
-Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.29-9]`.
+Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.29-10]`.
 The optional `--with-engine engine.tgz` embeds an engine distribution and an
 adapter that calls its published release installer. Its own files stay below
 `.numaru/engine/`; all numaru installation files stay below `.numaru/`.

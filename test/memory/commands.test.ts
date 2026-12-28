@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, searchSessions } from "../../src/memory/commands.ts";
 import { Journal } from "../../src/memory/journal.ts";
@@ -195,6 +195,15 @@ test("/memory unlock removes only an old lock nobody uses, after asking", async 
   fake.answers.confirm = true;
   expect(await say("memory", "unlock")).toBe("Removed index.lock.");
   expect(existsSync(lock)).toBe(false);
+  // While the question stands, another git takes the lock.
+  writeFileSync(lock, "");
+  execFileSync("touch", ["-t", "202001010000", lock]);
+  Object.defineProperty(fake.answers, "confirm", {
+    configurable: true,
+    get: () => (rmSync(lock), writeFileSync(lock, "new"), true),
+  });
+  expect(await say("memory", "unlock")).toContain("Kept index.lock");
+  expect(readFileSync(lock, "utf8")).toBe("new");
 });
 
 test("the prompt stays the same for the session; changes by others come as a hidden message", async () => {

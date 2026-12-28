@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { holdsSecret, redactSecrets } from "../../src/core/secrets.ts";
+import { holdsSecret, maskEnvironment, redactSecrets } from "../../src/core/secrets.ts";
 
 // Test values are built from parts so that this file itself holds no secret-shaped string.
 const join = (...parts: string[]) => parts.join("");
@@ -8,6 +8,10 @@ const samples: [string, string][] = [
   ["gitlab-token", join("gl", "pat-", "a".repeat(20))],
   ["npm-token", join("npm", "_", "a".repeat(36))],
   ["stripe-token", join("sk", "_live_", "a".repeat(24))],
+  ["stripe-token", join("rk", "_test_", "a".repeat(24))],
+  ["vendor-key", join("hf", "_", "a".repeat(24))],
+  ["vendor-key", join("gsk", "_", "a".repeat(24))],
+  ["vendor-key", join("xai", "-", "a".repeat(24))],
   ["slack-app-token", join("xapp", "-", "a".repeat(24))],
   ["aws-secret-key", join("aws_secret_access_key", " = ", "a".repeat(40))],
   [
@@ -74,4 +78,10 @@ test("an unterminated private key block is masked to the end", () => {
     text: "x [masked:private-key]",
     masked: 1,
   });
+});
+
+test("the value of a variable with a telling name is hidden, tool results keep it", () => {
+  const line = "DB_PASSWORD=hunter2 PORT=80 npm start";
+  expect(maskEnvironment(line)).toBe("DB_PASSWORD=[masked:environment] PORT=80 npm start");
+  expect(redactSecrets(line).masked).toBe(0);
 });

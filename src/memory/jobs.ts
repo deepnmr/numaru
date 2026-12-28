@@ -7,9 +7,11 @@ import type { Api, FeatureModule, ModelRef } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { launchInvocation, memoryRole } from "../core/launch.ts";
 import { writePrivateFile } from "../core/private-files.ts";
+import { baseVariable, confine, jobTools, kindVariable, messageVariable, withoutCredentials } from "./confine.ts";
 import { MemoryError } from "./files.ts";
 import { parseFact } from "./facts.ts";
 import { factsPersona } from "./prompts.ts";
+import type { Kind } from "./screen.ts";
 
 export const graceMs = 5000;
 const outputVariable = "NUMARU_MEMORY_OUT";
@@ -36,7 +38,7 @@ export const runFacts: RunFacts = ({ dir, input, output, model, deadlineMs, sign
   const { command, args, env } = launchInvocation("off", process.argv, ["--no-session"]);
   const child = spawn(command, [...args, ...common, "--offline", "--tools", "record_fact", "--system-prompt", persona, ...modelFlag(model), `@${input}`], {
     cwd: dir,
-    env: { ...env, [memoryRole]: "facts", [outputVariable]: output },
+    env: { ...withoutCredentials(env), [memoryRole]: "facts", [outputVariable]: output },
     stdio: ["ignore", "ignore", "pipe"],
     shell: false,
   });
@@ -142,8 +144,11 @@ export function sandboxed(
 export interface TidySpec {
   dir: string;
   worktree: string;
-  /** The shared git folder, which a commit in the worktree writes to. */
-  gitDir: string;
+  kind: Kind;
+  /** The commit the job starts from. */
+  base: string;
+  /** Where the job leaves the message for the commit that is made for it. */
+  message: string;
   agentDir: string;
   persona: string;
   task: string;
@@ -172,14 +177,14 @@ export const runTidy: RunTidy = (spec) => {
   writePrivateFile(task, spec.task);
   const session = join(spec.dir, "session");
   const temporary = join(spec.dir, "tmp");
-  for (const dir of [session, temporary]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const dir of [session, temporary, dirname(spec.message)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const { command, args, env } = launchInvocation("off", process.argv, []);
   let warning: string | undefined;
   const attempts = (spec.models.length > 0 ? spec.models : [undefined]).map((model) => {
     const wrapped = sandboxed(
       spec.sandbox,
-      { command, args: [...args, ...common, "--session-dir", session, "--tools", "bash,edit", "--system-prompt", persona, ...modelFlag(model), `@${task}`], cwd: spec.worktree },
-      { writable: [spec.worktree, spec.gitDir, spec.agentDir, session, temporary], hidden: spec.hidden, fixed: own.map((name) => join(spec.agentDir, name)) },
+      { command, args: [...args, ...common, "--session-dir", session, "--tools", jobTools.join(","), "--system-prompt", persona, ...modelFlag(model), `@${task}`], cwd: spec.worktree },
+      { writable: [spec.worktree, dirname(spec.message), spec.agentDir, session, temporary], hidden: spec.hidden, fixed: own.map((name) => join(spec.agentDir, name)) },
     );
     warning = wrapped.missing;
     return { command: wrapped.command, args: wrapped.args, model: model && `${model.provider}/${model.id}` };
@@ -187,12 +192,12 @@ export const runTidy: RunTidy = (spec) => {
   const file = join(spec.dir, "supervise.json");
   writePrivateFile(
     file,
-    JSON.stringify({ dir: spec.dir, cwd: spec.worktree, attempts, deadlineAt: spec.deadlineAt, graceMs, blocked: blockedPattern, env: { ...spec.env, TMPDIR: temporary } }),
+    JSON.stringify({ dir: spec.dir, cwd: spec.worktree, attempts, deadlineAt: spec.deadlineAt, graceMs, blocked: blockedPattern, env: { ...spec.env, [messageVariable]: spec.message, [baseVariable]: spec.base, [kindVariable]: spec.kind, TMPDIR: temporary } }),
   );
-  // Keys of the providers stay in the environment; they are never written down.
+  // Keys of the providers stay in the environment, because the job calls a model; they are never written down.
   const child = spawn(process.execPath, [fileURLToPath(new URL("./supervisor.mjs", import.meta.url)), file], {
     cwd: spec.dir,
-    env: { ...env, [memoryRole]: "tidy" },
+    env: { ...withoutCredentials(env), [memoryRole]: "tidy" },
     stdio: "ignore",
     detached: true,
     windowsHide: true,
@@ -206,8 +211,7 @@ export const memoryJob: FeatureModule = {
   name: "memory-job",
   setup(api: Api) {
     if (process.env[memoryRole] !== "facts") {
-      // Nobody can be asked. The sandbox and the check before the merge bound what the commands can do; deny rules hold.
-      api.approveShell(() => true);
+      confine(api);
       return;
     }
     let count = 0;

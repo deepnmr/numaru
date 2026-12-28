@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planEdit, separateArguments } from "../../src/memory/edit.ts";
-import { headerProblem, parseFile, renderFile, repoPath, secretLike } from "../../src/memory/files.ts";
-import { DirtyMemory, dropAbandoned, Repo } from "../../src/memory/repo.ts";
+import { headerProblem, maskSecrets, parseFile, renderFile, repoPath, secretLike } from "../../src/memory/files.ts";
+import { DirtyMemory, dropAbandoned, git, GitLocked, Repo } from "../../src/memory/repo.ts";
 import { seeds } from "../../src/memory/prompts.ts";
 
 const temps: string[] = [];
@@ -137,4 +137,67 @@ test("records without a memory go after a week, a memory never does", () => {
   expect(repo.exists()).toBe(true);
   utimesSync(repo.dir, 0, 0);
   expect(statSync(repo.root).mode & 0o777).toBe(0o700);
+});
+
+test("a git lock of a writer that was killed is removed; any other one stops the change and is named", async () => {
+  const { repo, edit } = fresh();
+  const lock = join(repo.dir, ".git", "index.lock");
+  const mark = join(repo.runtime, "locks", "at-work");
+  writeFileSync(lock, "");
+  expect(() => edit("create", { file_path: "reference/a.md", description: "A" })).toThrow(/index\.lock.*\/memory unlock/);
+  expect(existsSync(lock)).toBe(true);
+  expect(existsSync(join(repo.dir, "reference/a.md"))).toBe(false);
+  expect(existsSync(mark)).toBe(false);
+  // The mark shows that the writer before never finished.
+  writeFileSync(mark, "");
+  edit("create", { file_path: "reference/a.md", description: "A" });
+  expect(existsSync(lock)).toBe(false);
+  expect(repo.status()).toEqual([]);
+
+  writeFileSync(mark, "");
+  writeFileSync(lock, "");
+  const working = Bun.spawn(["git", "cat-file", "--batch"], { cwd: repo.dir, stdin: "pipe", stdout: "ignore" });
+  await Bun.sleep(200);
+  expect(() => edit("create", { file_path: "reference/b.md", description: "B" })).toThrow(GitLocked);
+  expect(existsSync(lock)).toBe(true);
+  working.kill();
+  await working.exited;
+  edit("create", { file_path: "reference/b.md", description: "B" });
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("reading the state of the memory takes no lock", () => {
+  const { repo } = fresh();
+  // The index remembers times of files; git would like to note the new one while it looks.
+  utimesSync(join(repo.dir, "system/human.md"), 1_600_000_000, 1_600_000_000);
+  const index = join(repo.dir, ".git", "index");
+  const before = readFileSync(index);
+  expect(repo.status()).toEqual([]);
+  expect(readFileSync(index).equals(before)).toBe(true);
+});
+
+test("a copy elsewhere is pushed from this memory, whatever repository the environment names", () => {
+  const { base, repo } = fresh();
+  const [copy, other] = [join(base, "copy.git"), join(base, "other.git")];
+  for (const dir of [copy, other]) git(base, ["init", "--quiet", "--bare", dir]);
+  repo.run(["config", "--local", "numaru.mirror", copy]);
+  process.env.GIT_DIR = other;
+  try {
+    expect(repo.push(20_000)).toBeUndefined();
+  } finally {
+    delete process.env.GIT_DIR;
+  }
+  expect(git(copy, ["rev-parse", "main"]).stdout.trim()).toBe(repo.head()!);
+});
+
+test("passwords are found next to their names, references to them are not", () => {
+  const [word, key] = ["pass" + "word", "api" + "_key"];
+  for (const text of [`${word} = "hunter2xyz"`, `"${key}": "abcdef123456"`, `DB_${word.toUpperCase()}=hunter2`, `${word}: 'two words'`, JSON.stringify({ command: `export ${word.toUpperCase()}="hunter2xyz"` }), `${word}=process.env.X||hunter2`]) {
+    expect([text, secretLike(text)]).toEqual([text, true]);
+    expect(secretLike(maskSecrets(text))).toBe(false);
+    expect(maskSecrets(text)).not.toContain("hunter2");
+  }
+  for (const text of ["token = process.env.GITHUB_TOKEN", "token: process.env.X;", 'token = process.env["X"]', `${word}="$DB_PASS"`, `${word}=\${SECRET}`, `\`token=$TOKEN\``, `${word}: {{ vault.db }}`, `${word}: [masked:assignment]`, `${word} = os.environ["X"]`, `${word}: "<your own>"`, `${word}: changeme`, "MAX_TOKENS=4096000"])
+    expect([text, secretLike(text)]).toEqual([text, false]);
+  expect(maskSecrets(`{"${key}":"abcdef123456","b":1}`)).toBe(`{"${key}":"[masked:assignment]","b":1}`);
 });

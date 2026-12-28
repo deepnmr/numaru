@@ -137,8 +137,8 @@ export class Schedule {
       if (active?.id === id) Object.assign(active, { supervisor, deadlineAt });
     });
   }
-  /** Books the end of a run, and returns the waiting one when it is still wanted. */
-  complete(id: string, outcome: Outcome, failure: JobFailure | undefined, settings: TriggerSettings, now = Date.now()): { next: Run | undefined; parkedNow: boolean } {
+  /** Books the end of a run, and returns the waiting one when it is still wanted. `nothingKept`: every change was refused, which says neither that jobs work nor that they fail. */
+  complete(id: string, outcome: Outcome, failure: JobFailure | undefined, settings: TriggerSettings, now = Date.now(), nothingKept = false): { next: Run | undefined; parkedNow: boolean } {
     const good = outcome === "merged" || outcome === "no_changes";
     return this.change((state) => {
       const run = state.active;
@@ -154,7 +154,7 @@ export class Schedule {
       if (good && request.trigger === "dream")
         writePrivateFile(join(this.repo.runtime, "dream.json"), `${JSON.stringify({ lastDreamAt: new Date(now).toISOString(), lastRun: id })}\n`);
       const wasParked = state.park.parkedAt !== undefined;
-      if (good) state.park = { streak: 0 };
+      if (good) state.park = nothingKept ? state.park : { streak: 0 };
       else {
         const at = new Date(now).toISOString();
         state.park.streak++;

@@ -25,7 +25,8 @@ const rules: readonly Rule[] = [
   { name: "google-key", pattern: /\bAIza[A-Za-z0-9_-]{35}\b/g },
   { name: "gitlab-token", pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/g },
   { name: "npm-token", pattern: /\bnpm_[A-Za-z0-9]{36,}\b/g },
-  { name: "stripe-token", pattern: /\b[rs]k_live_[A-Za-z0-9]{16,}\b/g },
+  { name: "stripe-token", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
+  { name: "vendor-key", pattern: /\b(?:gsk_|xai-|hf_)[A-Za-z0-9]{20,}\b/g },
   { name: "slack-app-token", pattern: /\bxapp-[A-Za-z0-9-]{20,}\b/g },
   {
     name: "aws-secret-key",
@@ -88,3 +89,43 @@ export function holdsSecret(
 ): boolean {
   return redactSecrets(text, extra).masked > 0;
 }
+
+/** Values that say where a secret is, or stand in for one. Text about credentials is full of them. */
+const standIn = [
+  String.raw`process\.env(?:\.\w+|\[)`,
+  String.raw`os\.environ(?:\.get\(|\[)?`,
+  String.raw`env\.[A-Za-z_]\w*`,
+  String.raw`\$\{[A-Za-z_]\w*\}`,
+  String.raw`\$[A-Za-z_]\w*`,
+  String.raw`\{\{[^}\n]*\}\}`,
+  String.raw`\[(?:redacted|filtered|hidden|masked:[a-z-]+)\]`,
+  "redacted|filtered|bearer|changeme|placeholder|example|none|null|undefined|true|false",
+].join("|");
+// The stand-in must be the whole value: "process.env.X||hunter2" still holds a password.
+const notStandIn = String.raw`(?!(?:${standIn})(?:;?(?:[\s"'\x60<>,}\])\\]|$)))`;
+const tail = String.raw`[^\s"'<>,}\])]`;
+const quoted = (quote: string) =>
+  String.raw`${quote}(?!(?:${standIn})${quote})(?=[^\s<${quote}])(?:\\[^\r\n]|[^${quote}\\\r\n]){6,256}${quote}`;
+// A bare value may follow a quote that was escaped or never closed.
+const value = String.raw`(?:${quoted('"')}|${quoted("'")}|(?:\\{0,2}["'])?${notStandIn}${tail}{6,256})`;
+const assignment = String.raw`(?:(?<![A-Za-z0-9])(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*|\bauthorization\s*:\s*bearer\s+)${value}`;
+const everyAssignment = new RegExp(assignment, "gi");
+const oneAssignment = new RegExp(assignment, "i");
+const keyAndValue = /^([^"'\r\n]*["']\s*[=:]\s*)(["'])[^\r\n]*\2$/;
+
+/**
+ * Whether a password or token is written out next to its name. Such words also stand in program code, so tool results
+ * are not masked by this rule; it is for text that is kept or handed on.
+ */
+export const holdsAssignment = (text: string): boolean => oneAssignment.test(text);
+export const maskAssignments = (text: string): string =>
+  text.replace(everyAssignment, (found) => {
+    // JSON stays JSON.
+    const [, key, quote] = keyAndValue.exec(found) ?? [];
+    return key ? `${key}${quote}[masked:assignment]${quote}` : "[masked:assignment]";
+  });
+
+const environment = /\b([A-Z][A-Z0-9_]*)=([^\s'"]+)/g;
+/** Hides the values of environment variables whose name speaks of a credential. */
+export const maskEnvironment = (text: string): string =>
+  text.replace(environment, (all, name: string) => (/API_KEY|SECRET|TOKEN|PASSWORD|AUTH/.test(name.slice(1)) ? `${name}=[masked:environment]` : all));

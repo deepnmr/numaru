@@ -1,6 +1,6 @@
 {
 	"name": "numaru",
-	"version": "2026.12.29-9",
+	"version": "2026.12.29-10",
 	"private": true,
 	"type": "module",
 	"description": "Work layer for the mitdol engine. The user command is nmr.",

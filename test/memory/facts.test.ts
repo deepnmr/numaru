@@ -117,6 +117,8 @@ test("parts of a conversation go in order; one that has to wait holds back the l
   const waiting = { conversation: "mid", to: 1, state: "backoff", nextAt: "2026-01-03T00:00:01.000Z" } as Failure;
   expect(names(selectBatch(queue, [waiting], small, envelope, now).ranges)).toEqual(["old1", "new1"]);
   expect(names(selectBatch(queue, [waiting], small, envelope, now + 1000).ranges)).toContain("mid1");
+  // One that stopped for good would otherwise hold back its conversation for ever.
+  expect(names(selectBatch(queue, [{ ...waiting, state: "parked" }], small, envelope, now).ranges)).toEqual(["old1", "new1", "mid2"]);
   const large = (item: Range) => [row("m", "x".repeat(item.conversation === "mid" && item.to === 1 ? 140_000 : 70_000))];
   const picked = selectBatch(queue, [], large, envelope, now);
   expect([names(picked.ranges), names(picked.tooLarge)]).toEqual([["old1"], ["mid1"]]);

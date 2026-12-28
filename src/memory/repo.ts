@@ -1,17 +1,62 @@
 // One memory repository. Every change is one commit, made under a lock, or it leaves no trace at all.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { devNull } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "../core/child-environment.ts";
 import { withLockSync } from "../core/lock.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
+import { programIn } from "../core/process.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import { MemoryError, plainFolder, repoPath, secretLike, shortHash } from "./files.ts";
 import { preCommit } from "./hook.ts";
 
 /** The repository holds changes nobody committed, so nothing is added on top of them. */
 export class DirtyMemory extends MemoryError {}
+/** A lock file of git itself is in the way. Git never removes one that a killed command left. */
+export class GitLocked extends MemoryError {
+  constructor(path: string) {
+    super(`A lock file of git is in the way: ${path}. Another git command is at work on this memory, or one that was killed left it behind. Try again; if it stays, /memory unlock removes it.`);
+  }
+}
+
+interface LockFile {
+  path: string;
+  ino: number;
+  changedAt: number;
+}
+/** The lock files in a git folder that can stop a change. */
+export function gitLocks(gitDir: string): LockFile[] {
+  const refs = join(gitDir, "refs");
+  const names = [
+    ...["index", "HEAD", "packed-refs", "config"].map((name) => join(gitDir, `${name}.lock`)),
+    ...(existsSync(refs) ? readdirSync(refs, { recursive: true }).map((name) => join(refs, String(name))).filter((path) => path.endsWith(".lock")) : []),
+  ];
+  return names.flatMap((path) => {
+    const found = lockFile(path);
+    return found ? [found] : [];
+  });
+}
+function lockFile(path: string): LockFile | undefined {
+  try {
+    const { ino, mtimeMs } = lstatSync(path);
+    return { path, ino, changedAt: mtimeMs };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+/** Removes a lock file unless it is another one than the one that was looked at. */
+export function removeLock(seen: LockFile): boolean {
+  const now = lockFile(seen.path);
+  if (now && (now.ino !== seen.ino || now.changedAt !== seen.changedAt)) return false;
+  rmSync(seen.path, { force: true });
+  return true;
+}
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+const pause = (ms: number) => void Atomics.wait(sleeper, 0, 0, ms);
+const settleMs = 300;
+const busyMs = 1000;
 
 export interface GitResult {
   code: number;
@@ -30,12 +75,23 @@ const gitEnv = (): NodeJS.ProcessEnv => ({
   GIT_CONFIG_NOSYSTEM: "1",
   // Signing, hooks or aliases of the user must not change how memory is kept.
   GIT_CONFIG_GLOBAL: devNull,
+  // Reading takes no lock, so a reader that is killed leaves none.
+  GIT_OPTIONAL_LOCKS: "0",
 });
+// New objects reach the disk before a commit counts as done, and no program named in the configuration is started.
+const always = ["-c", "core.fsync=committed", "-c", "core.fsmonitor=false"];
+
+/** For a push the keys and helpers of the user are needed, but nothing that points git to another repository. */
+const pushEnv = (): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !elsewhere.test(name))),
+  GIT_TERMINAL_PROMPT: "0",
+});
+const elsewhere = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|SHALLOW_FILE|GRAFT_FILE|REPLACE_REF_BASE|CONFIG|CONFIG_PARAMETERS)$/;
 
 export function git(dir: string, args: readonly string[], options: GitOptions = {}): GitResult {
   const mask = process.umask(0o077);
   try {
-    const done = spawnSync("git", args, {
+    const done = spawnSync("git", [...always, ...args], {
       cwd: dir,
       env: gitEnv(),
       input: options.input,
@@ -50,8 +106,11 @@ export function git(dir: string, args: readonly string[], options: GitOptions = 
       throw new MemoryError(`git ${args[0]} failed: ${done.error.message}`);
     }
     const result = { code: done.status ?? 1, stdout: done.stdout, stderr: done.stderr };
-    if (result.code !== 0 && options.accept !== "any")
+    if (result.code !== 0 && options.accept !== "any") {
+      const lock = /Unable to create '(.+?\.lock)'/.exec(result.stderr)?.[1];
+      if (lock) throw new GitLocked(lock);
       throw new MemoryError(`git ${args[0]} failed: ${redactSecrets(result.stderr.trim() || result.stdout.trim()).text.slice(0, 600)}`);
+    }
     return result;
   } finally {
     process.umask(mask);
@@ -101,7 +160,29 @@ export class Repo {
   }
   lock<T>(change: () => T): T {
     plainFolder(this.base, ["memory", "agents", this.id, "runtime", "locks"], true);
-    return withLockSync(join(this.runtime, "locks", "write"), change, { waitMs: 5000 });
+    return withLockSync(
+      join(this.runtime, "locks", "write"),
+      () => {
+        // The mark is there only while somebody holds the lock. Whoever finds one follows a process that was killed.
+        const mark = join(this.runtime, "locks", "at-work");
+        if (existsSync(mark)) this.reclaim();
+        writeFileSync(mark, "", { mode: 0o600 });
+        try {
+          return change();
+        } finally {
+          rmSync(mark, { force: true });
+        }
+      },
+      { waitMs: 5000 },
+    );
+  }
+  /** Removes the git locks of a writer that is gone, unless a git command of it may still be running. */
+  private reclaim(): void {
+    const left = gitLocks(join(this.dir, ".git"));
+    if (left.length === 0) return;
+    pause(settleMs);
+    const quiet = programIn("git", this.root) === false;
+    for (const lock of left) if (!quiet || !removeLock(lock)) throw new GitLocked(lock.path);
   }
 
   /** Creates the repository with its first files. Does nothing when there already is one. */
@@ -236,7 +317,10 @@ export class Repo {
       if (text === null) rmSync(file, { force: true });
       else {
         for (let at = path.indexOf("/"); at > 0; at = path.indexOf("/", at + 1)) ensurePrivateDir(join(this.dir, path.slice(0, at)));
-        writeFileSync(file, text, { mode: 0o600 });
+        // Written elsewhere and moved: a crash leaves the old file or the new one, never half of it.
+        const temporary = join(this.runtime, "locks", "next-file");
+        writeFileSync(temporary, text, { mode: 0o600 });
+        renameSync(temporary, file);
       }
     }
   }
@@ -268,6 +352,10 @@ export class Repo {
   }
   /** Clears the way for a change: throws when somebody left uncommitted work. Call it inside `lock`. */
   requireClean(): void {
+    const locked = () => gitLocks(join(this.dir, ".git"))[0];
+    for (const until = Date.now() + busyMs; locked() && Date.now() < until; ) pause(50);
+    const lock = locked();
+    if (lock) throw new GitLocked(lock.path);
     this.settle();
     const dirty = this.status();
     if (dirty.length > 0)
@@ -299,8 +387,12 @@ export class Repo {
         const tail = Object.entries(trailers).map(([key, value]) => `${key}: ${value}`);
         this.run(["commit", "--quiet", "--no-verify", "-m", [message.trim(), ...(tail.length ? ["", ...tail] : [])].join("\n")], { timeoutMs: 120_000 });
       } catch (error) {
-        this.restore(paths);
-        rmSync(marker, { force: true });
+        try {
+          this.restore(paths);
+          rmSync(marker, { force: true });
+        } catch {
+          // The marker stays, so the next change takes this one back. What went wrong first says more.
+        }
         throw error;
       }
       rmSync(marker, { force: true });
@@ -322,7 +414,7 @@ export class Repo {
     if (!url) return;
     const child = spawn("git", ["push", "--quiet", url, "main:main"], {
       cwd: this.dir,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      env: pushEnv(),
       stdio: ["ignore", "ignore", "pipe"],
       detached: true,
     });
@@ -340,7 +432,7 @@ export class Repo {
   push(timeoutMs: number): string | undefined {
     const done = spawnSync("git", ["push", "--quiet", this.mirrorUrl() ?? "", "main:main"], {
       cwd: this.dir,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      env: pushEnv(),
       encoding: "utf8",
       timeout: timeoutMs,
     });
