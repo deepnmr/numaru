@@ -1,0 +1,50 @@
+{
+ "_meta": {
+  "rule": "Infrastructure that serves a copy of any address, never a target site. Routes rot: every entry carries last_verified, and entries older than 90 days are tried after fresh ones. kind archive gives provenance snapshot with the archive's own time; reader re-renders the live page (provenance live); proxy relays the request, is a man in the middle by construction, runs only with --allow-proxy and never gets cookies or authorization."
+ },
+ "wayback": {
+  "kind": "archive",
+  "trust": "archive",
+  "enabled": true,
+  "last_verified": "2026-08-09",
+  "discovery": {
+   "url": "https://archive.org/wayback/available?url={target}",
+   "flag_pointer": "archived_snapshots.closest.available",
+   "snapshot_url_pointer": "archived_snapshots.closest.url",
+   "snapshot_timestamp_pointer": "archived_snapshots.closest.timestamp"
+  },
+  "min_body_bytes": 3072
+ },
+ "archive_today": {
+  "kind": "archive",
+  "trust": "archive",
+  "enabled": true,
+  "last_verified": "2026-08-09",
+  "host_rotation": [
+   "archive.ph",
+   "archive.md",
+   "archive.li",
+   "archive.is"
+  ],
+  "fetch": "https://{host}/newest/{target}",
+  "min_body_bytes": 3072
+ },
+ "jina_reader": {
+  "kind": "reader",
+  "trust": "archive",
+  "enabled": true,
+  "enabled_env": "JINA_API_KEY",
+  "auth_env": "JINA_API_KEY",
+  "last_verified": "2026-08-09",
+  "fetch": "https://r.jina.ai/{target}",
+  "min_body_bytes": 512
+ },
+ "anon_relay_example": {
+  "kind": "proxy",
+  "trust": "untrusted",
+  "enabled": false,
+  "last_verified": "2026-08-09",
+  "fetch": "https://relay.invalid/?u={target}",
+  "min_body_bytes": 3072
+ }
+}

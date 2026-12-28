@@ -13,8 +13,11 @@ numaru was written from scratch. Before writing it, the authors read what these 
 The Kibitzer feature follows what the feature of that name does in omo: its limits and timings are the same, its code and
 prompt text were written for numaru. The same is true of the messages between sessions (src/thread), the panel (src/panel),
 the formatting after edits (src/edits), the model profiles and the search on X. The skills programming, data-scientist and
-the runtime references of debugging, coding-agent-sessions, give-me-tips, onboarding, ast-grep and lsp-setup follow the rules, numbers and checks of the skills of those names in kbsi; their text,
+the runtime references of debugging, coding-agent-sessions, give-me-tips, onboarding, ast-grep, lsp-setup, browser, ultimate-browsing and visualize follow the rules, numbers and checks of the skills of those names in kbsi; their text,
 examples and scripts were written for numaru.
+- omowright (MIT License, code-yeongyu) and Tencent BrowserSkill (MIT License): the browser skill follows what they offer; its
+  helpers were written for numaru on playwright-core. The fetch engine of ultimate-browsing follows insane-search as changed
+  in kbsi; it was written for numaru in Node.js.
 - go-claude-code-comment-checker (MIT License, code-yeongyu): the check of new comments (src/edits/comments.ts) follows what
   this program reports and leaves out. The search for comments and the text for the agent were written for numaru.
 numaru's text was compared by program with those trees: no run of 8 identical lines and no identical prose sentence
@@ -27,6 +30,9 @@ The names belong to their owners. numaru is not affiliated with or endorsed by t
 
 4. Programs numaru calls when they are installed (not shipped with numaru)
 - The ast-grep skill can download ast-grep 0.45.0 (MIT) into ~/.numaru/ast-grep when asked; it is not shipped.
+- CloakBrowser, curl_cffi (in a virtual environment in numaru's folder), playwright-extra and its stealth plugin (in numaru's
+  folder), yt-dlp and the command line readers named by Agent Reach: the ultimate-browsing and browser skills use them when you
+  install them or ask for them. None is shipped.
 - ast-grep, language servers, opencodex (ocx), ego lite, and a Chromium-family browser. Each has its own license.
 
 5. Prebuilt program
@@ -53,6 +59,10 @@ programs such as Lighthouse and react-scan. Nothing of them is included.
 - ast-grep-skill: reference texts about ast-grep patterns, rules and the command line (third-party/ast-grep, read by the
   ast-grep skill). Copyright (c) 2026 Yeongyu Kim, MIT License.
   https://github.com/code-yeongyu/ast-grep-skill, commit 3148c69c370a51afb661b9f37879c0bd7cf0cc3b
+- insane-search: guides on getting blocked pages (third-party/ultimate-browsing). Copyright (c) 2026 fivetaku, MIT License.
+  https://github.com/fivetaku/insane-search, commit 019ee16bbf471595f9b67b164e4a92208183af2d
+- Agent Reach: guides on reading platforms (third-party/ultimate-browsing). Copyright (c) 2025 Agent Eyes, MIT License.
+  https://github.com/Panniantong/Agent-Reach, commit 7acf3c1367f458acedebd4207981d69f2812956f
 
 numaru ships no fonts, images or model weights of its own. The skills and agent definitions in skills/ and agents/ were written for
 numaru.

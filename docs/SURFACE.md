@@ -79,6 +79,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 |---|---|
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
 | `/ast-grep` | Work by the ast-grep skill; a request after it is optional. |
+| `/browser` | Work by the browser skill: /browser <request>. |
 | `/code-review` | Work by the code-review skill; a request after it is optional. |
 | `/coding-agent-sessions` | Work by the coding-agent-sessions skill; a request after it is optional. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
@@ -120,6 +121,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/side-panel-diff` | Show the change of a file that the panel lists. |
 | `/side-panel-show` | Show the whole text of what the panel cuts short: the goal, the memory, or a sub-agent. |
 | `/sleeptime` | Show how the memory works in the background and what it did last. |
+| `/ultimate-browsing` | Work by the ultimate-browsing skill: /ultimate-browsing <request>. |
 | `/ultrawork` | Work by the ultrawork skill: /ultrawork <request>. |
 | `/ulw` | Work by the ulw skill: /ulw <request>. |
 | `/ulw-execute` | Work by the ulw-execute skill: /ulw-execute <request>. |
@@ -130,6 +132,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/verify` | Review evidence against each plan criterion. |
 | `/verify-work` | Work by the verify-work skill; a request after it is optional. |
 | `/visual-qa` | Work by the visual-qa skill; a request after it is optional. |
+| `/visualize` | Work by the visualize skill: /visualize <request>. |
 | `/work` | Load a valid plan into todo and start its steps. |
 
 ## 실행 플래그

@@ -88,7 +88,22 @@ const astGrep = {
 	},
 };
 
-const skills = { frontend, "ast-grep": astGrep };
+const ultimateBrowsing = {
+	"insane-search": {
+		repository: "fivetaku/insane-search",
+		commit: "019ee16bbf471595f9b67b164e4a92208183af2d",
+		license: "MIT",
+		files: [["LICENSE", "LICENSE"], ...each(words("fallback jina json-api media metadata naver playwright public-api rss tls-impersonate twitter"), (name) => `${name}.md`, (name) => `skills/insane-search/references/${name}.md`)],
+	},
+	"agent-reach": {
+		repository: "Panniantong/Agent-Reach",
+		commit: "7acf3c1367f458acedebd4207981d69f2812956f",
+		license: "MIT",
+		files: [["LICENSE", "LICENSE"], ["router.md", "agent_reach/skill/SKILL.md"], ...each(words("search social career dev web video"), (name) => `${name}.md`, (name) => `agent_reach/skill/references/${name}.md`)],
+	},
+};
+
+const skills = { frontend, "ast-grep": astGrep, "ultimate-browsing": ultimateBrowsing };
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 

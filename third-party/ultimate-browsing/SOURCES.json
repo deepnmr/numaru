@@ -1,0 +1,96 @@
+{
+	"insane-search": {
+		"repository": "https://github.com/fivetaku/insane-search",
+		"commit": "019ee16bbf471595f9b67b164e4a92208183af2d",
+		"license": "MIT",
+		"files": {
+			"LICENSE": {
+				"from": "LICENSE",
+				"sha256": "e343d30bc6631a1c8377b7aac26e7b1c5b38366913a98ef71fe6861fe812dcd4"
+			},
+			"fallback.md": {
+				"from": "skills/insane-search/references/fallback.md",
+				"sha256": "555169c5fdf1a8c1f1249e7510374f613b9d18baec24fdb511158ae2ff5c2919"
+			},
+			"jina.md": {
+				"from": "skills/insane-search/references/jina.md",
+				"sha256": "586b38af2f830698f4e67b545b413348ac59dbfb3fc2e0c939572ec11ba84ca1"
+			},
+			"json-api.md": {
+				"from": "skills/insane-search/references/json-api.md",
+				"sha256": "a8351cf01e7d1ea7842f7ecbd04c439dcf08e7e3d7526d79bffd156745d7be57"
+			},
+			"media.md": {
+				"from": "skills/insane-search/references/media.md",
+				"sha256": "5870801306d810130fd8e8a385e67b138a4bd86a7fae1a1399ed79e66c41d917"
+			},
+			"metadata.md": {
+				"from": "skills/insane-search/references/metadata.md",
+				"sha256": "6b564a628f72d54bab0deb8156ac4da36d38870bcf58e900d95fc709805339d6"
+			},
+			"naver.md": {
+				"from": "skills/insane-search/references/naver.md",
+				"sha256": "1de0ecd0d4244f253538b6b197adf6e72e21e35c137b2f956af06a4c5804e942"
+			},
+			"playwright.md": {
+				"from": "skills/insane-search/references/playwright.md",
+				"sha256": "182a04266363fedc3932684c94ad9a8a742f59ffa9fe432e08f8e6f65b0166f5"
+			},
+			"public-api.md": {
+				"from": "skills/insane-search/references/public-api.md",
+				"sha256": "c0cf68114fb8ec10deb70ca65b127738fa32f7a58a2a920419b343fd6ad1a563"
+			},
+			"rss.md": {
+				"from": "skills/insane-search/references/rss.md",
+				"sha256": "8078d05ce089176af30a5282ab42667353e07cd04dfe94243d6722a110717bb9"
+			},
+			"tls-impersonate.md": {
+				"from": "skills/insane-search/references/tls-impersonate.md",
+				"sha256": "8d81cc969b5f6cf5196b3271efec5612bb15f3fbf41db89ec2fb180c5740a572"
+			},
+			"twitter.md": {
+				"from": "skills/insane-search/references/twitter.md",
+				"sha256": "8398bb3fb0f614b479e092f3f61303bc1dfd44a197d9ca9536ecc53a96b7d815"
+			}
+		}
+	},
+	"agent-reach": {
+		"repository": "https://github.com/Panniantong/Agent-Reach",
+		"commit": "7acf3c1367f458acedebd4207981d69f2812956f",
+		"license": "MIT",
+		"files": {
+			"LICENSE": {
+				"from": "LICENSE",
+				"sha256": "e94c131ac1c2f78cfd8f7e69da354c0ff58e4e54071697703d56856c036de402"
+			},
+			"router.md": {
+				"from": "agent_reach/skill/SKILL.md",
+				"sha256": "e298ef4a189f32888204de0d2b34c9a36c77039ec7599beb58c39b4119fc654f"
+			},
+			"search.md": {
+				"from": "agent_reach/skill/references/search.md",
+				"sha256": "8eabfb645505148ea32e22e372c6d5a48615fba2e2f00eb8590e07464833851b"
+			},
+			"social.md": {
+				"from": "agent_reach/skill/references/social.md",
+				"sha256": "0aca192eb4276c03615fda3124bd6ae62b22862aad6d62564f002a45c23d3b2d"
+			},
+			"career.md": {
+				"from": "agent_reach/skill/references/career.md",
+				"sha256": "e70badf6c860a55cc049c15cc5cef31ca0fa2a2ae9ae1f72ade24b91844c1a2f"
+			},
+			"dev.md": {
+				"from": "agent_reach/skill/references/dev.md",
+				"sha256": "f6f91107557eacf1d28a023d597eb5a61353a8a6ede286c3c0a4888d274df9fe"
+			},
+			"web.md": {
+				"from": "agent_reach/skill/references/web.md",
+				"sha256": "0e46b87712fba6275d0323ce3426265456c77d5e34f14913d6adee581964f26b"
+			},
+			"video.md": {
+				"from": "agent_reach/skill/references/video.md",
+				"sha256": "ffd2cac41f9c8d304d5312560350a073c1ceb202f5c83f868614639b0c188bbc"
+			}
+		}
+	}
+}

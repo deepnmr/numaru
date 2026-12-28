@@ -3,7 +3,7 @@
 터미널에서 쓰는 코딩 에이전트의 작업 층입니다. mitdol(밑돌) 엔진 위에서 돌고, `nmr` 로 시작합니다.
 하위 에이전트, 모델 배정, 할 일과 목표, 세션이 끝나도 남는 메모, 세션끼리 주고받는 메시지, 코드 도구, 고칠 때마다 하는 검사, 진행 상황 패널, 웹·브라우저 도구, 기본 권한 규칙을 더합니다.
 
-초기 판(2026.12.29-3)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
+초기 판(2026.12.29-4)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
 [알려진 한계](docs/KNOWN-LIMITS.ko.md)를 먼저 읽어 주세요.
 
 ## 필요한 것
@@ -90,6 +90,9 @@ nmr
 | `/onboarding` | 처음 쓰는 사람과의 첫 대화입니다. 둘러보기, 다른 에이전트의 설정 옮겨 오기, 지난 세션, 절약 추정, 기억, `AGENTS.md`. 스스로 시작하지 않습니다 |
 | `/ast-grep` | 문법 나무로 코드를 찾고 바꿉니다. 먼저 패턴을 확인하고, 바꿀 것을 모두 미리 본 뒤, 두 번째 실행에서 씁니다 |
 | `/lsp-setup` | 프로젝트의 언어를 찾아 언어 서버를 (되도록 프로젝트 안에) 깔고, 코드 도구 설정 항목을 알려 주고, 서버가 실제로 답하는지 확인합니다 |
+| `/browser <요청>` | 로그인된 ego lite 에서 일하거나, 긁어 오기·네트워크 기록·추적에는 자체 브라우저를 씁니다 |
+| `/ultimate-browsing <요청>` | 프로그램을 막는 페이지를 가져옵니다. 브라우저 지문을 흉내 내는 가져오기 단계, 날짜가 붙은 사본, 플랫폼별 읽기 |
+| `/visualize <요청>` | 오프라인 HTML 차트나 표 하나를 만들고, 밝은·어두운 화면과 두 폭에서 확인합니다 |
 | `/hyperplan <요청>` | 입장이 서로 다른 도우미 다섯이 세 차례 다투고, 살아남은 것으로 별도의 계획 담당이 계획을 씁니다. 모델을 15번 넘게 부릅니다 |
 | `/init-deep` | `AGENTS.md` 를 씁니다. 프로젝트에 하나, 필요한 폴더마다 하나입니다. 큰 프로젝트는 도우미들이 나눠 읽습니다 |
 | `/refactor <대상>` | 시험으로 확인하며 작은 단계로 구조를 바꿉니다 |
@@ -114,6 +117,8 @@ nmr
 - `/debugging` 에 런타임마다(Python, Node, Bun, Rust, Go, 네이티브 프로그램, macOS·리눅스 도구) 참고 자료와, 프로그램이 어떻게 묶였는지 알아내고 모듈을 잘라 내는 `bytes.mjs` 가 생겼습니다.
 - `/coding-agent-sessions` 의 SQLite 저장소는 Node.js 22.19 이상이 필요합니다. `/onboarding` 의 절약 추정은 돌 때 `https://models.dev/api.json` 에서 가격을 받습니다.
 - `/ast-grep` 은 ast-grep 프로그램이 필요합니다. `node skills/ast-grep/scripts/sg.mjs install` 을 할 때만 0.45.0 을 `~/.numaru/ast-grep` 에 받습니다. 코드 도구(`code_search`, `code_rewrite`)는 그 폴더가 아니라 `PATH` 와 프로젝트에서 ast-grep 을 찾습니다.
+- `/ultimate-browsing` 은 `python3` 와 curl_cffi 로 브라우저의 TLS 를 흉내 냅니다. `node skills/ultimate-browsing/scripts/fetch.mjs --install` 을 할 때만 `~/.numaru/ultimate-browsing` 에 받습니다(macOS 의 Python 3.9 로는 curl_cffi 0.13 까지). Chrome 단계는 설치된 Google Chrome 을 씁니다. 쿠키 읽기는 Node.js 22.13 이상이 필요하고, 내 계정에 내가 요청할 때만 씁니다.
+- `/visualize` 와 `/browser` 도 `/visual-qa` 처럼 브라우저가 필요합니다.
 - `/visual-qa` 는 웹 페이지에 브라우저(`nmr browser install` 이나 설치된 Chrome), 터미널 프로그램에 `python3` 가 필요합니다.
 
 ## 기억

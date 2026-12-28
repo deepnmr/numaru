@@ -1,5 +1,6 @@
 # 기능 판정표 (FEATURES)
 
+> 2026.12.29-4 덧붙임: `browser`(다르게 넣음: BrowserSkill 데몬 대신 ego lite 와 `browser` 도구, 자체 브라우저는 `owned.mjs`), `ultimate-browsing`(다르게 넣음: 가져오기 엔진을 Node 로 새로 씀, 참고 글은 insane-search·Agent Reach(MIT)를 그대로 실음), `visualize`(다르게 넣음: `show_html_page` 대신 `preview.mjs` 와 `html_render`) 스킬이 들어 있다.
 > 2026.12.29-3 덧붙임: `ast-grep` 스킬(구조 검색·바꾸기 절차, `sg.mjs` 도우미, 참고 글은 ast-grep-skill(MIT)을 그대로 실음)과 `lsp-setup` 스킬(언어 서버 감지·설치·설정 안내·실제 왕복 확인)이 들어 있다. `third-party/` 는 스킬마다 폴더 하나다.
 > 2026.12.29-2 덧붙임: `coding-agent-sessions`(다른 제품 세션 찾기·읽기, O102·O104·K108 의 다른 제품 쪽), `give-me-tips`(K111), `onboarding`(K112, 스킬로만. 첫 세션에 스스로 제안하는 구성요소는 없다. K104 는 여전히 자동이 아니고, 동의를 받아 옮기는 갈래가 onboarding 에 있다) 스킬이 들어 있다.
 > 2026.12.29-1 덧붙임: `programming` 스킬(네 언어의 엄격한 작성 규칙, 검사기, 뼈대)과 `data-scientist` 스킬(다르게 넣음: 커널은 `bg_run` 으로 띄우고 uv 는 깔지 않는다)이 기본 스킬 묶음(F4)에 들어 있다. `debugging` 에 런타임별 참고 자료와 `bytes.mjs` 가 더해졌다.

@@ -1,0 +1,396 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { browserExecutable } from "../browser/support.ts";
+
+// The skill scripts take NUMARU_BROWSER, as a user may; tests give them the same browser as every other browser test.
+process.env.NUMARU_BROWSER ??= browserExecutable();
+
+const skill = fileURLToPath(new URL("../../skills/ultimate-browsing/", import.meta.url));
+const scripts = join(skill, "scripts");
+const texts = new Map([["SKILL.md", readFileSync(join(skill, "SKILL.md"), "utf8")], ...readdirSync(join(skill, "references")).map((name) => [name, readFileSync(join(skill, "references", name), "utf8")] as const)]);
+/** The files of other projects the skill reads from LIB, as third-party/ultimate-browsing must hold them. */
+const library = {
+  "insane-search": ["LICENSE", "fallback.md", "jina.md", "json-api.md", "media.md", "metadata.md", "naver.md", "playwright.md", "public-api.md", "rss.md", "tls-impersonate.md", "twitter.md"],
+  "agent-reach": ["LICENSE", "router.md", "search.md", "social.md", "career.md", "dev.md", "web.md", "video.md"],
+};
+
+let dir: string;
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "numaru-ub-")));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const seen: { path: string; headers: Headers }[] = [];
+const big = (inner: string) => `<html><body>${inner}<p>${"words ".repeat(700)}</p></body></html>`;
+let gateHits = 0;
+const site = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch(request): Response {
+    const url = new URL(request.url);
+    seen.push({ path: url.pathname, headers: request.headers });
+    const html = (body: string, init: ResponseInit = {}) => new Response(body, { ...init, headers: { "content-type": "text/html", ...(init.headers as Record<string, string>) } });
+    switch (url.pathname) {
+      case "/open":
+        return html(big(`<article class="post main" data-kind="news-item"><h1>Title</h1></article>`));
+      case "/cf":
+        return html(`<title>Just a moment...</title>${"x".repeat(5000)}`, { status: 200, headers: { "cf-ray": "1-ABC", server: "cloudflare" } });
+      case "/akamai":
+        return html("<p>Access Denied</p>", { headers: { server: "AkamaiGHost", "set-cookie": "_abck=abc~-1~def; Path=/" } });
+      case "/available":
+        return Response.json({ archived_snapshots: { closest: { available: true, url: `${url.origin}/snap`, timestamp: "20260503120000" } } });
+      case "/snap":
+        return html(big("<article>archived</article>"));
+      case "/stub":
+        return html(`<meta http-equiv="refresh" content="0;url=${url.searchParams.get("u")}"><title>Redirecting</title>${" ".repeat(300)}`);
+      case "/relay":
+      case "/reader":
+        return html(big("<article>relayed</article>"));
+      case "/gate":
+        if ((request.headers.get("cookie") ?? "").includes("pass=1")) return html(big(`<article id="content">behind the gate</article>`));
+        gateHits += 1;
+        return html(`<title>Just a moment...</title><script>document.cookie="pass=1; path=/"; setTimeout(() => location.reload(), 200)</script>${"x".repeat(4000)}`, { headers: { "cf-ray": "2-DEF", server: "cloudflare" } });
+      case "/":
+        return html(big("<p>home</p>"));
+      default:
+        return new Response("missing", { status: 404 });
+    }
+  },
+});
+const origin = `http://127.0.0.1:${site.port}`;
+afterAll(() => site.stop(true));
+
+let chain: (args: string[], env?: Record<string, string>) => Promise<{ code: number | null; out: string; err: string }>;
+beforeAll(() => {
+  chain = (args, env = {}) =>
+    new Promise((resolve) => {
+      const child = spawn("node", [join(scripts, "fetch.mjs"), ...args], { cwd: dir, env: { ...process.env, NUMARU_HOME: join(dir, "home"), NUMARU_JITTER_MS_MIN: "0", NUMARU_JITTER_MS_MAX: "0", ...env } });
+      let [out, err] = ["", ""];
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.stderr.on("data", (chunk) => (err += chunk));
+      child.on("close", (code) => resolve({ code, out, err }));
+    });
+});
+const json = (run: { out: string }) => JSON.parse(run.out) as { ok: boolean; verdict: string; profile_used: string | null; provenance: string; snapshot_timestamp: string | null; trust: string; summary: string; trace: { phase: string; executor: string; error: string | null; verdict: string; reasons: string[]; impersonate: string | null }[] };
+
+function node(source: string) {
+  const file = join(dir, `run-${Math.random().toString(36).slice(2)}.mjs`);
+  writeFileSync(file, source);
+  const done = spawnSync("node", [file], { encoding: "utf8", cwd: dir });
+  if (done.status !== 0) throw new Error(done.stderr);
+  return JSON.parse(done.stdout);
+}
+const from = (name: string) => JSON.stringify(join(scripts, name));
+
+test("every file the skill names is there, LIB names only the published files, and every reference is reachable", () => {
+  const all = [...texts.values()].join("\n");
+  for (const [name, text] of texts) {
+    for (const [, path] of text.matchAll(/\]\((?:references\/)?([a-z-]+\.md)\)/g)) expect([name, path, texts.has(path!)]).toEqual([name, path, true]);
+    for (const [, path] of text.matchAll(/DIR\/(scripts\/[a-z-]+\.mjs)/g)) expect([name, path, existsSync(join(skill, path!))]).toEqual([name, path, true]);
+    for (const [, project, file] of text.matchAll(/LIB\/([a-z-]+)\/([\w.-]+\.md)/g)) expect([name, project, file, library[project as keyof typeof library]?.includes(file!)]).toEqual([name, project, file, true]);
+  }
+  for (const [project, files] of Object.entries(library)) for (const file of files.filter((item) => item !== "LICENSE")) expect([project, file, all.includes(`LIB/${project}/${file}`)]).toEqual([project, file, true]);
+  for (const name of texts.keys()) if (name !== "SKILL.md") expect([name, texts.get("SKILL.md")!.includes(`references/${name}`)]).toEqual([name, true]);
+  const installed = join(skill, "..", "..", "third-party", "ultimate-browsing");
+  expect(readFileSync(join(installed, "SOURCES.json"), "utf8")).toContain("019ee16bbf471595f9b67b164e4a92208183af2d");
+  for (const [project, files] of Object.entries(library)) for (const file of files) expect([project, file, existsSync(join(installed, project, file))]).toEqual([project, file, true]);
+});
+
+test("a response passes only through every layer, and selectors are read without a browser", () => {
+  const value = node(`
+    import { validate, selectorHits, isRedirectStub } from ${from("checks.mjs")};
+    const big = "<p>" + "x".repeat(4000) + "</p>";
+    const page = (text, extra = {}) => ({ status: 200, text, cookies: {}, ...extra });
+    console.log(JSON.stringify({
+      blocked: validate({ status: 403, text: big }),
+      zero: validate({ status: 0, text: big }).verdict,
+      marker: validate(page("<title>Just a moment...</title>" + big)),
+      interstitial: validate(page("<title>Google Search</title>" + big)).reasons,
+      stub: validate(page('<meta http-equiv="refresh" content="0;url=https://shop.example.com/x">'), { targetUrl: "https://shop.example.com/x" }).reasons,
+      otherStub: isRedirectStub('<script>location.replace("https://elsewhere.example.org/")</script>', "https://shop.example.com/x"),
+      size: validate(page("y".repeat(5010)), { knownBadSizes: [5000] }).reasons,
+      strong: validate(page("<article class='a b'>" + big + "</article>"), { selectors: ["article.b"] }),
+      demoted: validate(page("<article>" + big + "</article>", { cookies: { _abck: "1~-1~2" } }), { selectors: ["article"] }),
+      small: validate(page("<div id=price>3</div>"), { selectors: ["#price"] }).verdict,
+      missing: validate(page(big), { selectors: ["article"] }).reasons,
+      tiny: validate(page("<p>short</p>")).reasons,
+      weak: validate(page(big, { cookies: { _abck: "~-1~" } })),
+      reader: selectorHits('<ul class="list"><li><a href="https://x.example.com/a" data-x="foo-bar">a</a></li></ul><div><p>t</p></div><script>"<article>"</script><input type=text>', [
+        "ul.list li", "ul > li > a", "a[href^='https']", "[data-x*=oo-b]", "[data-x|=foo]", "div > p", "ul > a", "article", "p:first-child", "input[type=text], nav", "#nothing", "*",
+      ]),
+    }));`);
+  expect(value.blocked).toMatchObject({ verdict: "blocked", reasons: ["status=403"] });
+  expect(value.zero).toBe("blocked");
+  expect(value.marker).toMatchObject({ verdict: "challenge", reasons: ["marker:Just a moment..."] });
+  expect(value.interstitial).toEqual(["interstitial_title"]);
+  expect(value.stub).toEqual(["redirect_stub"]);
+  expect(value.otherStub).toBe(false);
+  expect(value.size).toEqual(["size_fp:5010~5000"]);
+  expect(value.strong).toMatchObject({ verdict: "strong_ok", matchedSelectors: ["article.b"] });
+  expect(value.demoted).toMatchObject({ verdict: "weak_ok", reasons: ["abck_unresolved"] });
+  expect(value.small).toBe("strong_ok");
+  expect(value.missing).toEqual(["no_success_selector"]);
+  expect(value.tiny).toEqual(["tiny_body:12"]);
+  expect(value.weak).toMatchObject({ verdict: "weak_ok", reasons: ["abck_unresolved"] });
+  expect(value.reader).toEqual({ hits: ["ul.list li", "ul > li > a", "a[href^='https']", "[data-x*=oo-b]", "[data-x|=foo]", "div > p", "input[type=text], nav", "*"], unreadable: ["p:first-child"] });
+});
+
+test("WAF products are ranked by their artifacts, addresses change by rules, copies age", () => {
+  const value = node(`
+    import { detect, loadProfiles } from ${from("checks.mjs")};
+    import { transformed, isStale, REFERERS } from ${from("routes.mjs")};
+    const { profiles, error } = loadProfiles();
+    console.log(JSON.stringify({
+      error,
+      cloudflare: detect({ text: "Just a moment...", headers: { "CF-Ray": "1" }, cookies: {} }, profiles)[0],
+      akamai: detect({ text: "", headers: { "x-akamai-transformed": "9", server: "AkamaiGHost" }, cookies: { bm_sz: "1" } }, profiles)[0],
+      f5: detect({ text: "", headers: {}, cookies: { TS01abcd: "1" } }, profiles)[0],
+      nothing: detect({ text: "hello", headers: {}, cookies: {} }, profiles),
+      missing: loadProfiles("/nowhere/profiles.json").error,
+      www: transformed("https://www.shop.example.com:8443/a?b=1", ["original", "mobile_subdomain", "am_prefix", "drop_www", "original"]),
+      bare: transformed("https://example.com/a", ["original", "mobile_subdomain", "am_prefix", "drop_www"]),
+      deep: transformed("https://a.b.example.com/", ["am_prefix"]),
+      referers: [REFERERS.self_root("https://example.com/deep/page?x"), REFERERS.google_search(), REFERERS.none()],
+      stale: [isStale({ last_verified: "2026-01-01" }, new Date("2026-08-01")), isStale({ last_verified: "2026-07-01" }, new Date("2026-08-01")), isStale({}), isStale({ last_verified: "soon" })],
+    }));`);
+  expect(value.error).toBeNull();
+  expect(value.cloudflare).toMatchObject({ profileId: "cloudflare_turnstile", confidence: 0.9 });
+  expect(value.akamai).toMatchObject({ profileId: "akamai_bot_manager", confidence: 0.9, signals: ["cookie:bm_sz", "header:X-Akamai-*", "server:AkamaiGHost"] });
+  expect(value.f5).toMatchObject({ profileId: "f5_big_ip", confidence: 0.6 });
+  expect(value.nothing).toEqual([{ profileId: "unknown_challenge", confidence: 0.1, signals: ["fallback"] }]);
+  expect(value.missing).toContain("not found");
+  expect(value.www).toEqual([
+    ["original", "https://www.shop.example.com:8443/a?b=1"],
+    ["mobile_subdomain", "https://m.shop.example.com:8443/a?b=1"],
+    ["drop_www", "https://shop.example.com:8443/a?b=1"],
+  ]);
+  expect(value.bare).toEqual([
+    ["original", "https://example.com/a"],
+    ["am_prefix", "https://m.example.com/a"],
+  ]);
+  expect(value.deep).toEqual([]);
+  expect(value.referers).toEqual(["https://example.com/", "https://www.google.com/", ""]);
+  expect(value.stale).toEqual([true, false, true, true]);
+});
+
+test("an open page passes at the probe; a proof selector makes it strong", async () => {
+  const plain = json(await chain([`${origin}/open`, "--transport", "node", "--json", "--no-playwright"]));
+  expect(plain).toMatchObject({ ok: true, verdict: "weak_ok", provenance: "live", trust: "origin" });
+  expect(plain.trace).toHaveLength(1);
+  expect(plain.trace[0]).toMatchObject({ phase: "probe", executor: "node_fetch", impersonate: "safari" });
+  const proved = await chain([`${origin}/open`, "--transport", "node", "--selector", "article.post", "--device", "mobile"]);
+  expect(proved.code).toBe(0);
+  expect(proved.out).toContain("<h1>Title</h1>");
+  expect(proved.err).toContain("[engine] ok=true verdict=strong_ok");
+  const referrer = seen.filter((item) => item.path === "/open").at(-1)!.headers;
+  expect(referrer.get("referer")).toBe(`${origin}/`);
+  expect(referrer.get("user-agent")).toContain("iPhone");
+});
+
+function registry(entries: Record<string, unknown>) {
+  const file = join(dir, `surrogates-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(file, JSON.stringify(entries));
+  return file;
+}
+const fresh = new Date().toISOString().slice(0, 10);
+
+test("behind a WAF the grid runs, then copies: fresh first, stubs refused, the snapshot keeps its date", async () => {
+  const file = registry({
+    old_archive: { kind: "archive", trust: "archive", last_verified: "2020-01-01", discovery: { url: `${origin}/available?url={target}`, flag_pointer: "archived_snapshots.closest.available", snapshot_url_pointer: "archived_snapshots.closest.url", snapshot_timestamp_pointer: "archived_snapshots.closest.timestamp" }, min_body_bytes: 1000 },
+    stub_cache: { kind: "archive", last_verified: fresh, fetch: `${origin}/stub?u={target}`, min_body_bytes: 100 },
+    relay: { kind: "proxy", trust: "untrusted", last_verified: fresh, auth_env: "UB_TOKEN", fetch: `${origin}/relay?u={target}`, min_body_bytes: 100 },
+    keyed: { kind: "reader", last_verified: fresh, enabled_env: "UB_KEY", fetch: `${origin}/reader?u={target}` },
+  });
+  const run = await chain([`${origin}/cf`, "--transport", "node", "--json", "--no-playwright", "--surrogates", file]);
+  const result = json(run);
+  expect(run.code).toBe(0);
+  expect(result).toMatchObject({ ok: true, profile_used: "cloudflare_turnstile", provenance: "snapshot", snapshot_timestamp: "20260503120000", trust: "archive" });
+  expect(result.summary).toBe("surrogate old_archive succeeded (provenance=snapshot snapshot_ts=20260503120000)");
+  expect(result.trace.map((step) => step.phase)).toEqual(["probe", "grid", "grid", "grid", "grid", "surrogate", "surrogate", "surrogate", "surrogate"]);
+  expect(result.trace.filter((step) => step.phase === "grid").map((step) => step.impersonate)).toEqual(["chrome", "chrome", "chrome_android", "chrome_android"]);
+  const copies = result.trace.filter((step) => step.phase === "surrogate");
+  expect(copies.map((step) => step.executor)).toEqual(["surrogate_stub_cache", "surrogate_relay", "surrogate_keyed", "surrogate_old_archive"]);
+  expect(copies[0]).toMatchObject({ verdict: "challenge", reasons: ["redirect_stub"] });
+  expect(copies[1]!.error).toBe("skipped:proxy_requires_allow_proxy_flag");
+  expect(copies[2]!.error).toBe("skipped:missing_env:UB_KEY");
+
+  const relayed = json(await chain([`${origin}/cf`, "--transport", "node", "--json", "--no-playwright", "--allow-proxy", "--surrogates", file], { UB_TOKEN: "secret", UB_KEY: "k" }));
+  expect(relayed).toMatchObject({ ok: true, provenance: "proxy", trust: "untrusted", snapshot_timestamp: null });
+  const relay = seen.filter((item) => item.path === "/relay").at(-1)!.headers;
+  expect([relay.get("authorization"), relay.get("cookie")]).toEqual([null, null]);
+});
+
+test("a reader gets its key; with nothing left the run fails with the R7 hint after at most the limit", async () => {
+  const keyed = registry({ keyed: { kind: "reader", trust: "archive", last_verified: fresh, enabled_env: "UB_KEY", auth_env: "UB_KEY", fetch: `${origin}/reader?u={target}`, min_body_bytes: 100 } });
+  const read = json(await chain([`${origin}/cf`, "--transport", "node", "--json", "--no-playwright", "--surrogates", keyed], { UB_KEY: "k1" }));
+  expect(read).toMatchObject({ ok: true, provenance: "live", trust: "archive" });
+  expect(seen.filter((item) => item.path === "/reader").at(-1)!.headers.get("authorization")).toBe("Bearer k1");
+
+  const none = registry({ off: { kind: "archive", enabled: false, last_verified: fresh, fetch: `${origin}/snap` } });
+  const failed = await chain([`${origin}/akamai`, "--transport", "node", "--json", "--no-playwright", "--surrogates", none]);
+  const result = json(failed);
+  expect(failed.code).toBe(1);
+  expect(result).toMatchObject({ ok: false, profile_used: "akamai_bot_manager", verdict: "challenge" });
+  expect(result.trace.filter((step) => step.phase === "probe" || step.phase === "grid")).toHaveLength(12);
+  expect(result.trace.at(-1)).toMatchObject({ phase: "surrogate", error: "skipped:disabled" });
+  expect(result.summary).toContain("R7 API-first");
+  expect(failed.err).toContain("R7 applies");
+  const grid = result.trace.filter((step) => step.phase === "grid").map((step) => step.impersonate);
+  expect(grid.slice(0, 5)).toEqual(["safari15_3", "safari15_5", "safari17_0", "safari260", "safari2601"]);
+});
+
+test("profiles that cannot be read, browser steps of the session and empty ladders are all told in the trace", async () => {
+  const none = registry({ off: { kind: "archive", enabled: false } });
+  const missing = json(await chain([`${origin}/cf`, "--transport", "node", "--json", "--no-playwright", "--max-attempts", "3", "--profiles", join(dir, "absent.json"), "--surrogates", none]));
+  expect(missing.trace[0]).toMatchObject({ executor: "profile_loader" });
+  expect(missing.trace[0]!.error).toContain("profiles_fallback");
+  expect(missing.profile_used).toBe("unknown_challenge");
+  expect(missing.trace.filter((step) => step.phase !== "surrogate")).toHaveLength(3);
+
+  const profiles = join(dir, "profiles.json");
+  writeFileSync(profiles, JSON.stringify({ gate: { detectors: { server_contains: ["cloudflare"] }, tls_impersonate_candidates: [["chrome"]], fallback_when_challenge: ["playwright_mcp"] }, unknown_challenge: { detectors: {}, fallback_when_challenge: ["curl_grid_exhaust"] } }));
+  const session = json(await chain([`${origin}/cf`, "--transport", "node", "--json", "--profiles", profiles]));
+  expect(session.trace.at(-1)).toMatchObject({ phase: "fallback", executor: "playwright_mcp", verdict: "unknown" });
+  expect(session.trace.at(-1)!.error).toContain("browser tool");
+  const empty = json(await chain([`${origin}/akamai`, "--transport", "node", "--json", "--profiles", profiles]));
+  expect(empty.trace.at(-1)).toMatchObject({ executor: "none", error: "profile has empty fallback_when_challenge" });
+
+  const wrong = await chain(["ftp://example.com/"]);
+  expect([wrong.code, wrong.err]).toEqual([2, "only http and https addresses\n"]);
+  expect((await chain([`${origin}/open`, "--device", "tablet"])).code).toBe(2);
+  expect((await chain([])).err).toContain("usage");
+});
+
+test("curl_cffi is reached through Python with the fingerprint asked for, and its absence says how to install it", async () => {
+  const fake = join(dir, "fake", "curl_cffi");
+  mkdirSync(fake, { recursive: true });
+  writeFileSync(join(fake, "__init__.py"), "");
+  writeFileSync(
+    join(fake, "requests.py"),
+    `import urllib.request
+class _Jar:
+    def __init__(self): self.jar = []
+class _Response:
+    def __init__(self, raw):
+        self.status_code = raw.status
+        self.url = raw.geturl()
+        self.headers = dict(raw.headers)
+        self.text = raw.read().decode()
+        self.cookies = _Jar()
+def get(url, impersonate=None, headers=None, timeout=None, allow_redirects=True):
+    request = urllib.request.Request(url, headers=dict(headers or {}, **{"X-Impersonate": impersonate}))
+    return _Response(urllib.request.urlopen(request, timeout=timeout))
+`,
+  );
+  const run = json(await chain([`${origin}/open`, "--json", "--no-playwright"], { PYTHONPATH: join(dir, "fake"), NUMARU_UB_PYTHON: "python3" }));
+  expect(run).toMatchObject({ ok: true, trace: [{ executor: "curl_cffi", impersonate: "safari" }] });
+  expect(seen.filter((item) => item.path === "/open").at(-1)!.headers.get("x-impersonate")).toBe("safari");
+
+  const none = registry({ off: { kind: "archive", enabled: false } });
+  const absent = await chain([`${origin}/open`, "--json", "--no-playwright", "--max-attempts", "2", "--surrogates", none], { NUMARU_UB_PYTHON: "python3", PYTHONPATH: join(dir, "nothing") });
+  expect(absent.code).toBe(1);
+  expect(json(absent).trace[0]!.error).toBe("curl_cffi not installed");
+  expect(absent.err).toContain("--install");
+}, 30_000);
+
+test("the installed Chrome gets past a script check that plain requests cannot", async () => {
+  const none = registry({ off: { kind: "archive", enabled: false } });
+  const before = gateHits;
+  const run = await chain([`${origin}/gate`, "--transport", "node", "--headless", "--selector", "#content", "--surrogates", none]);
+  expect(run.err).toContain("verdict=strong_ok");
+  expect(run.out).toContain("behind the gate");
+  expect(gateHits - before).toBeGreaterThanOrEqual(5);
+  expect(statSync(join(dir, "home", "ultimate-browsing", "chrome-profile")).mode & 0o777).toBe(0o700);
+}, 60_000);
+
+test("cookies are read for the asked domains only, decrypted, written privately and set over CDP", async () => {
+  const value = node(`
+    import { DatabaseSync } from "node:sqlite";
+    import { mkdirSync } from "node:fs";
+    import { deriveKey, encrypt, extract, domainWhere } from ${from("cookies.mjs")};
+    const key = deriveKey("darwin", Buffer.from("test secret"));
+    const chromium = (version, folder) => {
+      mkdirSync(folder, { recursive: true });
+      const db = new DatabaseSync(folder + "/Cookies");
+      db.exec("CREATE TABLE meta (key TEXT, value TEXT); CREATE TABLE cookies (name TEXT, encrypted_value BLOB, host_key TEXT, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)");
+      db.prepare("INSERT INTO meta VALUES ('version', ?)").run(String(version));
+      const add = db.prepare("INSERT INTO cookies VALUES (?, ?, ?, '/', ?, 1, 1, ?)");
+      for (const [name, host] of [["sid", ".shop.example"], ["deep", "a.b.shop.example"], ["exact", "shop.example"], ["other", "shopxexample"], ["near", "notshop.example"]])
+        add.run(name, encrypt(key, "value-" + name, version >= 24 ? host : undefined), host, 13_400_000_000_000_000, 1);
+      db.close();
+    };
+    chromium(24, "new/Google/Chrome/Default");
+    chromium(18, "old/Google/Chrome/Profile 1/Network");
+    mkdirSync("ff/Firefox/Profiles/x.default", { recursive: true });
+    const fox = new DatabaseSync("ff/Firefox/Profiles/x.default/cookies.sqlite");
+    fox.exec("CREATE TABLE moz_cookies (name TEXT, value TEXT, host TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)");
+    fox.prepare("INSERT INTO moz_cookies VALUES ('f', 'plain', '.fox.example', '/', 1900000000, 0, 0, 2)").run();
+    fox.close();
+    const secret = Buffer.from("test secret");
+    console.log(JSON.stringify({
+      current: await extract("chrome", ["shop.example"], { platform: "darwin", secret, base: "new" }),
+      older: (await extract("chrome", [".SHOP.example"], { platform: "darwin", secret, base: "old" })).map((cookie) => cookie.value),
+      firefox: await extract("firefox", ["fox.example"], { platform: "darwin", base: "ff" }),
+      escaped: domainWhere("h", ["a_b.example", "a_b.example"]).params,
+    }));`);
+  expect(value.current.map((cookie: { name: string; value: string }) => [cookie.name, cookie.value])).toEqual([
+    ["sid", "value-sid"],
+    ["deep", "value-deep"],
+    ["exact", "value-exact"],
+  ]);
+  expect(value.current[0]).toMatchObject({ domain: ".shop.example", path: "/", secure: true, httpOnly: true, sameSite: "Lax", expires: 1_755_526_400 });
+  expect(value.older).toEqual(["value-sid", "value-deep", "value-exact"]);
+  expect(value.firefox).toEqual([{ name: "f", value: "plain", domain: ".fox.example", path: "/", expires: 1_900_000_000, secure: false, httpOnly: false, sameSite: "Strict" }]);
+  expect(value.escaped).toEqual(["a_b.example", ".a_b.example", "%.a\\_b.example"]);
+
+  const written = node(`
+    import { writeCookieFile } from ${from("cookies.mjs")};
+    import { statSync, symlinkSync } from "node:fs";
+    writeCookieFile("out/c.json", [{ name: "a", value: "b" }]);
+    symlinkSync("elsewhere.json", "link.json");
+    let refused;
+    try { writeCookieFile("link.json", []); } catch (error) { refused = error.message; }
+    console.log(JSON.stringify({ mode: (statSync("out/c.json").mode & 0o777).toString(8), refused }));`);
+  expect(written).toEqual({ mode: "600", refused: expect.stringContaining("through a link") });
+  expect(JSON.parse(readFileSync(join(dir, "out", "c.json"), "utf8"))).toEqual([{ name: "a", value: "b" }]);
+
+  const port = 9300 + Math.floor(Math.random() * 500);
+  const injected = node(`
+    import { chromium } from ${JSON.stringify(fileURLToPath(new URL("../../node_modules/playwright-core/index.mjs", import.meta.url)))};
+    import { executable } from ${JSON.stringify(fileURLToPath(new URL("../../src/browser/resolve.ts", import.meta.url)))};
+    import { inject } from ${from("cookies.mjs")};
+    const browser = await chromium.launch({ executablePath: executable(process.env.HOME + "/.numaru", process.env.NUMARU_BROWSER ?? ""), headless: true, args: ["--remote-debugging-port=${port}"] });
+    try {
+      const done = await inject([{ name: "plain", value: "1", domain: "127.0.0.1", path: "/" }, { name: "SID", value: "s", domain: ".shop.example", path: "/", secure: true, expires: 1900000000 }], ${port});
+      const context = browser.contexts()[0] ?? (await browser.newContext());
+      const page = await context.newPage();
+      await page.goto("data:text/html,x");
+      const cdp = await context.newCDPSession(page);
+      const { cookies } = await cdp.send("Storage.getCookies");
+      console.log(JSON.stringify({ done: { injected: done.injected, of: done.of }, names: cookies.map((cookie) => cookie.name) }));
+    } finally { await browser.close(); }`);
+  expect(injected).toEqual({ done: { injected: 1, of: 2 }, names: ["SID"] });
+}, 60_000);
+
+test("the engine names no site, and a planted name is found unless it is marked", () => {
+  const clean = spawnSync("node", [join(scripts, "bias-check.mjs")], { encoding: "utf8" });
+  expect(clean.status).toBe(0);
+  expect(JSON.parse(clean.stdout)).toMatchObject({ clean: true, found: [] });
+  const root = join(dir, "skill");
+  mkdirSync(join(root, "scripts"), { recursive: true });
+  mkdirSync(join(root, "references"), { recursive: true });
+  writeFileSync(join(root, "scripts", "a.mjs"), 'const host = "https://www.musinsa.com/x";\nconst fine = "https://example.com/";\nconst noted = "shop.coupang.com"; // NOTE-BIAS-OK fixture\nconst other = "https://target-site.io/";\n');
+  writeFileSync(join(root, "references", "n.md"), "Read naver.com search.\n");
+  const dirty = spawnSync("node", [join(scripts, "bias-check.mjs"), "--root", root], { encoding: "utf8" });
+  expect(dirty.status).toBe(1);
+  const found = JSON.parse(dirty.stdout).found as string[];
+  expect(found).toHaveLength(2);
+  expect(found[0]).toContain("scripts/a.mjs:1: brand musinsa");
+  expect(found[1]).toContain("host target-site.io");
+  const strict = JSON.parse(spawnSync("node", [join(scripts, "bias-check.mjs"), "--root", root, "--strict"], { encoding: "utf8" }).stdout).found as string[];
+  expect(strict.some((line) => line.includes("references/n.md:1: brand naver.com"))).toBe(true);
+});
