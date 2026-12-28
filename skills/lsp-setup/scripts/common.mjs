@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { schemaProblems } from "../../../src/admin/doctor.ts";
+import { schemaProblems } from "../../../src/core/schema.ts";
 import { codetools } from "../../../src/codetools/index.ts";
 import { executable } from "../../../src/core/executable.ts";
 

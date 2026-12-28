@@ -21,7 +21,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 
 | 폴더 | 맡은 일 | 내놓는 서비스 |
 |---|---|---|
-| `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작, 고친 파일 알아내기(`changed.ts`) | `waiting`, `features` |
+| `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작, 고친 파일 알아내기(`changed.ts`), 설정 읽기(`settings.ts`: 틀린 값만 빼고 쓰며, 도는 중에 깨지면 앞의 설정을 지킨다), 스키마 검사와 고치기(`schema.ts`), 화면 없는 실행의 알림(`notice.ts`) | `waiting`, `features` |
 | `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기, 모델 프로필(`profile.ts`, 따로 끄는 기능) | `models` |
 | `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
 | `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다 | `memory`, `reflection`, `memoryHealth`, `memoryState` |

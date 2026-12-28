@@ -1,6 +1,5 @@
-import { homedir } from "node:os";
 import { realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import type {
   Api,
   Context,
@@ -8,22 +7,32 @@ import type {
   JsonSchema,
   Shared,
 } from "./contract.ts";
+import { warn } from "./core/notice.ts";
+import { defineSettings, settingsOf } from "./core/settings.ts";
+import type { ModelsService } from "./services.ts";
 
 interface Section {
   name: string;
   render: (context: Context, prompt?: string) => string;
 }
 
-/** Finds the engine's agent folder from the path of this layer's settings file, which lives below it. */
+/** The engine keeps the settings of a layer in `<agent folder>/layer-data/<layer>/settings.json`. */
 export function agentDirOf(api: Api): string {
-  let current = dirname(api.settings.path());
-  for (let depth = 0; depth < 6; depth++) {
-    if (basename(current) === "agent") return current;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return join(homedir(), api.layer.product?.configDir ?? ".numaru", "agent");
+  const data = dirname(dirname(api.settings.path()));
+  if (basename(data) !== "layer-data")
+    throw new Error(`cannot tell the agent folder from ${api.settings.path()}`);
+  return dirname(data);
+}
+
+/**
+ * The folder for what is not the engine's: `~/.numaru` for `~/.numaru/agent`. An agent folder that was moved
+ * elsewhere (`--agent-dir`, MITDOL_CODING_AGENT_DIR) holds everything itself, so nothing lands beside it.
+ */
+export function configRootOf(agentDir: string, configDir = ".numaru"): string {
+  const parent = dirname(agentDir);
+  return basename(agentDir) === "agent" && basename(parent) === configDir
+    ? parent
+    : agentDir;
 }
 
 /** Joins the prompt sections that have text, each under its own heading. */
@@ -88,7 +97,7 @@ const warnedAboutCwd = new WeakSet<Api>();
 
 /** Only a literal match grants trust. Resolve other entries for guidance only. */
 export function trustedWorkspace(api: Api, cwd: string): boolean {
-  const paths = api.settings.get().trustedWorkspaces;
+  const paths = settingsOf(api).get().trustedWorkspaces;
   if (!Array.isArray(paths) || !paths.length) return false;
   let root: string;
   try {
@@ -158,11 +167,15 @@ export function setupFeatures(
   known: readonly FeatureModule[] = modules,
 ): Shared {
   const { schema, defaults } = composeSettings(known);
-  api.settings.define(schema, defaults);
-  const shared = createShared(api, defaults);
+  const settings = defineSettings(api, schema, defaults);
+  const notice = settingsNotice(api);
+  const main = modules === known;
+  const shared = createShared(api, defaults, (context) => {
+    if (main) notice.turn(context);
+  });
   const { active, off, unknown } = applyDisabled(
     modules,
-    api.settings.get().disabled,
+    settings.get().disabled,
   );
   shared.provide("features", {
     active: () => active.map((module) => module.name),
@@ -174,18 +187,59 @@ export function setupFeatures(
       })),
   });
   for (const module of active) module.setup(api, shared);
+  if (main)
+    api.on("session_start", (_event, context) => {
+      const models = shared.hasService("models")
+        ? shared.service<ModelsService>("models").problems()
+        : [];
+      notice.start(context, [
+        ...unknown.map(
+          (name) =>
+            `disabled: "${name}" is not a feature that can be turned off`,
+        ),
+        ...models.map((problem) => `${problem.key}: ${problem.message}`),
+      ]);
+    });
   return shared;
+}
+
+/** Says what is wrong with the settings when the session starts, and once more whenever a change breaks them. */
+function settingsNotice(api: Api) {
+  let told = "";
+  const tell = (context: Context, more: readonly string[] = []) => {
+    const { found, kept } = settingsOf(api).problems();
+    const text = [
+      ...found.map((problem) => problem.replace(/^\$\.?/, "")),
+      ...more,
+    ].join("; ");
+    if (text !== "" && text !== told)
+      warn(
+        context,
+        `${api.settings.path()}: ${text}. ${kept ? "The settings from before this change stay in use." : "These entries are ignored, the others are in use."}`,
+      );
+    told = text;
+  };
+  return {
+    start: tell,
+    turn(context: Context) {
+      const { found, kept } = settingsOf(api).problems();
+      if (kept) tell(context);
+      else if (found.length === 0) told = "";
+    },
+  };
 }
 
 export function createShared(
   api: Api,
   defaults: Record<string, unknown> = {},
+  beforeTurn: (context: Context) => void = () => {},
 ): Shared {
   const sections: Section[] = [];
   const services = new Map<string, object>();
   const agentDir = agentDirOf(api);
 
   api.on("before_agent_start", (event, context) => {
+    beforeTurn(context);
     const extra = renderSections(
       sections,
       context,
@@ -222,7 +276,7 @@ export function createShared(
       return service as T;
     },
     settings<T extends object>(feature: string): T {
-      const stored = api.settings.get()[feature];
+      const stored = settingsOf(api).get()[feature];
       const section =
         typeof stored === "object" && stored !== null
           ? (stored as Record<string, unknown>)
@@ -233,7 +287,7 @@ export function createShared(
         ...section,
       } as T;
     },
-    configRoot: () => dirname(agentDir),
+    configRoot: () => configRootOf(agentDir, api.layer.product?.configDir),
     agentDir: () => agentDir,
   };
 }

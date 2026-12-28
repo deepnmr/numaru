@@ -11,6 +11,8 @@ test("a removed workspace is untrusted and reports one warning across both hooks
   const fake = createFake(skills, instructions);
   try {
     fake.api.settings.set({ trustedWorkspaces: [fake.home] });
+    const stored = fake.api.settings.get();
+    fake.api.settings.get = () => stored;
     rmSync(fake.home, { recursive: true });
     for (let i = 0; i < 2; i++) {
       await fake.fire("resources_discover", { cwd: fake.home, reason: "startup" });

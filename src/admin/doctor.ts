@@ -9,8 +9,9 @@ import {
   statSync,
 } from "node:fs";
 import { delimiter, join, isAbsolute } from "node:path";
-import type { FeatureModule, JsonSchema, ModelRef } from "../contract.ts";
+import type { FeatureModule, ModelRef } from "../contract.ts";
 import { isRecord, readJsonFile } from "../core/private-files.ts";
+import { schemaProblems } from "../core/schema.ts";
 import { presetStatus } from "../guard/preset.ts";
 import { composeSettings, applyDisabled } from "../shared.ts";
 import { models } from "../models/index.ts";
@@ -38,76 +39,6 @@ export function findExecutable(
     }
   }
   return undefined;
-}
-
-export function schemaProblems(
-  value: unknown,
-  schema: JsonSchema,
-  key = "$",
-): string[] {
-  const issues: string[] = [];
-  const type = schema.type;
-  const valid =
-    type === undefined ||
-    (type === "object"
-      ? isRecord(value)
-      : type === "array"
-        ? Array.isArray(value)
-        : type === "integer"
-          ? typeof value === "number" && Number.isInteger(value)
-          : typeof value === type);
-  if (!valid) return [`${key}: expected ${String(type)}`];
-  if (Array.isArray(schema.enum) && !schema.enum.includes(value))
-    issues.push(`${key}: invalid value`);
-  if (typeof value === "number") {
-    if (typeof schema.minimum === "number" && value < schema.minimum)
-      issues.push(`${key}: below minimum`);
-    if (typeof schema.maximum === "number" && value > schema.maximum)
-      issues.push(`${key}: above maximum`);
-  }
-  if (typeof value === "string") {
-    if (typeof schema.minLength === "number" && value.length < schema.minLength)
-      issues.push(`${key}: too short`);
-    if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
-      issues.push(`${key}: too long`);
-    if (
-      typeof schema.pattern === "string" &&
-      !new RegExp(schema.pattern).test(value)
-    )
-      issues.push(`${key}: invalid format`);
-  }
-  if (Array.isArray(value)) {
-    if (typeof schema.maxItems === "number" && value.length > schema.maxItems)
-      issues.push(`${key}: too many items`);
-    if (typeof schema.minItems === "number" && value.length < schema.minItems)
-      issues.push(`${key}: too few items`);
-    if (isRecord(schema.items))
-      value.forEach((item, index) =>
-        issues.push(
-          ...schemaProblems(
-            item,
-            schema.items as JsonSchema,
-            `${key}[${index}]`,
-          ),
-        ),
-      );
-  }
-  if (isRecord(value)) {
-    const properties = isRecord(schema.properties) ? schema.properties : {};
-    if (Array.isArray(schema.required))
-      for (const name of schema.required)
-        if (typeof name === "string" && !Object.hasOwn(value, name))
-          issues.push(`${key}.${name}: required`);
-    for (const [name, entry] of Object.entries(value)) {
-      const rule = Object.hasOwn(properties, name)
-        ? properties[name]
-        : schema.additionalProperties;
-      if (rule === false) issues.push(`${key}.${name}: unknown key`);
-      else if (isRecord(rule))
-        issues.push(...schemaProblems(entry, rule, `${key}.${name}`));
-    }
-  }
-  return issues;
 }
 
 export function memoryProblems(root: string): string[] {
@@ -172,8 +103,10 @@ export function doctor({
     }),
   find = findExecutable,
   extra = () => [],
+  agentDir = join(root, "agent"),
 }: {
   root: string;
+  agentDir?: string;
   modules: readonly FeatureModule[];
   engine?: (args: string[]) => string;
   find?: (name: string) => string | undefined;
@@ -183,7 +116,6 @@ export function doctor({
   const checks: Check[] = [];
   const add = (name: string, status: Check["status"], message: string) =>
     checks.push({ name, status, message });
-  const agentDir = join(root, "agent");
   if (modules.some((module) => module.name === "admin"))
     try {
       const stamp = updateStamp(root);

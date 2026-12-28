@@ -1,9 +1,9 @@
 // An in-memory stand-in for the engine's layer API, for unit tests of one feature at a time.
 // It keeps what a feature registered and lets a test call tools, run commands and fire hooks.
 // Whether the real engine behaves the same is proven by scripts/e2e, not here.
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
 	Api,
 	Child,
@@ -17,6 +17,7 @@ import type {
 	HookName,
 	HookReturn,
 	Job,
+	JsonSchema,
 	ModelRef,
 	OpenedSession,
 	RunState,
@@ -26,6 +27,7 @@ import type {
 	ToolResult,
 	WakeSignal,
 } from "../../src/contract.ts";
+import { schemaProblems } from "../../src/core/schema.ts";
 import { setupFeatures } from "../../src/shared.ts";
 
 type AnyHandler = (event: never, context: Context) => unknown;
@@ -98,7 +100,15 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 	const hooks = new Map<string, AnyHandler[]>();
 	let counter = 0;
 	let settingsDefaults: Record<string, unknown> = {};
-	let settingsStored: Record<string, unknown> = initial === undefined ? {} : { disabled: initial.disabled };
+	let settingsSchema: JsonSchema = {};
+	const undeclared = new Set<string>();
+	const settingsFile = join(home, ".numaru", "agent", "layer-data", "numaru", "settings.json");
+	const settingsStored = (): Record<string, unknown> => (existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : {});
+	const storeSettings = (value: Record<string, unknown>) => {
+		mkdirSync(dirname(settingsFile), { recursive: true, mode: 0o700 });
+		writeFileSync(settingsFile, JSON.stringify(value), { mode: 0o600 });
+	};
+	if (initial !== undefined) storeSettings({ disabled: initial.disabled });
 	const changeListeners: ((session: OpenedSession) => void)[] = [];
 
 	const fake = {
@@ -287,14 +297,26 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 		},
 		context: () => context(),
 		settings: {
-			define: (_schema, defaults) => {
+			define: (schema, defaults) => {
+				settingsSchema = schema;
 				settingsDefaults = defaults;
 			},
-			get: () => ({ ...settingsDefaults, ...settingsStored }),
-			set: (patch) => {
-				settingsStored = { ...settingsStored, ...patch };
+			get: () => {
+				const refuse = () => Object.assign(new Error(`${settingsFile}: invalid stored settings`), { code: "LAYER_SETTINGS_INVALID" });
+				let values: Record<string, unknown>;
+				try {
+					values = { ...settingsDefaults, ...settingsStored() };
+				} catch {
+					throw refuse();
+				}
+				const declared = Object.fromEntries(Object.entries(values).filter(([name]) => !undeclared.has(name)));
+				if (schemaProblems(declared, settingsSchema).length > 0) throw refuse();
+				return values;
 			},
-			path: () => join(home, ".numaru", "agent", "layer-data", "numaru", "settings.json"),
+			set: (patch) => {
+				storeSettings({ ...settingsStored(), ...patch });
+			},
+			path: () => settingsFile,
 			stateDir: () => join(home, ".numaru", "agent", "layer-data", "numaru", "state"),
 		},
 		children: {
@@ -372,8 +394,10 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 	};
 	fake.api = api;
 	fake.setSettings = (feature, patch) => {
-		const current = settingsStored[feature];
-		settingsStored = { ...settingsStored, [feature]: { ...(typeof current === "object" && current !== null ? current : {}), ...patch } };
+		if (!modules.some((module) => module.name === feature)) undeclared.add(feature);
+		const stored = settingsStored();
+		const current = stored[feature];
+		storeSettings({ ...stored, [feature]: { ...(typeof current === "object" && current !== null ? current : {}), ...patch } });
 	};
 	fake.shared = setupFeatures(api, modules);
 

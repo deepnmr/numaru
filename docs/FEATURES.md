@@ -1,5 +1,7 @@
 # 기능 판정표 (FEATURES)
 
+> 2026.12.29-7 덧붙임: 설정 파일의 틀린 값은 그 값만 빠지고 시작할 때 한 번 알린다. `--agent-dir` 로 옮긴 폴더에서는 기억과 그 밖의 파일도 그 안에만 쓴다. `nmr -p` 는 배경 도우미가 남아 있어도 끝난다.
+>
 > 2026.12.29-6 덧붙임: 언어 서버 도구(O092, K056)가 답이 지금 글의 것인지 가린다. TypeScript 7 의 `tsc --lsp`, 서버별 `initialization` 설정, 고친 뒤 오류 알림이 들어 있다.
 > 2026.12.29-4 덧붙임: `browser`(다르게 넣음: BrowserSkill 데몬 대신 ego lite 와 `browser` 도구, 자체 브라우저는 `owned.mjs`), `ultimate-browsing`(다르게 넣음: 가져오기 엔진을 Node 로 새로 씀, 참고 글은 insane-search·Agent Reach(MIT)를 그대로 실음), `visualize`(다르게 넣음: `show_html_page` 대신 `preview.mjs` 와 `html_render`) 스킬이 들어 있다.
 > 2026.12.29-3 덧붙임: `ast-grep` 스킬(구조 검색·바꾸기 절차, `sg.mjs` 도우미, 참고 글은 ast-grep-skill(MIT)을 그대로 실음)과 `lsp-setup` 스킬(언어 서버 감지·설치·설정 안내·실제 왕복 확인)이 들어 있다. `third-party/` 는 스킬마다 폴더 하나다.

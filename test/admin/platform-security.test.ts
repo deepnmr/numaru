@@ -9,7 +9,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoSync, runExport } from "../../src/admin/models.ts";
-import { findExecutable, schemaProblems } from "../../src/admin/doctor.ts";
+import { findExecutable } from "../../src/admin/doctor.ts";
+import { schemaProblems } from "../../src/core/schema.ts";
 import { writePrivateFile } from "../../src/core/private-files.ts";
 import { tar, untar } from "../../scripts/install/archive.mjs";
 import { activate, installTarball } from "../../scripts/install/install.mjs";

@@ -24,11 +24,11 @@ before numaru 0.1.1 has no record to compare with; the command says so and keeps
 
 ## Build a bundle from source
 
-For numaru 2026.12.28-7, use mitdol 2026.12.28-2 from commit `3d35c8334c1556cc391925ca67faecacd94cfa0b` (`engine.pin`).
-Verify `mitdol-2026.12.28-2.tgz` before bundling: SHA-256 `48d65525ddf6c4e9298385f7c0188a44799e7ca0a2bc308049ce61ca4e1385e9`.
+For numaru 2026.12.29-7, use mitdol 2026.12.29-1 from commit `b6ca82c1eb13366df3f2d130d256cf88c23e9591` (`engine.pin`).
+Verify `mitdol-2026.12.29-1.tgz` before bundling: SHA-256 `70035c7fae98bf0a0ead55d69ccc709ed8adad568b270666bfa27b08aa22542b`.
 
 No network access is needed for a local bundle.
-Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.28-7]`.
+Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.29-7]`.
 The optional `--with-engine engine.tgz` embeds an engine distribution and an
 adapter that calls its published release installer. Its own files stay below
 `.numaru/engine/`; all numaru installation files stay below `.numaru/`.
@@ -111,7 +111,8 @@ whole `.numaru` folder. On macOS, also turn off the permissions described above 
 
 Troubleshoot with `nmr doctor`: OK means valid, WARN means optional software or
 configuration is absent, and FAIL means a problem requiring attention. A FAIL
-exits with code 1. Broken settings report their file path and key. Model errors
+exits with code 1. Broken settings report their file path and key; a session
+starts without the wrong entries and names them once. Model errors
 name the category or fallback key; fix that setting or run `nmr models sync`.
 Missing opencodex only produces one warning before a session starts.
 `nmr models apply` copies `models.mainFallback` into engine fallback settings.

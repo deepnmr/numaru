@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { schemaProblems } from "../../src/admin/doctor.ts";
+import { schemaProblems } from "../../src/core/schema.ts";
 import { codetools } from "../../src/codetools/index.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));

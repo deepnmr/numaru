@@ -35,7 +35,7 @@ export function configDoc() {
 		"# 설정 (CONFIG)",
 		"",
 		"이 문서는 코드의 설정 스키마에서 만든다(`node scripts/gen-docs.mjs --write`). 손으로 고치지 않는다.",
-		"설정 파일은 `~/.numaru/agent/layer-data/numaru/settings.json` 이다. 스키마에 안 맞는 값은 저장되지 않는다.",
+		"설정 파일은 `~/.numaru/agent/layer-data/numaru/settings.json` 이다. 스키마에 안 맞는 값은 그 값만 빼고 쓰며 세션을 시작할 때 알린다. 세션이 도는 동안 틀린 값이 새로 생기면 바꾸기 전의 설정을 계속 쓴다. `nmr doctor` 가 틀린 키를 모두 보여 준다.",
 		"",
 		"| 키 | 형식 | 기본값 | 범위 | 뜻 |",
 		"|---|---|---|---|---|",

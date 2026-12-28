@@ -81,7 +81,7 @@ export const models: FeatureModule = {
             const model = parseModel(value);
             if (
               model === undefined ||
-              !known.some(
+              !(known ?? [model]).some(
                 (item) =>
                   item.provider === model.provider && item.id === model.id,
               )
@@ -90,7 +90,7 @@ export const models: FeatureModule = {
                 key: `${key}[${index}]`,
                 message:
                   model === undefined
-                    ? "Expected provider/id."
+                    ? `${JSON.stringify(value)} is ignored because it names no provider; write it as provider/model (for example anthropic/${String(value)})`
                     : `Unknown model: ${String(value)}`,
               });
           });

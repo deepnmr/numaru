@@ -350,7 +350,7 @@ export interface Shared {
 	settings<T extends object>(feature: string): T;
 	/** Folder of numaru's own config: `<home>/<configDir>`. */
 	configRoot(): string;
-	/** Agent folder of the engine under numaru's config folder: `<configRoot>/agent`. */
+	/** Agent folder of the engine: `<configRoot>/agent`, or the config folder itself when it was moved. */
 	agentDir(): string;
 }
 

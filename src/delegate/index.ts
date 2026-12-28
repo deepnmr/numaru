@@ -9,6 +9,7 @@ import type {
   Shared,
 } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { oneShot, warn } from "../core/notice.ts";
 import { yolo } from "../core/yolo.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { realpathSync } from "node:fs";
@@ -34,6 +35,9 @@ import {
 
 const readingRules =
   "While a read-only helper runs, nothing can change files, and bash takes only commands that read: ls, cat, head, tail, wc, stat, grep, rg, find, diff, sort, cut, sed -n '10,20p', and git diff, log, show, status, blame, grep or ls-files, joined with |, && or ;. Redirections (except to /dev/null), variables, substitutions and other programs are refused.";
+
+const oneShotNote =
+  "This run answers once: it ends with your turn, and helpers still at work are stopped then, without a result. If you need what they find, cancel them and call task again without background.";
 
 interface Request extends TaskRequest {
   name?: string;
@@ -128,6 +132,10 @@ export function setupDelegate(api: Api, shared: Shared): void {
       .reverse()
       .find((record) => record.id === value || record.name === value);
   };
+  // The engine ends the helpers of a closing session before any hook of a layer runs. A helper that was cancelled,
+  // but not by this module, is the first sign of it. A result delivered from then on would start a turn nobody ends.
+  let closing = false;
+  let lost = 0;
   let running = 0;
   const active = new Set<Task>();
   const providers = new Map<string, number>();
@@ -305,7 +313,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
         async (model): Promise<Omit<ChildResult, "id">> => {
           const release = await acquire(task, model);
           try {
-            if (task.controller.signal.aborted)
+            if (task.controller.signal.aborted || closing)
               return {
                 state: "cancelled",
                 text: "",
@@ -336,13 +344,20 @@ export function setupDelegate(api: Api, shared: Shared): void {
               ...(model ? { model } : {}),
               cwd: task.record.worktree?.path ?? api.context().session.cwd(),
             });
-            return await task.child.result();
+            const answer = await task.child.result();
+            if (answer.state === "cancelled" && !task.controller.signal.aborted)
+              closing = true;
+            return answer;
           } finally {
             release();
           }
         },
         routing?.strict() ?? false,
       );
+      if (closing && result.state === "cancelled" && live(task)) {
+        lost++;
+        result.error ??= "The session ended while the helper was at work.";
+      }
       finish(task, { ...task.record, ...result });
     } catch (error) {
       finish(task, {
@@ -398,7 +413,14 @@ export function setupDelegate(api: Api, shared: Shared): void {
       if (background)
         task.job = api.jobs.start({
           title: record.title,
-          run: async () => JSON.stringify(await task.promise),
+          run: async (signal) => {
+            const outcome = await task.promise;
+            if (closing && !signal.aborted)
+              await new Promise((resolve) =>
+                signal.addEventListener("abort", resolve, { once: true }),
+              );
+            return JSON.stringify(outcome);
+          },
         });
       void execute(task);
     }
@@ -518,8 +540,13 @@ export function setupDelegate(api: Api, shared: Shared): void {
           error: "Task interrupted when its process ended.",
         });
   });
-  api.on("session_shutdown", () => {
+  api.on("session_shutdown", (_event, context) => {
     for (const task of tasks.values()) if (live(task)) cancel(task.record.id);
+    if (lost > 0 && oneShot(context))
+      warn(
+        context,
+        `${lost} background ${lost === 1 ? "helper was" : "helpers were"} stopped, because this run ended before ${lost === 1 ? "it" : "they"} finished.`,
+      );
   });
   api.registerTool({
     name: "task",
@@ -543,7 +570,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
       const requests = args.tasks as Request[];
       if (args.background === true) {
         const ids = requests.map((request) => service.start(request));
-        return textResult(JSON.stringify({ ids }), { ids });
+        const receipt = oneShot(context) ? { ids, note: oneShotNote } : { ids };
+        return textResult(JSON.stringify(receipt), { ids });
       }
       const outcomes = await service.run(requests, context.signal);
       return textResult(

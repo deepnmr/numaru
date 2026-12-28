@@ -9,7 +9,9 @@ test("diagnostics name exact settings keys without throwing or rejecting empty s
 	fake = createFake(models);
 	const service = fake.shared.service<ModelsService>("models");
 	expect(service.problems([])).toEqual([]);
-	fake.setSettings("models", { categories: { deep: ["p/known", "p/missing", "broken", null], quick: false }, mainFallback: ["p/missing", "invalid"] });
-	expect(service.problems([{ provider: "p", id: "known" }]).map((problem) => problem.key)).toEqual(["models.categories.quick", "models.categories.deep[1]", "models.categories.deep[2]", "models.categories.deep[3]", "models.mainFallback[0]", "models.mainFallback[1]"]);
+	fake.setSettings("models", { categories: { deep: ["p/known", "p/missing", "broken"] }, mainFallback: ["p/missing", "invalid"] });
+	expect(service.problems([{ provider: "p", id: "known" }]).map((problem) => problem.key)).toEqual(["models.categories.deep[1]", "models.categories.deep[2]", "models.mainFallback[0]", "models.mainFallback[1]"]);
+	expect(service.problems().map((problem) => problem.key)).toEqual(["models.categories.deep[2]", "models.mainFallback[1]"]);
+	expect(service.problems()[0]?.message).toContain("anthropic/broken");
 	expect(service.chain("deep")).toHaveLength(2);
 });

@@ -15,8 +15,8 @@ export interface ModelsService {
 	blockReason(error: string): BlockReason | undefined;
 	/** True when a result answered by another model than the requested one must count as a failure. */
 	strict(): boolean;
-	/** Problems of the model configuration: unknown models, empty lists. Each names the settings key. */
-	problems(known: readonly ModelRef[]): { key: string; message: string }[];
+	/** Entries that are not provider/model and, when the known models are given, those not among them. */
+	problems(known?: readonly ModelRef[]): { key: string; message: string }[];
 }
 
 export interface TodoItem {

@@ -57,6 +57,7 @@ export const admin: FeatureModule = {
         const { features } = await import("../features.ts");
         const checks = doctor({
           root: shared.configRoot(),
+          agentDir: shared.agentDir(),
           modules: features,
           extra: () => (shared.hasService("memoryHealth") ? shared.service<MemoryHealthService>("memoryHealth").checks() : []),
           engine: (args) =>
