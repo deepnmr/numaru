@@ -24,11 +24,11 @@ before numaru 0.1.1 has no record to compare with; the command says so and keeps
 
 ## Build a bundle from source
 
-For numaru 0.1.1, use mitdol 0.1.2 from commit `27f461b0d48621860c3e2d9c8f25e185c9c9617e` (`engine.pin`).
-Verify `mitdol-0.1.2.tgz` before bundling: SHA-256 `c907885d600a3dcf88cf80d4ea3a1ade57d1cfaaace97af478760d1c687442cb`.
+For numaru 2026.12.28-1, use mitdol 2026.12.28-1 from commit `c4ac61dee2ac9293ff22bd5518317f09824c3d08` (`engine.pin`).
+Verify `mitdol-2026.12.28-1.tgz` before bundling: SHA-256 `38c936c63e236173047e6f6cde9e9be74ba85ff88983ce8d4ed07906e4907aa2`.
 
 No network access is needed for a local bundle.
-Build with `node scripts/pack.mjs --out ./releases [--version 0.1.1]`.
+Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.28-1]`.
 The optional `--with-engine engine.tgz` embeds an engine distribution and an
 adapter that calls its published release installer. Its own files stay below
 `.numaru/engine/`; all numaru installation files stay below `.numaru/`.
@@ -43,7 +43,7 @@ Tests, development scripts, dependencies, evidence, and hidden files are omitted
 Install a bundle from the source checkout with:
 
 ```sh
-node scripts/install/install.mjs --tarball /path/to/numaru-0.1.1.tgz --home /path/to/home --engine-bin /path/to/engine
+node scripts/install/install.mjs --tarball /path/to/numaru-2026.12.28-1.tgz --home /path/to/home --engine-bin /path/to/engine
 ```
 
 Or unpack a bundle and run its `admin/install.mjs` with the same options. Omit
@@ -87,7 +87,7 @@ Check the installation and reapply the preset with:
 
 ## Update from a bundle
 
-`nmr upgrade --from` keeps the engine you have. Update using `nmr upgrade --from /path/to/new-bundle.tgz`. The new bundle must
+`nmr upgrade --from` also installs the engine of the bundle when it is another version than yours, unless you chose your own with `--engine-bin`. **In numaru 0.1.7 and earlier the command keeps the old engine: go from there with `npx numaru@latest`.** Update using `nmr upgrade --from /path/to/new-bundle.tgz`. The new bundle must
 have a new version. Settings, sessions and memory are preserved. Run
 `nmr rollback` to return to the preceding release once; the next rollback fails
 without changing the current release. Old release folders remain available.

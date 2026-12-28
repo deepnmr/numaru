@@ -63,6 +63,8 @@ export interface Fake {
 	models: ModelRef[];
 	answers: { select?: (title: string, options: readonly string[]) => string | undefined; confirm?: boolean; input?: string };
 	hasUI: boolean;
+	/** Whether a feature answers the permission question of a shell call right now. */
+	approvesShell(): boolean;
 	mode: Context["mode"];
 	idle: boolean;
 	childScript: ChildScript;
@@ -116,6 +118,7 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 		models: [{ provider: "fake", id: "main" }],
 		answers: {},
 		hasUI: false,
+		approvesShell: () => false,
 		mode: "json",
 		idle: true,
 		childScript: (options: ChildOptions) => `done: ${options.prompt}`,
@@ -231,7 +234,7 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 	};
 
 	const api: Api = {
-		engine: { apiVersion: "1.3.0", version: "0.1.0", displayName: "numaru", capabilities: [{ name: "children", version: "1.0.0" }] },
+		engine: { apiVersion: "1.4.0", version: "0.1.0", displayName: "numaru", capabilities: [{ name: "children", version: "1.0.0" }] },
 		layer: { name: "numaru", version: "0.1.0", level: 1, dir: home, product: { command: "nmr", displayName: "numaru", configDir: ".numaru" } },
 		registerTool: (tool) => {
 			if (fake.tools.has(tool.name)) throw Object.assign(new Error(`tool ${tool.name} is taken`), { code: "LAYER_CONFLICT" });
@@ -249,6 +252,10 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 			list.push(handler as AnyHandler);
 			hooks.set(event, list);
 			return () => void list.splice(list.indexOf(handler as AnyHandler), 1);
+		},
+		approveShell: (when) => {
+			const before = fake.approvesShell;
+			fake.approvesShell = () => before() || when();
 		},
 		emit: (name, data) => void fake.emitted.push({ name, data }),
 		expose: (value) => {

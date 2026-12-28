@@ -1,4 +1,4 @@
-// The part of the engine's layer API (version 1.3) that numaru uses, written as structural types.
+// The part of the engine's layer API (version 1.4) that numaru uses, written as structural types.
 // numaru imports nothing from the engine: the engine hands the real object to `setup`.
 // scripts/e2e proves on the real engine that these shapes match.
 
@@ -242,6 +242,8 @@ export interface Api {
 		// A handler that returns nothing is the common case.
 		handler: (event: HookEvents[Name], context: Context) => Promise<HookReturn<Name> | void> | HookReturn<Name> | void,
 	): () => void;
+	/** Answers yes for shell calls the permission rules would ask about, while `when` returns true. Never for denied ones. */
+	approveShell(when: () => boolean): void;
 	emit(name: string, data: unknown): void;
 	expose(api: object): void;
 	context(): Context;

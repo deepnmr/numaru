@@ -13,8 +13,9 @@ interface Installer {
   installTarball(
     tarball: string,
     home: string,
-    engine: string,
+    engine?: string,
   ): Promise<unknown>;
+  engineForUpgrade(tarball: string, root: string, current: string): string | undefined;
   activate(root: string, version: string, engine: string): Promise<void>;
 }
 
@@ -94,7 +95,12 @@ export async function main(
           const at = args.indexOf("--from");
           if (at < 0 || !args[at + 1])
             throw new Error("Usage: nmr upgrade --from <bundle.tgz>");
-          await installer.installTarball(args[at + 1]!, dirname(root), engine);
+          const bundle = args[at + 1]!;
+          await installer.installTarball(
+            bundle,
+            dirname(root),
+            installer.engineForUpgrade(bundle, root, engine),
+          );
         } else {
           const previous = join(root, "previous-version");
           if (!existsSync(previous))

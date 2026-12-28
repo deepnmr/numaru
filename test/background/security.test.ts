@@ -40,6 +40,23 @@ test("YOLO permits permission-checked headless process input", async () => {
   }
 });
 
+test("YOLO approves shell commands that would ask, never those that are denied", async () => {
+  const fake = setup();
+  try {
+    const guard = fake.shared.service<{
+      shellVerdict(command: string): { action: string; reason: string };
+    }>("guard");
+    guard.shellVerdict = (command) => ({ action: command === "true" ? "ask" : "deny", reason: "test" });
+    expect((await fake.call("bg_run", { command: "true" })).isError).toBe(true);
+    fake.flags.set("yolo", true);
+    expect((await fake.call("bg_run", { command: "true" })).isError).not.toBe(true);
+    expect((await fake.call("bg_run", { command: "false" })).isError).toBe(true);
+  } finally {
+    await fake.fire("session_shutdown", {});
+    fake.dispose();
+  }
+});
+
 test("restored monitors require explicit authorization", async () => {
   const fake = setup();
   try {

@@ -1,6 +1,6 @@
 # 위층에서 쓰는 numaru
 
-2단 층은 manifest에 `requires: { "numaru": "^0.1.0" }`을 적고 setup에서
+2단 층은 manifest에 `requires: { "numaru": ">=2026.12.28-1" }`(버전은 `년.월.일-그날의 몇 번째`)을 적고 setup에서
 `api.use("numaru")`를 호출한다. `apiVersion`은 numaru 층 버전이다.
 기능을 설정의 `disabled`로 끄면 해당 공개 멤버도 없으므로 먼저 존재를 확인한다.
 

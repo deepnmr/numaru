@@ -118,7 +118,7 @@ export const background: FeatureModule = {
         .service<GuardService>("guard")
         .shellVerdict(command);
       if (verdict.action === "deny") return `Command denied: ${verdict.reason}`;
-      if (verdict.action === "ask") {
+      if (verdict.action === "ask" && !yolo(api)) {
         if (!context.ui.hasUI)
           return `Command requires confirmation with a screen: ${verdict.reason}`;
         if (!(await context.ui.confirm("Run shell command?", command)))

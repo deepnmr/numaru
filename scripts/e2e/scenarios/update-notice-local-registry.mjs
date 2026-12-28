@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { check, parseEvents, scriptLayer } from "../lib.mjs";
 
 export default async (world) => {
-  let version = "9.9.9";
+  let version = "9999.1.1-1";
   const server = createServer((_req, res) =>
     res.end(JSON.stringify({ version })),
   );
@@ -20,7 +20,7 @@ export default async (world) => {
     const events = parseEvents(run.stdout);
     check(run.code === 0, run.stderr);
     check(
-      events.some((e) => JSON.stringify(e).includes("9.9.9")),
+      events.some((e) => JSON.stringify(e).includes("9999.1.1-1")),
       `no update notice: ${run.stdout.slice(-1600)}`,
     );
     version = "0.0.1";

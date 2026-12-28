@@ -56,3 +56,9 @@ test("higher version notifies once daily; equal/lower never notify or install", 
     }
   }
 });
+
+test("dated versions follow the old numbers and count within a day", () => {
+  const order = ["0.1.7", "2026.12.28-1", "2026.12.28-2", "2026.12.28-10", "2026.12.29-1", "2027.1.5-1"];
+  for (const [i, version] of order.entries())
+    for (const [j, other] of order.entries()) expect(newer(version, other)).toBe(i > j);
+});

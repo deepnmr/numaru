@@ -61,6 +61,23 @@ export async function activate(installRoot, version, engineBin) {
   put(join(root, "engine-bin"), engineBin + "\n");
 }
 
+/**
+ * The engine an upgrade should run with: undefined when the bundle brings another version of the engine numaru installed
+ * itself, so that it gets installed. An engine the user chose, and one that is on disk already, is kept.
+ */
+export function engineForUpgrade(tarball, root, current) {
+  const own = join(root, "engine", ".mitdol");
+  if (!resolve(current).startsWith(own + sep)) return current;
+  const archive = [...verifyBundle(readFileSync(tarball)).files].find(
+    ([name]) => name.startsWith("engine/") && name.endsWith(".tgz"),
+  );
+  if (!archive) return current;
+  const { version } = JSON.parse(
+    untar(archive[1]).get("package/package.json").toString(),
+  );
+  return existsSync(join(own, "releases", version)) ? current : undefined;
+}
+
 export async function installTarball(tarball, home, engineBin) {
   // Read once: validation and extraction consume the same bytes.
   const bundle = verifyBundle(readFileSync(tarball));

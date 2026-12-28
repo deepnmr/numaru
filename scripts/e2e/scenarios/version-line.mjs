@@ -7,5 +7,5 @@ export default async function versionLine(world) {
 	const result = await world.nmr(["--version"]);
 	check(result.code === 0, `exit ${result.code}: ${result.stderr}`);
 	const line = result.stdout.trim();
-	check(new RegExp(`^numaru ${layer.version.replaceAll(".", "\\.")} \\(mitdol \\d+\\.\\d+\\.\\d+\\)$`).test(line), `unexpected version line: ${line}`);
+	check(new RegExp(`^numaru ${layer.version.replaceAll(".", "\\.")} \\(mitdol \\d+\\.\\d+\\.\\d+-\\d+\\)$`).test(line), `unexpected version line: ${line}`);
 }

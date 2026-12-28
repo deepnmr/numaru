@@ -10,7 +10,7 @@ export const workerRole = "NUMARU_WORKER";
 
 /** Flags of this process that also bind the processes it starts. The first group takes a value. */
 const inheritedValues = ["--agent-dir", "--exclude-tools", "-xt"];
-const inheritedSwitches = ["--approve", "-a", "--no-approve", "-na", "--offline", "--no-mcp", "--no-context-files", "-nc"];
+const inheritedSwitches = ["--approve", "-a", "--no-approve", "-na", "--offline", "--no-mcp", "--no-context-files", "-nc", "--yolo"];
 
 export function inheritedFlags(argv = process.argv): string[] {
   const flags: string[] = [];

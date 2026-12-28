@@ -39,13 +39,14 @@ export const guard: FeatureModule = {
     api.registerFlag("yolo", {
       type: "boolean",
       default: false,
-      description: "Skip numaru plan, task-merge, process-input and monitor-restore confirmations for this process; engine permissions and safety guards still apply.",
+      description: "Run shell commands without asking, and skip numaru plan, task-merge, process-input and monitor-restore confirmations, for this process and its helpers. Deny rules still apply; other tools still ask.",
     });
+    api.approveShell(() => yolo(api));
     api.on("session_start", (_event, context) => {
       if (!yolo(api)) return;
       context.ui.setStatus("yolo", "YOLO: convenience approvals on");
       context.ui.notify(
-        "YOLO enabled for this process: plan execution, task merges, permission-checked process input and monitor restoration skip extra confirmation. Engine ask/deny rules, project trust, private-file protection and external-action approvals still apply. Not a sandbox.",
+        "YOLO enabled for this process: every shell command runs without asking, also rm -rf, sudo and git push --force, and plan execution, task merges, process input and monitor restoration skip confirmation. Deny rules, private-file protection, project trust and the questions of other tools still apply. Not a sandbox.",
         "warning",
       );
     });

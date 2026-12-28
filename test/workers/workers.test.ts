@@ -121,5 +121,6 @@ test("the last message of a long file is found, and a missing file has none", ()
 
 test("a worker process inherits the limits of this one, not its prompt", () => {
   const argv = ["node", "nmr", "--approve", "-xt", "bash", "--agent-dir=/a/b", "--model", "x/y", "--no-mcp", "--", "--offline"];
+  expect(inheritedFlags(["node", "nmr", "--yolo"])).toEqual(["--yolo"]);
   expect(inheritedFlags(argv)).toEqual(["--approve", "-xt", "bash", "--agent-dir", "/a/b", "--no-mcp"]);
 });

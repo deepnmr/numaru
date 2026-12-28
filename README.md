@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (0.1.7). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-1: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -78,11 +78,12 @@ Each helper makes its own model calls, so a large graph can become expensive. At
 (`workers.perModel`). The limits are in the [settings](docs/CONFIG.md) under `workers`, `team` and `graph`. To turn these
 tools off, add `"team"` or `"graph"` to `disabled`.
 
-Start with `nmr --yolo` to opt into per-process convenience approvals for plan execution,
-task merges, permission-checked process input and monitor restoration. The default is off;
-the mode displays a warning and is not saved. Engine ask/deny rules, project trust, private-file
-protection, redaction and external-action approvals remain in force. It is not a sandbox or a
-blanket permission bypass. Restart without `--yolo` to turn it off.
+Start with `nmr --yolo` to run **every shell command without a question**, also `rm -rf`, `sudo` and `git push --force`,
+in the conversation, in background commands, in sub-agents and in helpers, with or without a screen. Plan execution, task
+merges, process input and monitor restoration skip their confirmation too. Nothing asks you before files are lost, so use it
+only where that is acceptable; it is not a sandbox. What still holds: `deny` rules, private-file protection, project trust,
+masking, and the questions of other tools such as file writes to protected settings. The mode is off by default, shows a
+warning, and ends with the process. With a request on the command line write `nmr --yolo -- "your request"`.
 
 ## Kibitzer
 
