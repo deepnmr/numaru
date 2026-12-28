@@ -116,6 +116,12 @@ name the category or fallback key; fix that setting or run `nmr models sync`.
 Missing opencodex only produces one warning before a session starts.
 `nmr models apply` copies `models.mainFallback` into engine fallback settings.
 
+`nmr` starts Node.js with `NODE_USE_SYSTEM_CA=1`, so certificates of the system
+store are trusted too: on a network that inspects TLS, web search and model
+requests work when the network's certificate is installed in the system. The
+programs the agent starts inherit it. Set `NODE_USE_SYSTEM_CA=0` before `nmr`
+to trust only the certificates that come with Node.js.
+
 ## 화면 조작 (macOS)
 
 기본값은 꺼짐이다. 사용하려면 설정에서 `screen.enabled`를 true로 바꾼다. Apple Silicon의 도우미는

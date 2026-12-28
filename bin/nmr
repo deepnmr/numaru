@@ -3,6 +3,8 @@
 NODE=@NODE@
 ROOT=@ROOT@
 ENTRY=@ENTRY@
+# Networks that inspect TLS add their certificate to the system store, which Node.js does not read by default.
+[ -n "${NODE_USE_SYSTEM_CA+set}" ] || export NODE_USE_SYSTEM_CA=1
 case "${1-}" in
   doctor|models|upgrade|rollback|setup|browser|screen|thread) exec "$NODE" "$ENTRY" "$@" ;;
   --version|-v|--help|-h|update|mcp|auth|install|remove|uninstall|list|config|layers|layer|capabilities|wake|--list-models) exec "$ROOT/libexec/nmr" "$@" ;;
