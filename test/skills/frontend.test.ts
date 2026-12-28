@@ -75,7 +75,7 @@ test("each search the skill promises finds something", () => {
 /** A Chrome that only opens its port, and a Lighthouse that tells prepared points. */
 function prepared(points: Record<"mobile" | "desktop", number[]>) {
   const chrome = join(dir, "chrome");
-  writeFileSync(chrome, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) printf '4711\\n/x' > "\${a#*=}/DevToolsActivePort";; esac; done\nexec sleep 60\n`);
+  writeFileSync(chrome, `#!/bin/sh\necho "$@" >> "${join(dir, "started")}"\nfor a in "$@"; do case "$a" in --user-data-dir=*) printf '4711\\n/x' > "\${a#*=}/DevToolsActivePort";; esac; done\nexec sleep 60\n`);
   chmodSync(chrome, 0o755);
   const module = join(dir, "node_modules", "lighthouse");
   mkdirSync(module, { recursive: true });
@@ -106,6 +106,9 @@ test("the middle run counts, and losses come dearest first", () => {
   expect(value.results[0].losses.map((item: { id: string }) => item.id)).toEqual(["large", "small"]);
   expect(JSON.parse(readFileSync(join(dir, value.results[0].report), "utf8")).marked).toBe(0.9);
   expect(readdirSync(dir).filter((name) => name.startsWith("numaru-lighthouse-"))).toEqual([]);
+  const starts = readFileSync(join(dir, "started"), "utf8").trim().split("\n");
+  expect(starts).toHaveLength(6);
+  for (const start of starts) expect(start).toContain("--use-mock-keychain --password-store=basic");
 }, 30_000);
 
 test("a lower threshold passes; wrong calls and a missing Lighthouse say what to do", () => {

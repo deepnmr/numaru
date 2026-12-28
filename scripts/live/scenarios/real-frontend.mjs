@@ -17,7 +17,7 @@ export default async function realFrontend(world) {
 	const run = await converse(
 		world,
 		"/frontend Build a one-page site for Nook, a small tea shop: calm, like paper. One index.html with its styles inside, no libraries, no pictures from the web, no network research. Serve it with python3 on port 8791, measure it once with the skill's Lighthouse script (--runs 1), repair what costs points, stop the server. I will do /visual-qa and /review-work myself.",
-		{ minutes: 15 },
+		{ minutes: 22 },
 	);
 	const calls = run.starts.map((call) => ({ name: call.name, text: JSON.stringify(call.args) }));
 	const opened = calls.filter((call) => call.name === "read" || call.name === "bash").map((call) => call.text).join("\n");

@@ -1,0 +1,24 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"@@module@@/internal/cmd"
+)
+
+func main() {
+	// Cancel the context on Ctrl-C or SIGTERM so every call below can wind down.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	err := cmd.Execute(ctx)
+	if err == nil {
+		return
+	}
+	slog.Error("fatal", slog.Any("err", err))
+	os.Exit(1)
+}

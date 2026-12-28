@@ -1,0 +1,41 @@
+# Same gate as `task ci`, on every pull request and on pushes to main.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          cache: true
+          go-version: '1.23'
+
+      - name: Install tools
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@latest
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
+          go install go.uber.org/nilaway/cmd/nilaway@latest
+          go install mvdan.cc/gofumpt@latest
+
+      # Any file gofumpt would rewrite fails the job.
+      - name: Format check
+        run: gofumpt -l . | (! grep .)
+
+      - name: Lint
+        run: golangci-lint run --timeout 5m ./...
+
+      # Advisory only, like in the Taskfile.
+      - name: Nilaway
+        run: nilaway ./... || true
+
+      - name: Test
+        run: go test -race -shuffle=on -count=1 ./...
+
+      - name: Build
+        run: go build -trimpath ./...

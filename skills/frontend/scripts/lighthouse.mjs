@@ -56,10 +56,13 @@ function install() {
 
 const chromes = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"];
 
+/** Without the first, Chrome on a Mac hangs when the home folder has no login keychain. */
+const quiet = ["--use-mock-keychain", "--password-store=basic", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-component-update", "--disable-background-networking", "--disable-default-apps"];
+
 async function openChrome() {
 	const path = process.env.NUMARU_BROWSER || chromes.find((file) => existsSync(file)) || executable(root, "");
 	const profile = mkdtempSync(join(tmpdir(), "numaru-lighthouse-"));
-	const child = spawn(path, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+	const child = spawn(path, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, ...quiet, "about:blank"], { stdio: "ignore" });
 	let ended = false;
 	const end = new Promise((done) => {
 		child.once("error", done);
@@ -138,7 +141,10 @@ async function main() {
 	if (!pass) process.exitCode = 1;
 }
 
-main().catch((error) => {
+const fail = (error) => {
 	console.error(`lighthouse: ${error.message}`);
 	process.exitCode = 2;
-});
+};
+// Lighthouse leaves some failures of the connection to nobody.
+process.on("unhandledRejection", fail);
+main().catch(fail);

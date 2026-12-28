@@ -106,7 +106,7 @@ Author and committer stay the user's own. Add no Co-authored-by line.
 </numaru-commit-footer>`;
 
 /** Commands that need a request after them, and those that also make sense alone. */
-const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research"];
+const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research", "programming", "data-scientist"];
 const alone = ["frontend", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git-master", "dag-library", "code-review", "verify-work"];
 
 export const skills: FeatureModule = {

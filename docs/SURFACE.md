@@ -81,6 +81,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/code-review` | Work by the code-review skill; a request after it is optional. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
 | `/dag-library` | Work by the dag-library skill; a request after it is optional. |
+| `/data-scientist` | Work by the data-scientist skill: /data-scientist <request>. |
 | `/debugging` | Work by the debugging skill: /debugging <request>. |
 | `/doctor` | Check the installation and configuration. |
 | `/dream` | Tidy the memory across conversations: [--recent N \| --conversation <ids> \| --from transcript:<file>] [--to <file.md>] [focus]. |
@@ -103,6 +104,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/plan` | Research, write and review a project plan. |
 | `/plan-work` | Work by the plan-work skill: /plan-work <request>. |
 | `/profile` | List the model profiles, or use one for this session: /profile <name or provider/model>. |
+| `/programming` | Work by the programming skill: /programming <request>. |
 | `/recompile` | Show the agent the present state of its memory from the next request on. |
 | `/refactor` | Work by the refactor skill: /refactor <request>. |
 | `/reflect` | Reflect on this conversation in the background and update the memory; --propose asks before each note instead. |

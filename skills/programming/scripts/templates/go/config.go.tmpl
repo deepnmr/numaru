@@ -1,0 +1,26 @@
+// Package config reads the service settings from environment variables.
+package config
+
+import (
+	"time"
+
+	"github.com/caarlos0/env/v11"
+)
+
+// Config holds every setting; each field names its variable and its default.
+type Config struct {
+	LogFormat       string        `env:"LOG_FORMAT"       envDefault:"json"`
+	LogLevel        string        `env:"LOG_LEVEL"        envDefault:"info"`
+	Host            string        `env:"HOST"             envDefault:"0.0.0.0"`
+	Port            int           `env:"PORT"             envDefault:"8080"`
+	ShutdownTimeout time.Duration `env:"SHUTDOWN_TIMEOUT" envDefault:"20s"`
+}
+
+// Load parses the environment into a Config.
+func Load() (Config, error) {
+	var loaded Config
+	if err := env.Parse(&loaded); err != nil {
+		return Config{}, err
+	}
+	return loaded, nil
+}

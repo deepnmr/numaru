@@ -1,0 +1,17 @@
+# build and test output
+bin/
+*.prof
+*.test
+coverage.html
+coverage.out
+
+# editors
+*.swp
+.idea/
+.vscode/
+
+# local settings and keys
+.env
+.env.local
+*.key
+*.pem

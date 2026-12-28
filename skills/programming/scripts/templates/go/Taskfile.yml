@@ -1,0 +1,42 @@
+# Task runner: `task` alone formats, lints and tests.
+version: '3'
+
+vars:
+  PKG: ./cmd/server
+  BINARY: server
+
+tasks:
+  default:
+    deps: [fmt, lint, test]
+
+  ci:
+    deps: [fmt, lint, test, build]
+
+  build:
+    cmds:
+      - go build -trimpath -ldflags="-s -w" -o bin/{{.BINARY}} {{.PKG}}
+
+  run:
+    deps: [build]
+    cmds:
+      - ./bin/{{.BINARY}}
+
+  fmt:
+    cmds:
+      - gofumpt -w .
+      - goimports -w -local "$(go list -m)" .
+
+  lint:
+    cmds:
+      - golangci-lint run --timeout 5m ./...
+      # nilaway reports but does not fail the run
+      - nilaway ./... || true
+
+  test:
+    cmds:
+      - go test -race -shuffle=on -count=1 ./...
+
+  test-cover:
+    cmds:
+      - go test -race -shuffle=on -count=1 -coverprofile=coverage.out ./...
+      - go tool cover -html=coverage.out -o coverage.html
