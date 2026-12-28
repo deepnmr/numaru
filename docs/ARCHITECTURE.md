@@ -36,6 +36,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/flow/` | 계획 파일, /plan /work /verify, 증거 장부, /reflect | - |
 | `src/aside/` | 곁대화(/aside): 도구 없는 별도 실행으로 묻고 답을 받음 | - |
 | `src/goal/` | 목표 도구, 이어 가기, /goal, /handoff | `goal` |
+| `src/herdr/` | herdr 창에서 돌 때 세션 상태(idle, working, blocked)를 herdr 에 알림 | - |
 | `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
 | `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |
 | `src/browser/` | 브라우저 조작과 화면 찍기, HTML 을 그림으로 | - |

@@ -63,6 +63,7 @@ export interface Fake {
 	models: ModelRef[];
 	answers: { select?: (title: string, options: readonly string[]) => string | undefined; confirm?: boolean; input?: string };
 	hasUI: boolean;
+	mode: Context["mode"];
 	idle: boolean;
 	childScript: ChildScript;
 	childLimit: number;
@@ -115,13 +116,14 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 		models: [{ provider: "fake", id: "main" }],
 		answers: {},
 		hasUI: false,
+		mode: "json",
 		idle: true,
 		childScript: (options: ChildOptions) => `done: ${options.prompt}`,
 		childLimit: 4,
 	} as unknown as Fake;
 
 	const context = (signal?: AbortSignal): Context => ({
-		mode: "json",
+		mode: fake.mode,
 		cwd: home,
 		signal,
 		ui: {

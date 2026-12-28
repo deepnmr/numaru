@@ -1,6 +1,6 @@
 {
 	"name": "numaru",
-	"version": "0.1.2",
+	"version": "0.1.4",
 	"level": 1,
 	"engine": "^1.3.0",
 	"main": "src/index.ts",

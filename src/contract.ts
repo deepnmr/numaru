@@ -196,13 +196,16 @@ export interface HookResults {
 export interface HookEvents {
 	message_end: { type: "message_end"; message: { role: string; usage?: { input: number; output: number } } };
 	session_start: { type: "session_start"; reason: "startup" | "reload" | "new" | "resume" | "fork" };
-	session_shutdown: { type: "session_shutdown" };
+	session_shutdown: { type: "session_shutdown"; reason?: "quit" | "reload" | "new" | "resume" | "fork" };
 	resources_discover: { type: "resources_discover"; cwd: string; reason: "startup" | "reload" };
 	before_agent_start: { type: "before_agent_start"; prompt?: string; systemPrompt: string };
 	tool_call: { type: "tool_call"; toolName: string; toolCallId: string; input: Record<string, unknown> };
 	tool_result: { type: "tool_result"; toolName: string; toolCallId: string; content: TextPart[]; isError: boolean };
 	agent_before_settle: { type: "agent_before_settle"; continue: boolean };
+	agent_start: { type: "agent_start" };
 	agent_end: { type: "agent_end" };
+	ui_prompt_start: { type: "ui_prompt_start" };
+	ui_prompt_end: { type: "ui_prompt_end" };
 	agent_settled: { type: "agent_settled"; aborted: boolean };
 	turn_end: { type: "turn_end" };
 	model_fallback: { type: "model_fallback"; from: ModelRef; to: ModelRef; reason: string; message: string };

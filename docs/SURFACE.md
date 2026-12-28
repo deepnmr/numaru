@@ -51,9 +51,16 @@
 | `/doctor` | Check the installation and configuration. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |
+| `/mass-ulw` | Run the numaru-native mass-ulw workflow. |
 | `/models` | Show model chains and main fallback models. |
 | `/plan` | Research, write and review a project plan. |
 | `/reflect` | Propose session memories; save only after confirmation. |
+| `/ultrawork` | Run the numaru-native ultrawork workflow. |
+| `/ulw` | Run the numaru-native ulw workflow. |
+| `/ulw-execute` | Run the numaru-native ulw-execute workflow. |
+| `/ulw-loop` | Run the numaru-native ulw-loop workflow. |
+| `/ulw-plan` | Run the numaru-native ulw-plan workflow. |
+| `/ulw-research` | Run the numaru-native ulw-research workflow. |
 | `/usage` | Show this session's answers and token usage. |
 | `/verify` | Review evidence against each plan criterion. |
 | `/work` | Load a valid plan into todo and start its steps. |
@@ -63,6 +70,7 @@
 - `--approve-monitor-restore`
 - `--approve-process-input`
 - `--approve-task-merge`
+- `--yolo`
 
 ## 밖에서 깨우는 출처
 

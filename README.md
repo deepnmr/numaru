@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (0.1.2). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (0.1.4). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -58,6 +58,12 @@ task merges, permission-checked process input and monitor restoration. The defau
 the mode displays a warning and is not saved. Engine ask/deny rules, project trust, private-file
 protection, redaction and external-action approvals remain in force. It is not a sandbox or a
 blanket permission bypass. Restart without `--yolo` to turn it off.
+
+## herdr
+
+Inside a [herdr](https://herdr.dev) pane, `nmr` reports itself as the agent `numaru` with its state: idle, working, or
+blocked while a question waits for you. Only the state goes to the local herdr socket, no conversation text.
+Turn it off by adding `"herdr"` to `disabled` in the [settings](docs/CONFIG.md).
 
 ## Stop, turn off, remove
 
