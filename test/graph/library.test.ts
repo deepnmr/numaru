@@ -86,7 +86,8 @@ test("a file with a wrong shape is named with its fault and never started", asyn
 });
 
 test("load checks without starting; start runs, and the same ending finds the same run", async () => {
-  put(user(), "nightly", nightly);
+  // Without the time: with it the second start is another graph as soon as a second has passed.
+  put(user(), "nightly", JSON.parse(JSON.stringify(nightly).replace(" at {{datetime}}", "")));
   put(user(), "circle", { key: "k", name: "x", nodes: [{ id: "a", category: "quick", prompt: "p", dependsOn: ["b"] }, { id: "b", category: "quick", prompt: "p", dependsOn: ["a"] }] });
   expect((await call({ action: "load", saved: "circle" })).text).toContain("circle: a -> b -> a");
   const loaded = await call({ action: "load", saved: "nightly", suffix: "x" });

@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { childEnvironment } from "../core/child-environment.ts";
-import { processAlive } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import { isRecord } from "../core/private-files.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import type { DelegateService, ModelsService, TeamService, WaitingService, WorkerRecord, WorkersService } from "../services.ts";

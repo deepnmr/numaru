@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { databaseFile } from "../../src/thread/db.ts";
 import { answer, LockWait } from "../../src/thread/errors.ts";
 import { admitted, claim, enqueue, findMessage, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
-import type { Holder } from "../../src/thread/process.ts";
+import type { Holder } from "../../src/thread/holder.ts";
 import { agent, errorOf, ok, send, world } from "./support.ts";
 
 let w: ReturnType<typeof world>;

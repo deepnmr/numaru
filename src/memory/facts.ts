@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelRef } from "../contract.ts";
-import { processAlive, withLockSync } from "../core/lock.ts";
+import { withLockSync } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLike } from "./files.ts";
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
@@ -69,7 +70,7 @@ export class FactsQueue {
   }
   private locked<T>(change: () => T): T {
     ensurePrivateDir(this.dir);
-    return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000, staleMs: 30_000 });
+    return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000 });
   }
   private state(): { queue: Range[]; queued: Record<string, number> } {
     const saved = readJsonFile(join(this.dir, "queue.json"));

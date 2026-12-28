@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Context, FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { isRecord } from "../core/private-files.ts";
-import { processAlive } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import type { SkillsService, WaitingService, WorkersService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { advice, compile } from "./compile.ts";

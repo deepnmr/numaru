@@ -41,7 +41,7 @@ export async function post(team: string, message: TeamMessage, receivers: readon
         if (size + Buffer.byteLength(text) > unreadBytes) throw new TeamError("RECIPIENT_BACKPRESSURE", `The mailbox of ${receiver} is full. Wait until it has read its messages.`);
         writePrivateFile(join(dir, `${message.id}.json`), text);
       },
-      { waitMs: 15_000, staleMs: 300_000 },
+      { waitMs: 15_000 },
     );
   }
 }
@@ -176,7 +176,7 @@ export function createMailbox({ team, receiver, inject, seen, delivered }: Mailb
           flush();
         },
         // A reader that died holds nothing; one that lives finishes within moments.
-        { waitMs: 1_000, staleMs: 60_000 },
+        { waitMs: 1_000 },
       );
     } finally {
       busy = false;

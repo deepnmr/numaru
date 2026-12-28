@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { setup, start } from "./support.ts";
+import { alive, setup, start } from "./support.ts";
 import { text } from "../support/fake-api.ts";
 
 test("stdin requires command permission before writing", async () => {
@@ -72,6 +72,21 @@ test("restored monitors require explicit authorization", async () => {
     expect(fake.watches).toHaveLength(2);
   } finally {
     await fake.fire("session_shutdown", {});
+    fake.dispose();
+  }
+});
+
+test("a command that has ended but was not collected yet does not break the end of the session", async () => {
+  const fake = setup();
+  try {
+    fake.flags.set("yolo", true);
+    await start(fake, "true");
+    const { pid } = await start(fake, "sleep 1000");
+    // Nothing of this process runs meanwhile, so the first command stays in the list of the system.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    await fake.fire("session_shutdown", {});
+    expect(alive(pid)).toBe(false);
+  } finally {
     fake.dispose();
   }
 });

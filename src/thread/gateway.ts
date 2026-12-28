@@ -1,5 +1,6 @@
 // Everything a session can do with another one. The tools, `nmr thread` and the layers above numaru all go through here and
 // differ only in who is calling.
+import { gone } from "../core/process.ts";
 import { closest, inScope, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
 import { number, text, type Row, type Store } from "./db.ts";
 import { Refused, request, type Address, type Info } from "./endpoint.ts";
@@ -7,7 +8,6 @@ import { fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
 import { enqueue, once, settleSend, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
-import { gone } from "./process.ts";
 import { createRelay, type HandOver } from "./relay.ts";
 import { findSaved, readFacts, readTranscript, type Item } from "./sessions.ts";
 

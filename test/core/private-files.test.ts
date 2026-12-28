@@ -6,6 +6,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,4 +68,25 @@ test("JSON reading: missing is undefined, broken names the path", () => {
   expect(isRecord({})).toBe(true);
   expect(isRecord([])).toBe(false);
   expect(isRecord(null)).toBe(false);
+});
+
+test("what a killed write left is removed once it is old and its process gone", () => {
+  const leave = (name: string, hours: number) => {
+    writeFileSync(join(dir, name), "x");
+    const at = Date.now() / 1000 - hours * 3600;
+    utimesSync(join(dir, name), at, at);
+  };
+  leave(".data.json.999999-0123abcd.tmp", 2);
+  leave(".data.json.999999-1123abcd.tmp", 0);
+  leave(`.data.json.${process.pid}-2123abcd.tmp`, 2);
+  leave(".0123456789abcdef.tmp", 25);
+  leave(".1123456789abcdef.tmp", 2);
+  leave(".mine.tmp", 900);
+  writePrivateFile(join(dir, "data.json"), "{}");
+  expect(readdirSync(dir).sort()).toEqual([".1123456789abcdef.tmp", ".data.json.999999-1123abcd.tmp", `.data.json.${process.pid}-2123abcd.tmp`, ".mine.tmp", "data.json"].sort());
+});
+
+test.skipIf(process.getuid?.() === 0)("a folder of another user is refused", () => {
+  expect(() => ensurePrivateDir("/usr")).toThrow("belongs to another user");
+  expect(() => writePrivateFile("/usr/x", "")).toThrow("belongs to another user");
 });

@@ -138,7 +138,7 @@ export class UsageCounter {
           for (const [name, count] of added) usage[name] = { count: (usage[name]?.count ?? 0) + count, lastUsedAt: new Date().toISOString() };
           writePrivateFile(usageFile(this.runtime, kind), `${JSON.stringify(usage)}\n`);
         },
-        { waitMs: 500, staleMs: 10_000 },
+        { waitMs: 500 },
       );
     }
   }

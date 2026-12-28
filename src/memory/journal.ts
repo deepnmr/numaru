@@ -174,7 +174,7 @@ export class Journal {
   }
   private locked<T>(change: () => T): T {
     ensurePrivateDir(this.dir);
-    return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000, staleMs: 30_000 });
+    return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000 });
   }
   rows(): Row[] {
     let size: number;

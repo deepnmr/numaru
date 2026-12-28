@@ -4,10 +4,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { gone } from "../core/process.ts";
 import { number, type Row, type Store, type Tx } from "./db.ts";
 import { fail, LockWait, Refusal, type Code, type Outcome } from "./errors.ts";
+import { readHolder, type Holder } from "./holder.ts";
 import * as limits from "./limits.ts";
-import { gone, readHolder, type Holder } from "./process.ts";
 
 export type Mode = "auto" | "steer" | "follow_up";
 export type State = "queued" | "admitting" | "admitted" | "applied" | "refused";

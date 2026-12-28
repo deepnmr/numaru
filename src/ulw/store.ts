@@ -38,7 +38,7 @@ export function projectDir(cwd: string, ...parts: string[]): string {
 /** Runs a short change while no other process can change the same folder. */
 export async function locked<T>(dir: string, change: () => T): Promise<T> {
   try {
-    return await withLock(join(dir, ".lock"), change, { waitMs: 10_000, staleMs: 30_000 });
+    return await withLock(join(dir, ".lock"), change, { waitMs: 10_000 });
   } catch (error) {
     if (error instanceof LockTimeout) throw new UlwError("ULW_LOCK_TIMEOUT", error.message);
     throw error;

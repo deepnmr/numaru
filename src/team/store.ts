@@ -5,7 +5,7 @@ import { withLock } from "../core/lock.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { TeamError, type TeamState, type TeamTask, type TeamTaskStatus } from "./types.ts";
 
-const lock = { waitMs: 15_000, staleMs: 300_000 };
+const lock = { waitMs: 15_000 };
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
 const runId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 

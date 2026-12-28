@@ -7,13 +7,15 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { processAlive } from "./process.ts";
 
 /** Creates the folder (and its missing parents) for the owner only, and tightens it when it already exists. */
 export function ensurePrivateDir(dir: string): string {
@@ -21,8 +23,36 @@ export function ensurePrivateDir(dir: string): string {
   const info = lstatSync(dir);
   if (info.isSymbolicLink() || !info.isDirectory())
     throw new Error(`not a plain folder: ${dir}`);
+  const user = process.getuid?.();
+  // The administrator may work in the folders of a user, as with "sudo nmr".
+  if (user && info.uid !== user)
+    throw new Error(`this folder belongs to another user: ${dir}`);
   if ((info.mode & 0o077) !== 0) chmodSync(dir, 0o700);
   return dir;
+}
+
+const unfinished = /^\..+\.(\d+)-[0-9a-f]{8}\.tmp$/;
+/** Up to 2026.12.29-8 the name did not say whose it is. */
+const unfinishedBefore = /^\.[0-9a-f]{16}\.tmp$/;
+const hour = 3_600_000;
+const swept = new Set<string>();
+
+/** Once per folder and process: removes what a process that was killed in the middle of a write left behind. */
+function sweep(dir: string): void {
+  if (swept.has(dir)) return;
+  swept.add(dir);
+  for (const name of readdirSync(dir)) {
+    const pid = unfinished.exec(name)?.[1];
+    if (pid ? processAlive(Number(pid)) : !unfinishedBefore.test(name)) continue;
+    try {
+      const info = lstatSync(join(dir, name));
+      // The age is for folders that several computers share: there a pid says nothing.
+      if (info.isFile() && Date.now() - info.mtimeMs > (pid ? hour : 24 * hour))
+        rmSync(join(dir, name), { force: true });
+    } catch {
+      // Another process removed it first.
+    }
+  }
 }
 
 /** Writes a file for the owner only: to a temporary file in the same folder first, then renamed over the target. */
@@ -37,7 +67,11 @@ export function writePrivateFile(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const temporary = join(dir, `.${randomBytes(8).toString("hex")}.tmp`);
+  sweep(dir);
+  const temporary = join(
+    dir,
+    `.${basename(path)}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`,
+  );
   const handle = openSync(temporary, "wx", 0o600);
   try {
     writeFileSync(handle, data);

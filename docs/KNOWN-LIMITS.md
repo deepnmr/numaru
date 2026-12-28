@@ -82,6 +82,7 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
 - Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed.
+- Locks and the search for running sessions work within one computer. Do not use one `~/.numaru` from two computers at the same time, for example over a network folder. A process that hangs while it holds a lock keeps it; the message names the process to end.
 - Formatting, the comment check and the check with the language server follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
 - A language server says when it is done with a file only if it can. When an answer does not come in time, `code_diagnostics` says "not confirmed"; the check after an edit then stays silent. Problems that an edit causes in other files are not part of that check. A TypeScript 7 compiler above the folder numaru was started in is not used.
 - Read-only helpers (`explore`, `plan`, `review`) can run shell commands that only read. The list is short on purpose, and a command that is not understood is refused.

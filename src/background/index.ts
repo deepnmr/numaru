@@ -46,16 +46,20 @@ const label = (value: string) =>
 function schema(properties: Record<string, unknown>, required: string[]) {
   return { type: "object", properties, required, additionalProperties: false };
 }
+/** False when the system refuses: nothing in the group is ours, or, on macOS, all of it has ended and waits to be collected. */
 function groupSignal(
   child: ChildProcessWithoutNullStreams,
   signal: NodeJS.Signals,
-) {
-  if (child.pid === undefined) return;
+): boolean {
+  if (child.pid === undefined) return true;
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EPERM") return false;
+    if (code !== "ESRCH") throw error;
   }
+  return true;
 }
 
 export const background: FeatureModule = {
@@ -134,8 +138,14 @@ export const background: FeatureModule = {
         groupSignal(entry.child, "SIGTERM");
         // Keep the escalation armed even if the shell exits before a descendant does.
         await new Promise<void>((finish) => setTimeout(finish, 150));
-        groupSignal(entry.child, "SIGKILL");
-        await entry.done;
+        if (groupSignal(entry.child, "SIGKILL")) return entry.done;
+        const late = new Promise<boolean>((finish) =>
+          setTimeout(() => finish(true), 1000),
+        );
+        if (await Promise.race([entry.done.then(() => false), late]))
+          throw new Error(
+            `The system does not let numaru stop process ${entry.child.pid}.`,
+          );
       })();
       entry.job?.cancel();
       return entry.stopping;

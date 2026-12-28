@@ -9,7 +9,7 @@ import { reduce } from "./reduce.ts";
 import { runDone, type Run, type RunEvent } from "./types.ts";
 
 export const runName = /^dag_[0-9a-f-]{36}$/;
-const lock = { waitMs: 1_000, staleMs: 30_000 };
+const lock = { waitMs: 1_000 };
 
 /** A session id as a folder name. */
 const folder = (session: string) => session.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128) || "_";

@@ -91,7 +91,7 @@ export class Schedule {
         writePrivateFile(join(this.dir, "state.json"), `${JSON.stringify(state)}\n`);
         return result;
       },
-      { waitMs: 5000, staleMs: 30_000 },
+      { waitMs: 5000 },
     );
   }
 

@@ -41,8 +41,8 @@ running turn instead of starting another.
 - Model: the category `kibitzer.category` (default `quick`) of `models.categories`; with none configured it
   uses the session's own model. Configured but none connected: one warning, then it waits.
 - At most `kibitzer.maxConcurrentWakes` (2) wakes on the whole computer at once: one file `wake-<n>` per place in
-  `~/.numaru/kibitzer/slots/`, created exclusively and holding the process id. A place whose process is gone,
-  or which is older than 6 minutes, is cleared. A wake waits up to 15 seconds for a place, else the notes wait.
+  `~/.numaru/kibitzer/slots/`, created exclusively and holding the process id. A place whose process is gone
+  is cleared, however old or young it is. A wake waits up to 15 seconds for a place, else the notes wait.
 - At most `kibitzer.toolBudget` (8) tool calls per wake; one more ends the wake.
 - Quiet time 90 seconds, started again with every steered message; never longer than 5 minutes in all. At the
   deadline the turn is stopped, and a resident that does not stop within 5 seconds is closed.

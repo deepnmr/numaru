@@ -3,7 +3,8 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelRef } from "../contract.ts";
-import { processAlive, withLockSync } from "../core/lock.ts";
+import { withLockSync } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { softPressure, systemFiles, systemSize, writerTrailer } from "./compile.ts";
 import { audit, readUsage } from "./dream.ts";
@@ -237,7 +238,7 @@ export class Tidy {
         }
         this.settle(id, startedAt, { ...model, ...this.take(ledger) });
       },
-      { waitMs: 2000, staleMs: 180_000 },
+      { waitMs: 2000 },
     );
   }
 

@@ -1,17 +1,19 @@
 // How one running session reaches another: a socket per session that only this user can open, one request per connection.
 // It carries no messages. Those are in the store; the socket says "look now" and asks the session about itself.
-import { createHash, randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdtempSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRecord, ensurePrivateDir } from "../core/private-files.ts";
+import { processAlive } from "../core/process.ts";
 import { onRecords } from "../core/records.ts";
 import { probeMs } from "./limits.ts";
 
 /** The system allows about a hundred bytes for the path of a socket. */
 const mostPathBytes = 100;
 const largestRequest = 256 * 1024;
+const largestAnswer = 1024 * 1024;
 
 export interface Info {
   thread_id: string;
@@ -42,21 +44,40 @@ export class Refused extends Error {
   }
 }
 
-function socketPath(dir: string): string {
-  const name = `${createHash("sha256").update(randomUUID()).digest("hex").slice(0, 16)}.sock`;
-  const usual = join(dir, "s", name);
-  if (Buffer.byteLength(usual) <= mostPathBytes) {
-    ensurePrivateDir(join(dir, "s"));
-    return usual;
+/** Removes the sockets of processes that ended without closing them. */
+function sweep(folder: string): void {
+  for (const name of readdirSync(folder)) {
+    const pid = /^(\d+)-[0-9a-f]{12}\.sock$/.exec(name)?.[1];
+    if (pid && !processAlive(Number(pid))) rmSync(join(folder, name), { force: true });
   }
-  const short = (base: string) => join(base, `numaru-${process.getuid?.() ?? 0}`);
-  const other = [tmpdir(), "/tmp"].map(short).find((base) => Buffer.byteLength(join(base, name)) <= mostPathBytes) ?? short("/tmp");
-  // Refuses a link and tightens the folder; one of another user cannot be tightened and throws.
-  return join(ensurePrivateDir(other), name);
+}
+function socketFolder(dir: string, name: string, temporary: readonly string[]): { folder: string; own: boolean } {
+  const fits = (folder: string) => Buffer.byteLength(join(folder, name)) <= mostPathBytes;
+  const usual = join(dir, "s");
+  if (fits(usual)) return { folder: ensurePrivateDir(usual), own: false };
+  const user = `numaru-${process.getuid?.() ?? 0}`;
+  for (const base of temporary) {
+    if (!fits(join(base, user))) continue;
+    try {
+      const folder = ensurePrivateDir(join(base, user));
+      if (statSync(folder).uid === process.getuid?.()) return { folder, own: false };
+    } catch {
+      // Everybody can write there: the name is a link, a file or the folder of another user.
+    }
+  }
+  return { folder: mkdtempSync(join(temporary.at(-1)!, `${user}-`)), own: true };
+}
+/** Compares in a time that does not depend on how much is right. */
+function same(given: unknown, secret: string): boolean {
+  const [one, other] = [Buffer.from(typeof given === "string" ? given : ""), Buffer.from(secret)];
+  return one.length === other.length && timingSafeEqual(one, other);
 }
 
-export async function listen(dir: string, handle: Handler): Promise<Address & { close(): void }> {
-  const socket = socketPath(dir);
+export async function listen(dir: string, handle: Handler, temporary: readonly string[] = [tmpdir(), "/tmp"]): Promise<Address & { close(): void }> {
+  const name = `${process.pid}-${randomBytes(6).toString("hex")}.sock`;
+  const { folder, own } = socketFolder(dir, name, temporary);
+  if (!own) sweep(folder);
+  const socket = join(folder, name);
   const secret = randomUUID();
   const open = new Set<Socket>();
   const server = createServer((connection) => {
@@ -74,7 +95,7 @@ export async function listen(dir: string, handle: Handler): Promise<Address & { 
       if (asked) return;
       asked = true;
       const reply = (value: Record<string, unknown>) => connection.end(`${JSON.stringify(value)}\n`);
-      if (request.secret !== secret || typeof request.type !== "string") return void connection.destroy();
+      if (!same(request.secret, secret) || typeof request.type !== "string") return void connection.destroy();
       handle(request.type, isRecord(request.data) ? request.data : {}).then(
         (data) => reply({ ok: true, data }),
         (error: unknown) => reply({ ok: false, refused: error instanceof Refused, error: error instanceof Refused ? error.reason : String(error instanceof Error ? error.message : error) }),
@@ -94,6 +115,7 @@ export async function listen(dir: string, handle: Handler): Promise<Address & { 
       server.close();
       for (const connection of open) connection.destroy();
       rmSync(socket, { force: true });
+      if (own) rmdirSync(folder);
     },
   };
 }
@@ -111,6 +133,11 @@ export function request<T>({ socket, secret }: Address, type: string, data: Reco
     connection.on("error", (error) => end(error));
     connection.on("close", () => end(new Error("The session closed the connection.")));
     connection.on("connect", () => connection.write(`${JSON.stringify({ secret, type, data })}\n`));
+    let size = 0;
+    connection.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > largestAnswer) end(new Error("The answer of the session is too long."));
+    });
     onRecords(connection, (reply) => {
       if (reply.ok === true) {
         done(reply.data as T);

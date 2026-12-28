@@ -111,7 +111,7 @@ test("the pages of the skill tell the numbers the source holds", () => {
     [/const candidates = 5;/, "keeps the best 5"],
     [/const recentPrompts = 6;\nconst recentTools = 8;/, "last 6 prompts"],
     [/const kept = 20;\nconst digestChars = 1024;/, "The newest 20 events stay whole"],
-    [/const staleMs = 6 \* 60_000;/, "older than 6 minutes"],
+    [/tryLock\(join\(folder, `wake-\$\{place\}`\)\)/, "A place whose process is gone"],
     [/waitMs = 15_000/, "up to 15 seconds"],
     [/const requestChars = 1900;/, "at most 1900"],
     [/text.length > 200/, "at most 200 characters"],

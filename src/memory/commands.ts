@@ -2,7 +2,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Api, Context, Shared } from "../contract.ts";
-import { processAlive } from "../core/lock.ts";
+import { isLocked } from "../core/lock.ts";
 import { isRecord } from "../core/private-files.ts";
 import { isNote, systemFiles, systemSize } from "./compile.ts";
 import { audit, pack, rankConversations, readUsage, recent } from "./dream.ts";
@@ -91,8 +91,7 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
     if (parsed.words[0] === "unlock") {
       const locks = readdirSync(join(repo.dir, ".git"), { recursive: true }).map(String).filter((name) => name.endsWith(".lock"));
       if (locks.length === 0) return "No git lock is left behind.";
-      const writer = join(repo.runtime, "locks", "write");
-      const busy = existsSync(writer) && processAlive(Number(readFileSync(writer, "utf8").split(" ")[0]));
+      const busy = isLocked(join(repo.runtime, "locks", "write"));
       const young = locks.filter((name) => Date.now() - statSync(join(repo.dir, ".git", name)).mtimeMs < 60_000);
       const active = host.tidy().schedule.state().active;
       if (busy || young.length > 0 || active) return `Kept: ${busy ? "a session is writing" : active ? "a memory job is running" : "the lock is younger than a minute"}. Try again later.`;

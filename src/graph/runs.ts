@@ -1,7 +1,7 @@
 // Carries out graphs. A node starts as soon as everything it depends on is completed; the waves only group the news.
 // A failed node holds up what depends on it and nothing else.
 import { randomUUID } from "node:crypto";
-import { processAlive } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import type { ModelRef } from "../contract.ts";
 import type { WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
 import { compare, compile, dependencies, dependents, fingerprint, type Limits } from "./compile.ts";

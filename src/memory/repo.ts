@@ -101,7 +101,7 @@ export class Repo {
   }
   lock<T>(change: () => T): T {
     plainFolder(this.base, ["memory", "agents", this.id, "runtime", "locks"], true);
-    return withLockSync(join(this.runtime, "locks", "write"), change, { waitMs: 5000, staleMs: 120_000 });
+    return withLockSync(join(this.runtime, "locks", "write"), change, { waitMs: 5000 });
   }
 
   /** Creates the repository with its first files. Does nothing when there already is one. */
