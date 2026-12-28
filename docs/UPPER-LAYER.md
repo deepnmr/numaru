@@ -22,7 +22,8 @@
 처리기는 다시 호출되지 않는다. 이미 처리했을 수 있으므로 번호를 확인하고
 메시지 보내기, 결제 같은 바깥 행동을 반복하지 않는다.
 
-`session_open { name, prompt, cwd?, model? }`은 별도 프로세스를 연다.
+`session_open { name, prompt, cwd?, model? }`은 별도 프로세스를 연다. `session_open`, `session_list`,
+`session_result`는 모델이 `tool_search`로 찾을 때 실린다.
 cwd는 `upper.sessionRoots` 안의 실제 경로만 허용한다. 기본 허용 루트는 현재
 세션 작업 폴더다. `session_list`는 상태를, `session_result { name }`은 결과를
 읽는다. 열린 세션 내부에서는 `session_done { result }`로 완료를 선언한다.

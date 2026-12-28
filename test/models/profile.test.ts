@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ModelRef } from "../../src/contract.ts";
-import { createProfile, namesModel, parseRung, resolveProfile } from "../../src/models/profile.ts";
+import { createProfile, namesModel, parseRung, resolveProfile, fittingLevel } from "../../src/models/profile.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
 let fake: Fake | undefined;
@@ -56,7 +56,11 @@ test("a new session without a screen starts with the profile", async () => {
   })();
   expect(model).toEqual(ref("b/two"));
   expect(notes[0]!.message).toContain("Office: b/two (not connected: a/one)");
-  expect(notes[0]!.message).toContain("level high");
+  expect(notes[0]!.message).toContain("thinking high");
+  expect(fake!.thinking).toBe("high");
+  // The next lower level the model has, else its lowest.
+  expect(["max", "medium", "low", "off"].map((level) => fittingLevel(level, ["low", "high"]))).toEqual(["high", "low", "low", "low"]);
+  expect(fittingLevel("high", [])).toBeUndefined();
 });
 
 test("a chosen model, a terminal, an older conversation and an empty setting stay as they are", async () => {
@@ -74,6 +78,17 @@ test("a chosen model, a terminal, an older conversation and an empty setting sta
   await world([], "").fire("session_start", { reason: "startup" });
   expect(fake!.model).toEqual(ref("fake/main"));
   expect(namesModel(["node", "nmr", "--", "--model"])).toBe(false);
+});
+
+test("without a setting a new session takes the first built-in profile that is connected", async () => {
+  fake = createFake(createProfile(() => ["node", "nmr"]));
+  fake.models = [ref("fake/main"), ref("openai-codex/gpt-6.1-sol")];
+  await fake.fire("session_start", { reason: "startup" });
+  expect(fake.model).toEqual(ref("openai-codex/gpt-6.1-sol"));
+  fake.model = ref("fake/main");
+  fake.models = [ref("fake/main")];
+  await fake.fire("session_start", { reason: "startup" });
+  expect(fake.model).toEqual(ref("fake/main"));
 });
 
 test("the command lists the profiles and uses one in a terminal too", async () => {

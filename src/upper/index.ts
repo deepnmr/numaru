@@ -156,7 +156,7 @@ export const upper: FeatureModule = {
     const tools = [
       {
         name: "session_open",
-        description: "Open a separate work session inside upper.sessionRoots.",
+        description: "Run one request in a separate process inside upper.sessionRoots and be told its result. It ends with its answer and cannot be talked to; for a session to talk with, find thread_create with tool_search.",
         properties: {
           name: { ...string(40), pattern: "^[A-Za-z0-9_][A-Za-z0-9._-]*$" },
           prompt: string(65536),
@@ -176,14 +176,14 @@ export const upper: FeatureModule = {
       },
       {
         name: "session_list",
-        description: "List opened work sessions and their states.",
+        description: "List the runs started with session_open and their states. The sessions the user has open are in thread_list (tool_search).",
         properties: {},
         required: [],
         run: async () => sessions.list(),
       },
       {
         name: "session_result",
-        description: "Read the result of a named opened session.",
+        description: "Read the result of a run started with session_open.",
         properties: { name: string(40) },
         required: ["name"],
         run: async (args: Record<string, unknown>) => {
@@ -219,6 +219,9 @@ export const upper: FeatureModule = {
       api.registerTool({
         name: tool.name,
         description: tool.description,
+        // Found next to the tools for sessions one can talk to, so that the choice is made by what they do. An opened
+        // session needs session_done without looking for it.
+        ...(tool.name === "session_done" ? {} : { exposure: "deferred" as const, searchText: "separate process, one-off run, background run" }),
         parameters: {
           type: "object",
           properties: tool.properties,

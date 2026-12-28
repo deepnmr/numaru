@@ -13,15 +13,16 @@ export default async function scenario(world) {
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: night-shift\ndescription: Works at night.\n---\n\nSKILL-BODY-MARKER\n");
   world.script([
-    { match: "^make it", toolCalls: [call("thread", { op: "create", name: "helper", skills: ["night-shift"] })] },
-    { match: "^copy it", toolCalls: [call("thread", { op: "create", name: "copy", fork_from: "helper" })] },
-    { match: "^rename it", toolCalls: [call("thread", { op: "rename", thread: "helper", name: "night helper" })] },
-    { match: "^think", toolCalls: [call("thread", { op: "set_reasoning", thread: "helper", level: "max" })] },
-    { match: "^stop it", toolCalls: [call("thread", { op: "interrupt", thread: "night helper" })] },
+    { match: "^look", toolCalls: [call("tool_search", { query: "session", limit: 17 })] },
+    { match: "^make it", toolCalls: [call("thread_create", { name: "helper", skills: ["night-shift"] })] },
+    { match: "^copy it", toolCalls: [call("thread_create", { name: "copy", fork_from: "helper" })] },
+    { match: "^rename it", toolCalls: [call("thread_rename", { thread: "helper", name: "night helper" })] },
+    { match: "^think", toolCalls: [call("thread_set_reasoning", { thread: "helper", level: "max" })] },
+    { match: "^stop it", toolCalls: [call("thread_interrupt", { thread: "night helper" })] },
     { match: "THREAD_MESSAGE.*WORK", text: "HELPER-WORKED" },
     { match: "THREAD_MESSAGE.*LONG", toolCalls: [call("bash", { command: "sleep 60" })] },
     { match: "THREAD_MESSAGE.*ASK", toolCalls: [call("ask", { questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue", description: "calm" }] }] })] },
-    { onTool: "thread|ask|bash", text: "result $RESULT" },
+    { onTool: "^(thread_|ask|bash|tool_search)", text: "result $RESULT" },
     { text: "ok" },
   ]);
   const maker = await rpc(world);
@@ -33,11 +34,11 @@ export default async function scenario(world) {
   };
   const helper = (name = "helper") => threadCommand(world, "list").threads.find((row) => row.name === name);
   try {
+    await say("look for tools");
     const made = await say("make it");
     check(made.includes("requested_skills"), `the session was made: ${made.slice(-1500)}`);
-    const { thread_id: id, surface, controls } = helper();
+    const { thread_id: id, surface } = helper();
     equal(surface, "hosted", "it has no terminal");
-    check(controls.includes("rename") && controls.includes("set_reasoning"), "it can be changed from outside");
     equal(threadCommand(world, "send", "helper", "WORK").delivery.kind, "started", "it starts on its first message");
     await until("it works", () => threadCommand(world, "read", id).items.some(({ content }) => content === "HELPER-WORKED"));
     check(world.modelLog().some((row) => row.kind === "system" && row.systemPrompt.includes("SKILL-BODY-MARKER")), "it follows the skill");

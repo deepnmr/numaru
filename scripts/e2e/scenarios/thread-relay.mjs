@@ -6,17 +6,18 @@ import { check, equal } from "../lib.mjs";
 import { rpc } from "./plan-work-verify.mjs";
 import { call, custom, threadCommand, until } from "./thread-talks.mjs";
 
-const relay = (args) => call("thread_relay", { op: "report", ...args });
+const relay = (args) => call("thread_report", args);
 
 export default async function scenario(world) {
   world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
   world.script([
+    { match: "THREAD_MESSAGE.*STATUS", toolCalls: [call("tool_search", { query: "post progress to the chat", limit: 1 })] },
     {
-      match: "THREAD_MESSAGE.*STATUS",
+      onTool: "tool_search",
       toolCalls: [relay({ kind: "milestone", text: "half way" }), relay({ kind: "completion", text: "all done" }), relay({ kind: "question", text: "Go on?", request_kind: "confirm" })],
     },
     { match: "THREAD_ANSWER.*yes", toolCalls: [relay({ kind: "report", text: "went on" })] },
-    { onTool: "thread_relay", text: "reported" },
+    { onTool: "thread_report", text: "reported" },
     { text: "ok" },
   ]);
   const client = await rpc(world, ["--name", "worker"]);

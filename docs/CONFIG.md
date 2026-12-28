@@ -16,7 +16,7 @@
 | `models.sync.maxAgeHours` | number | `12` | minimum 0 |  |
 | `models.sync.command` | string | `"ocx"` | minLength 1 |  |
 | `models.sync.approvedHosts` | array of string | `null` |  |  |
-| `profile.active` | string | `""` | maxLength 300 | Model for new sessions without a screen: auto, daily-normal, daily-heavy, geeky-normal, geeky-heavy, an own profile, or provider/model. Empty leaves the model alone |
+| `profile.active` | string | `"auto"` | maxLength 300 | Model for new sessions without a screen: auto, daily-normal, daily-heavy, geeky-normal, geeky-heavy, an own profile, or provider/model. Empty leaves the model alone |
 | `profile.profiles` | object (free keys) | `{}` |  | Own profiles: {name: {title, models: ["provider/model:level", ...]}}; the name of a built-in one replaces it |
 | `todo.continue` | boolean | `true` |  |  |
 | `todo.maxNudges` | integer | `3` | minimum 1; maximum 20 |  |

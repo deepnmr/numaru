@@ -174,7 +174,7 @@ const toBinding = (tx: Tx, row: Row): Binding => ({
 const expire = (tx: Tx, now: number) => tx.run("UPDATE bindings SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at <= ?", now, now);
 function get(tx: Tx, id: string): Binding {
   const row = tx.one("SELECT * FROM bindings WHERE id = ?", id);
-  if (!row) throw new Refusal("not_found", "There is no binding with this id.", { binding_id: id }, "Look the id up with thread_relay op bindings.");
+  if (!row) throw new Refusal("not_found", "There is no binding with this id.", { binding_id: id }, "Look the id up with thread_bindings.");
   return toBinding(tx, row);
 }
 function expectRevision(binding: Binding, revision: number): void {

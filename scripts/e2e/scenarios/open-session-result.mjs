@@ -4,6 +4,12 @@ import { rpc } from "../layers/level2/rpc.mjs";
 export default async function scenario(world) {
   world.script([
     {
+      match: "^look$",
+      toolCalls: [
+        { name: "tool_search", arguments: { query: "session_open session_list", limit: 20 } },
+      ],
+    },
+    {
       match: "^child-work$",
       toolCalls: [
         { name: "session_done", arguments: { result: "opened-result-marker" } },
@@ -32,6 +38,7 @@ export default async function scenario(world) {
   ]);
   const client = await rpc(world);
   try {
+    await client.turn("look");
     const notified = client.wait(
       (event) =>
         event.type === "message_end" &&

@@ -43,6 +43,10 @@ export const requestMs = 10 * second;
 /** How often a session looks whether another process changed the store, in case a wake got lost. */
 export const lookMs = second;
 export const settleWaitMs = 250;
+/** How often a held message looks whether the user has stopped writing. It has to be so twice in a row. */
+export const draftLookMs = 300;
+/** Time between sending a text and the turn it begins. */
+export const submitMs = 1500;
 
 export const hostIdleMs = 15 * 60 * second;
 export const hostStartMs = 60 * second;

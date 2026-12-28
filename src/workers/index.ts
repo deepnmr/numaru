@@ -13,7 +13,7 @@ import { startWorker, type StartWorker, type WorkerProcess } from "./process.ts"
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
 const tailBytes = 256 * 1024;
 /** Tools that only make sense in the session that leads the work. */
-const leadOnly = /^(task|team|thread|goal|ulw|session|workflow|ask$|evidence$|screen|monitor$|bg_|browser$|image_|html_render$|todo$)/;
+const leadOnly = /^(task|team|thread|goal|ulw|session|workflow|ask$|evidence$|screen|monitor$|bg_|browser$|image_|html_render$|todo$|tool_search$)/;
 export const continueNote =
   "The process that carried this session was stopped before your last turn was finished. Check what is already done, then go on from there. Do not repeat work that is complete.";
 

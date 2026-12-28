@@ -328,8 +328,9 @@ export async function reconcile(store: Store, target: string, self: Holder, ledg
   return store.write((tx) => {
     for (const message of waiting) {
       const next = verdicts.get(message.id);
+      // The turn a steering message was meant for is gone. It is still wanted, so it becomes an ordinary one.
       if (next === "queued")
-        tx.run("UPDATE messages SET state = 'queued', claimed_by = NULL, lane = NULL, outcome = NULL, turn = NULL, changed_at = ? WHERE id = ? AND claimed_by IS ? AND state <> 'applied'", now, message.id, message.claimed_by);
+        tx.run("UPDATE messages SET state = 'queued', mode = CASE mode WHEN 'steer' THEN 'auto' ELSE mode END, expected_turn = NULL, claimed_by = NULL, lane = NULL, outcome = NULL, turn = NULL, changed_at = ? WHERE id = ? AND claimed_by IS ? AND state <> 'applied'", now, message.id, message.claimed_by);
       else if (next) tx.run("UPDATE messages SET state = ?, changed_at = ? WHERE id = ? AND claimed_by IS ?", next, now, message.id, message.claimed_by);
     }
     tx.run("UPDATE messages SET state = 'refused', reason = 'expired', changed_at = ? WHERE target = ? AND state = 'queued' AND expires_at <= ?", now, target, now);

@@ -13,7 +13,6 @@ import { probeMs } from "./limits.ts";
 const mostPathBytes = 100;
 const largestRequest = 256 * 1024;
 
-export type Control = "send" | "read" | "interrupt" | "set_model" | "rename" | "set_reasoning";
 export interface Info {
   thread_id: string;
   name: string | null;
@@ -23,7 +22,9 @@ export interface Info {
   phase: "idle" | "mid_turn" | "waiting_question" | "compacting";
   turn_id: string;
   model: string | null;
-  controls: Control[];
+  thinking: string;
+  /** The user is writing something. Messages wait until it is sent or deleted. */
+  user_is_writing: boolean;
   /** Questions of a session without a screen that somebody has to answer. */
   waiting: { request_id: string; kind: string; title: string; options?: string[] }[];
 }

@@ -1,13 +1,12 @@
 // Carries one session that has no terminal: keeps its process fed, and ends it when it has had nothing to do for a while.
-// Reads its order as JSON from stdin. The session asks for what only this side can do (its name, its thinking level, the
-// answers to its questions) through `thread_host` events, and hears back through the layer request `thread.host`.
+// Reads its order as JSON from stdin. The questions of the session arrive here. It learns of them through the layer request
+// `thread.host` and hands back an answer with a `thread_host` event.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 process.umask(0o077);
 const spec = JSON.parse(readFileSync(0, "utf8"));
 const child = spawn(spec.command, spec.args, { cwd: spec.cwd, env: { ...process.env, ...spec.env }, stdio: ["pipe", "pipe", "inherit"] });
-const passed = new Set(["set_session_name", "set_thinking_level", "get_available_thinking_levels"]);
 const asking = new Set(["select", "confirm", "input", "editor"]);
 const questions = new Map();
 let working = false;
@@ -37,20 +36,13 @@ function close(id, answer) {
   rest();
   return true;
 }
-function onEvent({ id, command }) {
-  if (command?.type === "answer") {
-    const { request_id, ...answer } = command.answer;
-    tell({ reply: { id, ok: true, data: close(request_id, answer) } });
-  } else if (passed.has(command?.type)) send({ ...command, id: `host:${id}` });
-  else tell({ reply: { id, ok: false, error: "This is not passed on." } });
-  rest();
+function onEvent({ id, answer: { request_id, ...answer } }) {
+  tell({ reply: { id, taken: close(request_id, answer) } });
 }
 function onRecord(record) {
   if (record.type === "agent_start") working = true;
   else if (record.type === "agent_settled") working = false;
   else if (record.type === "layer_event" && record.layer === "numaru" && record.name === "thread_host") return onEvent(record.data);
-  else if (record.type === "response" && typeof record.id === "string" && record.id.startsWith("host:"))
-    return tell({ reply: { id: record.id.slice(5), ok: record.success === true, data: record.data, error: record.error } });
   else if (record.type === "extension_ui_request" && asking.has(record.method)) {
     const { id, method, title, message, options } = record;
     const entry = { request_id: id, kind: method, title: [title, message].filter(Boolean).join("\n").slice(0, 2000), ...(options ? { options } : {}) };

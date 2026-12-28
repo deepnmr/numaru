@@ -28,10 +28,12 @@ export async function until(what, done) {
 export default async function scenario(world) {
   world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
   world.script([
-    { match: "^tell (\\S+) (.+)$", times: 9, toolCalls: [call("thread", { op: "send", thread: "$1", message: "$2" })] },
+    { match: "^hello", toolCalls: [call("tool_search", { query: "tell another session something", limit: 4 })] },
+    { onTool: "tool_search", text: "found $RESULT" },
+    { match: "^tell (\\S+) (.+)$", times: 9, toolCalls: [call("thread_send", { thread: "$1", message: "$2" })] },
     { match: "^be busy", toolCalls: [call("bash", { command: "sleep 3" })] },
-    { match: "THREAD_MESSAGE.*REPLY-PLEASE", times: 1, toolCalls: [call("thread", { op: "send", thread: "alpha", message: "CIRCLE" })] },
-    { onTool: "thread", text: "result $RESULT" },
+    { match: "THREAD_MESSAGE.*REPLY-PLEASE", times: 1, toolCalls: [call("thread_send", { thread: "alpha", message: "CIRCLE" })] },
+    { onTool: "^thread_", text: "result $RESULT" },
     { onTool: "bash", text: "no longer busy" },
     { match: "THREAD_MESSAGE.*(ONE|TWO|THREE)", text: "HEARD-$1" },
     { text: "ok" },
@@ -45,6 +47,9 @@ export default async function scenario(world) {
       const { threads } = threadCommand(world, "list");
       return threads.length === 2 && threads.every(({ state, name }) => state === "idle" && ["alpha", "beta"].includes(name)) && threads;
     });
+    const requests = world.modelLog().filter(({ kind }) => kind === "request");
+    check(!requests[0].tools.some((name) => name.startsWith("thread_")) && requests[0].tools.includes("tool_search"), `nothing is loaded before it is needed: ${requests[0].tools}`);
+    check(JSON.stringify(alpha.events).includes("thread_send"), "the search finds the tool");
     const betaId = listed.find(({ name }) => name === "beta").thread_id;
 
     await alpha.send("prompt", { message: "tell beta ONE" });

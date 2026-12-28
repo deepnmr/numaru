@@ -95,7 +95,7 @@ function likeness(a: string, b: string): number {
 export function closest<T extends Place>(places: readonly T[], address: string): { kind: "ok"; place: T } | Failure {
   const wanted = normalName(address);
   if (unusable(address) || wanted.length < 3) return fail("invalid_arguments", "Give at least three letters of the name.");
-  if (places.length > mostScanned) return fail("ambiguous_target", `${places.length} sessions are too many to guess among.`, undefined, "Use a thread_id from thread op list.");
+  if (places.length > mostScanned) return fail("ambiguous_target", `${places.length} sessions are too many to guess among.`, undefined, "Use a thread_id from thread_list.");
   const scored = places
     .map((place) => ({
       place,

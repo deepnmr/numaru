@@ -63,6 +63,12 @@ export function allProfiles(given: Settings["profiles"]): Record<string, Profile
   return Object.fromEntries(all);
 }
 
+/** The level itself, else the next lower one the model supports, else its lowest. */
+export function fittingLevel(wanted: string, supported: readonly string[]): string | undefined {
+  const known = levels.filter((level) => supported.includes(level));
+  return known.findLast((level) => levels.indexOf(level) <= levels.indexOf(wanted)) ?? known[0];
+}
+
 export type Resolution = { found: false; reason: string } | { found: true; name: string; title: string; choices: { model: ModelRef; level: string | undefined; skipped: string[] }[] };
 
 /** The models a profile name, `auto` or a literal `provider/model` leads to, best first. */
@@ -115,7 +121,7 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
           },
         },
       },
-      defaults: { active: "", profiles: {} },
+      defaults: { active: "auto", profiles: {} },
     },
     setup(api, shared) {
       const settings = () => shared.settings<Settings>("profile");
@@ -136,9 +142,11 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
             continue;
           }
           const left = [...skipped, ...refused];
-          const hint = level ? `. It is meant to think at the level ${level}; numaru cannot set that, use the setting of the engine` : "";
+          const used = level && fittingLevel(level, session.thinking.list());
+          if (used) session.thinking.set(used);
+          const hint = used ? `, thinking ${used}${used === level ? "" : ` (${level} is not supported)`}` : "";
           ui.notify(`Model profile ${found.title}: ${name}${left.length > 0 ? ` (not connected: ${left.join(", ")})` : ""}${hint}.`);
-          api.emit("model_profile", { profile: found.name, model: name, level: level ?? null, skipped: left });
+          api.emit("model_profile", { profile: found.name, model: name, level: used ?? null, skipped: left });
           return;
         }
         ui.notify(`Model profile ${found.title}: no login works for ${refused.join(", ")}. The model stays as it is.`, "warning");

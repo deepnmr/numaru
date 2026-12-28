@@ -67,6 +67,12 @@ export interface Fake {
 	approvesShell(): boolean;
 	mode: Context["mode"];
 	idle: boolean;
+	/** Text in the editor of the user. */
+	draft: string;
+	sessionName: string | undefined;
+	thinking: string;
+	/** Messages the engine still holds back. */
+	queue: { type: string; details: unknown }[];
 	childScript: ChildScript;
 	childLimit: number;
 	context(): Context;
@@ -121,6 +127,10 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 		approvesShell: () => false,
 		mode: "json",
 		idle: true,
+		draft: "",
+		sessionName: undefined,
+		thinking: "off",
+		queue: [],
 		childScript: (options: ChildOptions) => `done: ${options.prompt}`,
 		childLimit: 4,
 	} as unknown as Fake;
@@ -140,6 +150,7 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 				else fake.widgets.set(key, typeof content === "function" ? content(80) : content);
 			},
 			setTitle: () => {},
+			editorText: () => fake.draft,
 			select: async (title, options) => (fake.hasUI ? fake.answers.select?.(title, options) : undefined),
 			confirm: async () => (fake.hasUI ? (fake.answers.confirm ?? false) : false),
 			input: async () => (fake.hasUI ? fake.answers.input : undefined),
@@ -148,11 +159,17 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 			id: () => "session-1",
 			file: () => join(home, "session-1.jsonl"),
 			cwd: () => home,
+			name: () => fake.sessionName,
+			setName: (name) => {
+				fake.sessionName = name;
+				void fake.fire("session_info_changed", { name });
+			},
 			isIdle: () => fake.idle,
 			abort: () => {},
 			compact: () => {},
 			sendUserMessage: (value, options) => void fake.sent.push({ kind: "user", text: value, options }),
 			sendMessage: (message, options) => void fake.sent.push({ kind: "message", text: message.text, type: message.type, options }),
+			queued: () => fake.queue,
 			messages: () => [],
 			entries: {
 				append: (type, data) => {
@@ -169,6 +186,13 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 						throw Object.assign(new Error(`model not found: ${model.provider}/${model.id}`), { code: "LAYER_MODEL_NOT_FOUND" });
 					}
 					fake.model = model;
+				},
+			},
+			thinking: {
+				current: () => fake.thinking,
+				list: () => ["off", "low", "high"],
+				set: (level) => {
+					fake.thinking = level;
 				},
 			},
 			activeTools: () => fake.activeTools,

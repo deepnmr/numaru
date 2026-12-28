@@ -1,4 +1,4 @@
-// The part of the engine's layer API (version 1.4) that numaru uses, written as structural types.
+// The part of the engine's layer API (version 1.5) that numaru uses, written as structural types.
 // numaru imports nothing from the engine: the engine hands the real object to `setup`.
 // scripts/e2e proves on the real engine that these shapes match.
 
@@ -42,6 +42,8 @@ export interface Ui {
 		options?: { placement?: "aboveEditor" | "belowEditor" },
 	): void;
 	setTitle(title: string): void;
+	/** What the user has typed and not sent yet. Empty without a terminal. */
+	editorText(): string;
 	select(title: string, options: readonly string[]): Promise<string | undefined>;
 	confirm(title: string, message: string): Promise<boolean>;
 	input(title: string, placeholder?: string): Promise<string | undefined>;
@@ -64,6 +66,9 @@ export interface Session {
 	id(): string | undefined;
 	file(): string | undefined;
 	cwd(): string;
+	name(): string | undefined;
+	/** Throws for an empty name. */
+	setName(name: string): void;
 	isIdle(): boolean;
 	abort(): void;
 	compact(): void;
@@ -72,6 +77,8 @@ export interface Session {
 		message: { type: string; text: string; details?: unknown; display?: boolean },
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
 	): void;
+	/** Messages of this layer that were handed over and are not part of the conversation yet. */
+	queued(): { type: string; details: unknown }[];
 	messages(): BranchMessage[];
 	entries: {
 		append(type: string, data: unknown): void;
@@ -81,6 +88,13 @@ export interface Session {
 		current(): ModelRef | undefined;
 		list(): ModelRef[];
 		set(model: ModelRef): Promise<void>;
+	};
+	thinking: {
+		current(): string;
+		/** Levels the present model supports. */
+		list(): string[];
+		/** Throws and changes nothing when the model does not support the level. */
+		set(level: string): void;
 	};
 	activeTools(): string[];
 	setActiveTools(names: readonly string[]): void;
@@ -107,6 +121,10 @@ export interface Tool {
 	description: string;
 	parameters: JsonSchema;
 	promptSnippet?: string;
+	/** `deferred`: not part of a request until the model finds the tool with `tool_search`. */
+	exposure?: "direct" | "deferred";
+	/** More words the tool is found by. The model does not see them. */
+	searchText?: string;
 	execute(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult>;
 }
 

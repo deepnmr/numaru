@@ -1,8 +1,8 @@
 {
 	"name": "numaru",
-	"version": "2026.12.28-4",
+	"version": "2026.12.28-5",
 	"level": 1,
-	"engine": "^1.4.0",
+	"engine": "^1.5.0",
 	"main": "src/index.ts",
 	"description": "Work layer: delegation, model routing, plans, goals, skills, memory, talk between sessions, code tools, checks after edits, panel",
 	"product": {

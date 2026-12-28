@@ -83,6 +83,53 @@ test("a locked store does not hold up the end of a turn, and the message follows
   await until(() => deliveries().length === 2);
 });
 
+test("a message waits while the user is writing, and until the text that was sent has begun its turn", async () => {
+  fake.mode = "tui";
+  fake.draft = "half a sen";
+  expect(ok(await outside.send({ thread: id, text: "one" })).delivery.kind).toBe("queued");
+  expect(ok(await outside.list()).threads[0]).toMatchObject({ state: "idle", user_is_writing: true });
+  expect(fake.notes.at(-1)!.message).toContain("what you are writing");
+  await new Promise((done) => setTimeout(done, 1000));
+  expect(deliveries()).toHaveLength(0);
+  // Sent: the editor is empty, but the turn has not begun yet.
+  await fake.fire("input", { text: fake.draft, source: "interactive" });
+  fake.draft = "";
+  await new Promise((done) => setTimeout(done, 900));
+  expect(deliveries()).toHaveLength(0);
+  fake.idle = false;
+  await fake.fire("agent_start", {});
+  await fake.fire("agent_before_settle", { continue: false });
+  expect(deliveries()).toHaveLength(1);
+  // The engine goes on with it in the same run.
+  await begin(0);
+  await settle();
+  await new Promise((done) => setTimeout(done, 700));
+  expect(deliveries()).toHaveLength(1);
+});
+
+test("a steering message that an interruption threw away is delivered after all, one that still waits is not doubled", async () => {
+  ok(await outside.send({ thread: id, text: "go" }));
+  await begin(0);
+  const { turn_id } = ok(await outside.list()).threads[0] as { turn_id: string };
+  ok(await outside.send({ thread: id, text: "left", mode: "steer", expected_turn_id: turn_id }));
+  expect(deliveries()).toHaveLength(2);
+  fake.queue = [{ type: "thread-delivery", details: { delivery_id: deliveryId(1) } }];
+  await settle(true);
+  ok(await outside.send({ thread: "session-1", text: "next" }));
+  expect(deliveries().filter(({ text: shown }) => shown.includes("left"))).toHaveLength(1);
+  await begin(2);
+  fake.queue = [];
+  await settle(true);
+  await until(() => deliveries().filter(({ text: shown }) => shown.includes("left")).length === 2);
+  expect(deliveries().at(-1)).toMatchObject({ options: { deliverAs: "followUp" } });
+});
+
+test("no tool is part of a request before it was looked for", () => {
+  const own = [...fake.tools.values()].filter(({ name }) => name.startsWith("thread_"));
+  expect(own).toHaveLength(17);
+  expect(own.every(({ exposure, searchText }) => exposure === "deferred" && searchText)).toBe(true);
+});
+
 test("steering needs the running turn", async () => {
   const steer = (turn?: string) => outside.send({ thread: id, text: "left", mode: "steer", expected_turn_id: turn });
   const listed = async () => ok(await outside.list()).threads[0] as { turn_id: string; state: string };
@@ -103,41 +150,49 @@ test("steering needs the running turn", async () => {
 
 test("the session sends as itself, follows the cause, and does not reply in a circle", async () => {
   saveSession(join(fake.home, ".numaru", "agent"), "peer", { cwd: fake.home, name: "Peer" });
-  expect(await call("thread", { op: "send", thread: "peer", message: "hello" })).toMatchObject({ kind: "ok", thread_id: "peer", delivery: { kind: "queued_offline" } });
-  expect(await call("thread", { op: "send", thread: "self", message: "hello" })).toMatchObject({ error: { code: "loop_detected" } });
-  expect(await call("thread", { op: "send", thread: "peer" })).toMatchObject({ error: { code: "invalid_arguments" } });
-  expect(await call("thread", { op: "read", thread: "Peer" })).toMatchObject({ kind: "ok", source: "saved", items: [] });
-  expect(await call("thread", { op: "interrupt", thread: "peer" })).toMatchObject({ error: { code: "not_resumable" } });
+  expect(await call("thread_send", { thread: "peer", message: "hello" })).toMatchObject({ kind: "ok", thread_id: "peer", delivery: { kind: "queued_offline" } });
+  expect(await call("thread_send", { thread: "self", message: "hello" })).toMatchObject({ error: { code: "loop_detected" } });
+  expect(await call("thread_read", { thread: "Peer" })).toMatchObject({ kind: "ok", source: "saved", items: [] });
+  expect(await call("thread_interrupt", { thread: "peer" })).toMatchObject({ error: { code: "not_resumable" } });
   ok(await outside.send({ thread: id, text: "ask peer" }));
   await begin(0);
-  await call("thread", { op: "send", thread: "peer", message: "passed on" });
+  await call("thread_send", { thread: "peer", message: "passed on" });
   const passed = await store.read((tx) => tx.one("SELECT hop, sender, sender_turn FROM messages WHERE target = 'peer' ORDER BY seq DESC"));
   expect(passed).toMatchObject({ hop: 2, sender: "session:session-1" });
   expect(passed!.sender_turn).not.toBeNull();
 });
 
-test("a terminal says what it does not let others change", async () => {
+test("model, name and thinking level can be changed from outside, also in a terminal", async () => {
+  fake.mode = "tui";
   fake.models.push({ provider: "fake", id: "second" }, { provider: "other", id: "second" });
-  expect(await call("thread", { op: "set_model", thread: id, model: "second" })).toMatchObject({ error: { code: "model_ambiguous", details: { candidates: ["fake/second", "other/second"] } } });
-  expect(await call("thread", { op: "set_model", thread: id, model: "sec", provider: "other" })).toMatchObject({ kind: "ok", model: { provider: "other", id: "second" } });
+  expect(await call("thread_set_model", { thread: id, model: "second" })).toMatchObject({ error: { code: "model_ambiguous", details: { candidates: ["fake/second", "other/second"] } } });
+  expect(await call("thread_set_model", { thread: id, model: "sec", provider: "other" })).toMatchObject({ kind: "ok", model: { provider: "other", id: "second" } });
   expect(fake.model).toEqual({ provider: "other", id: "second" });
-  expect(await call("thread", { op: "set_model", thread: id, model: "nope" })).toMatchObject({ error: { code: "model_not_found" } });
-  expect(await call("thread", { op: "rename", thread: id, name: "new" })).toMatchObject({ error: { code: "unsupported" } });
-  expect(await call("thread", { op: "interrupt", thread: id })).toMatchObject({ kind: "ok", interrupted: false });
-  expect(await call("thread", { op: "create", skills: ["../x"] })).toMatchObject({ error: { code: "invalid_arguments" } });
+  expect(await call("thread_set_model", { thread: id, model: "nope" })).toMatchObject({ error: { code: "model_not_found" } });
+  expect(await call("thread_rename", { thread: id, name: "new" })).toMatchObject({ kind: "ok", name: "new" });
+  expect(fake.sessionName).toBe("new");
+  expect(ok(await outside.list()).threads[0]).toMatchObject({ name: "new", surface: "terminal", thinking: "off" });
+  expect(await call("thread_set_reasoning", { thread: "new", level: "max" })).toMatchObject({ error: { code: "thinking_level_unsupported", details: { supported: ["off", "low", "high"] } } });
+  expect(await call("thread_set_reasoning", { thread: "new", level: "low" })).toMatchObject({ kind: "ok", level: "low", scope: "session" });
+  expect(await call("thread_set_reasoning", { thread: "new", level: "high", scope: "turn" })).toMatchObject({ kind: "ok", scope: "turn" });
+  expect(fake.thinking).toBe("high");
+  await settle();
+  expect(fake.thinking).toBe("low");
+  expect(await call("thread_interrupt", { thread: id })).toMatchObject({ kind: "ok", interrupted: false });
+  expect(await call("thread_create", { skills: ["../x"] })).toMatchObject({ error: { code: "invalid_arguments" } });
 });
 
 test("a chat asks, the session answers there, asks back and gets the reply", async () => {
-  const bound = await call("thread_relay", { op: "bind", platform: "custom", account_id: "bot", chat_id: "c1" });
+  const bound = await call("thread_bind", { platform: "custom", account_id: "bot", chat_id: "c1" });
   const { binding_id } = bound.binding as { binding_id: string };
   const author = { platform_user_id: "U1", display: "Jane" };
   ok(await outside.send({ binding_id, text: "how far?", idempotency_key: "e1", author }));
   expect(deliveries()[0]!.text).toContain('author="Jane" author_id="U1"');
   expect(deliveries()[0]!.text).toContain(`binding=${binding_id}@1`);
   await begin(0);
-  expect(await call("thread_relay", { op: "report", kind: "report", text: "half" })).toMatchObject({ kind: "ok", binding_id });
-  const asked = await call("thread_relay", { op: "report", kind: "question", text: "Go on?", request_kind: "confirm" });
-  expect(await call("thread_relay", { op: "report", kind: "completion", text: "ready" })).toMatchObject({ armed: true, cursor: null });
+  expect(await call("thread_report", { kind: "report", text: "half" })).toMatchObject({ kind: "ok", binding_id });
+  const asked = await call("thread_report", { kind: "question", text: "Go on?", request_kind: "confirm" });
+  expect(await call("thread_report", { kind: "completion", text: "ready" })).toMatchObject({ armed: true, cursor: null });
   ok(await outside.answer({ binding_id, reply_token: asked.reply_token as string, answer: "yes", author }));
   expect(fake.sent.at(-1)).toMatchObject({ type: "thread-answer" });
   expect(fake.sent.at(-1)!.text).toEndWith('\n"yes"');

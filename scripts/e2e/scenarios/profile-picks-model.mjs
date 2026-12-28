@@ -14,6 +14,11 @@ export default async function scenario(world) {
   check(first.stdout.includes('"model_profile"') && first.stdout.includes("nowhere/model"), "the choice is reported");
   equal((await world.ask("hello")).answer, "main echo: hello", "the command line wins");
 
+  world.settings({ profile: { active: "" } });
+  check(!(await ask("hello")).stdout.includes('"model_profile"'), "an empty setting leaves the model alone");
+  world.settings({});
+  check((await ask("hello")).stdout.includes('"model_profile"'), "without a setting the built-in profiles are tried");
+
   world.settings({ profile: { active: "script/third" } });
   equal((await ask("hello")).answer, "third echo: hello", "one certain model");
   world.settings({ profile: { active: "office", profiles: { office: { models: ["script/main"] } } } });

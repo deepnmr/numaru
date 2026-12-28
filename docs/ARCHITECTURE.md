@@ -43,7 +43,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/ulw/` | 글 속 ulw 요청 알아보기, ulw-loop 상태(목표·기준·증거·체크포인트·최종 심사), ulw-execute 계획 기록, 끝나지 않은 일 이어 가기 | `ulw` |
 | `src/kibitzer/` | 세션마다 하나씩 상주하는 읽기 전용 조언자. 저장된 메모가 새로 관련될 때만 묻고, 필요한 메모를 한 문장으로 알림. 상주 프로세스의 도구 5개는 본체가 판정하고 답함 | `kibitzerState` |
 | `src/herdr/` | herdr 창에서 돌 때 세션 상태(idle, working, blocked)를 herdr 에 알림 | - |
-| `src/thread/` | 세션끼리 주고받는 메시지(`thread`), 채팅에 묶인 세션(`thread_relay`), `nmr thread`. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼낸다(`receiver.ts`). 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |
+| `src/thread/` | 세션끼리 주고받는 메시지와 채팅에 묶인 세션(`thread_*` 도구 17개), `nmr thread`. 도구는 엔진의 지연 노출(`exposure: "deferred"`)이라 모델이 `tool_search` 로 찾을 때만 실린다. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼낸다(`receiver.ts`). 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |
 | `src/panel/` | 입력창 위의 패널. 이벤트에서는 표시만 하고 읽기는 뒤로 미룬다. 줄 만들기(`sections.ts`)는 화면을 모른다. git 읽기, 구독 사용량(모든 세션이 `cache/side-panel-usage.json` 을 함께 씀), 쪽을 넘기는 보기 창 | - |
 | `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
 | `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |

@@ -81,10 +81,9 @@ Y34 and Y38 await human confirmation. The other checks not run, and why, are lis
 Session history identifies a workspace by path alone. A recorded path that differs from the current directory's physical absolute path requires `crossWorkspace: true` and user approval. If a real directory replaces a former link at the same path, or another project reuses that path, the record cannot distinguish the old directory from the new one.
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
-- Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A message arrives although you are typing; your text stays. A message that steers a turn you interrupt may be lost until the session is opened again.
+- Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed.
 - Formatting and the comment check follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
 - The panel cannot stand beside the conversation or react to the mouse, and it does not know the cost of sub-agents. The size of the context is shown only for models listed in the model file of the engine, for example those of opencodex.
-- A model profile cannot set the thinking level; it only names the intended one.
 - `x_search` cannot renew an xAI login that has run out. Use a model of xAI once, or `/login`.
 - `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.
 - An installed copy cannot be moved to another folder or account.

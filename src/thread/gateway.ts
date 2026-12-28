@@ -2,7 +2,7 @@
 // differ only in who is calling.
 import { closest, inScope, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
 import { number, text, type Row, type Store } from "./db.ts";
-import { Refused, request, type Address, type Control, type Info } from "./endpoint.ts";
+import { Refused, request, type Address, type Info } from "./endpoint.ts";
 import { fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
@@ -41,7 +41,8 @@ export interface ThreadRow {
   state?: Info["phase"];
   turn_id?: string;
   model?: string | null;
-  controls: Control[];
+  thinking?: string;
+  user_is_writing?: true;
   waiting?: Info["waiting"];
   error_note?: string;
 }
@@ -52,8 +53,8 @@ const row = (entry: Entry): ThreadRow => ({
   cwd: entry.cwd,
   created_at: entry.created_at,
   updated_at: entry.updated_at,
-  ...(entry.info ? { surface: entry.info.surface, state: entry.info.phase, turn_id: entry.info.turn_id, model: entry.info.model } : {}),
-  controls: entry.info?.controls ?? ["send", "read"],
+  ...(entry.info ? { surface: entry.info.surface, state: entry.info.phase, turn_id: entry.info.turn_id, model: entry.info.model, thinking: entry.info.thinking } : {}),
+  ...(entry.info?.user_is_writing ? { user_is_writing: true } : {}),
   ...(entry.info?.waiting.length ? { waiting: entry.info.waiting } : {}),
   ...(entry.note ? { error_note: entry.note } : {}),
 });
@@ -124,12 +125,10 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     if (found.kind === "error") throw new Failed(found);
     return found.place;
   }
-  /** A running session that accepts this control, ready to be asked. */
-  async function running(target: Target, control: Control): Promise<Entry & { address: Address; info: Info }> {
+  /** A session that is open and can be asked. */
+  async function running(target: Target): Promise<Entry & { address: Address; info: Info }> {
     const entry = await find(target);
     if (!entry.address || !entry.info) throw new Refusal("not_resumable", `Session ${entry.thread_id} is not open${entry.note ? `: ${entry.note}` : "."}`);
-    if (!entry.info.controls.includes(control))
-      throw new Refusal("unsupported", `A session in a terminal does not accept ${control} from outside.`, { controls: entry.info.controls }, "Ask the user to do it in that terminal (/name for the name, shift+tab for the thinking level).");
     return entry as Entry & { address: Address; info: Info };
   }
   const ask = async <T>({ address, thread_id }: Entry & { address: Address }, type: string, data: Record<string, unknown> = {}): Promise<T> => {
@@ -168,7 +167,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     const mode = input.delivery ?? "auto";
     if (input.message.trim() === "") return fail("invalid_arguments", "The message is empty.");
     if (Buffer.byteLength(input.message) > limits.backlogBytes) return fail("message_too_large", `A message may have at most ${limits.backlogBytes} bytes.`);
-    if (mode === "steer" && !/^\d{1,15}$/.test(input.expected_turn_id ?? "")) return fail("invalid_arguments", "Steering needs expected_turn_id: the turn_id that thread op list shows for the session.");
+    if (mode === "steer" && !/^\d{1,15}$/.test(input.expected_turn_id ?? "")) return fail("invalid_arguments", "Steering needs expected_turn_id: the turn_id that thread_list shows for the session.");
     const { principal, session, actor, turn, cause } = caller();
     const origin: Origin = session === undefined ? { platform: "cli", account: actor, chat: "@cli", thread: "@chat", message: "-" } : { session };
     return deliver(
@@ -219,7 +218,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
       return sent.kind === "ok" ? { ...sent, thread: row(entry), resolved_by: input.match ?? "exact" } : sent;
     },
     async interrupt(input: Target & { turn_id?: string | undefined }): Promise<Outcome<{ thread_id: string; interrupted: boolean; turn_id?: string }>> {
-      const entry = await running(input, "interrupt");
+      const entry = await running(input);
       if (input.turn_id !== undefined && entry.info.phase !== "idle" && entry.info.turn_id !== input.turn_id) return fail("turn_conflict", "The session is already in another turn.", { turn_id: entry.info.turn_id });
       const { interrupted } = await ask<{ interrupted: boolean }>(entry, "interrupt");
       return { kind: "ok", thread_id: entry.thread_id, interrupted, ...(interrupted ? { turn_id: entry.info.turn_id } : {}) };
@@ -228,7 +227,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
       once<{ thread_id: string; name: string }>(store, caller().principal, "rename", input.idempotency_key, input, async () => {
         const name = input.name.trim();
         if (name === "") return fail("invalid_arguments", "The new name is empty.");
-        const entry = await running(input, "rename");
+        const entry = await running(input);
         const others = inScope(await open(), scopeOf(input.all_scope)).filter((place) => place.thread_id !== entry.thread_id);
         const taken = resolve(others, name, { cwd: "", all: true });
         if (taken.kind === "ok" || taken.error.code === "ambiguous_target") return fail("name_conflict", `Another session is already called "${name}".`);
@@ -239,7 +238,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
       once<{ thread_id: string; model: { provider: string; id: string } }>(store, caller().principal, "set_model", input.idempotency_key, input, async () => {
         const wanted = input.model.trim().toLowerCase();
         if (wanted === "") return fail("invalid_arguments", "The model is empty.");
-        const entry = await running(input, "set_model");
+        const entry = await running(input);
         const all = await ask<{ provider: string; id: string }[]>(entry, "models");
         const known = all.filter(({ provider }) => input.provider === undefined || provider.toLowerCase() === input.provider.trim().toLowerCase());
         const full = ({ provider, id }: { provider: string; id: string }) => `${provider}/${id}`;
@@ -254,13 +253,14 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         await ask(entry, "set_model", model);
         return { kind: "ok", thread_id: entry.thread_id, model: { provider: model.provider, id: model.id } };
       }),
-    setReasoning: (input: Target & { level: string; idempotency_key?: string | undefined }) =>
-      once<{ thread_id: string; level: string }>(store, caller().principal, "set_reasoning", input.idempotency_key, input, async () => {
-        const entry = await running(input, "set_reasoning");
+    setReasoning: (input: Target & { level: string; scope?: "session" | "turn" | undefined; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; level: string; scope: string }>(store, caller().principal, "set_reasoning", input.idempotency_key, input, async () => {
+        const entry = await running(input);
         const supported = await ask<string[]>(entry, "levels");
         if (!supported.includes(input.level)) return fail("thinking_level_unsupported", `The model of this session cannot think at level ${input.level}.`, { supported }, "Choose a supported level.");
-        await ask(entry, "set_reasoning", { level: input.level });
-        return { kind: "ok", thread_id: entry.thread_id, level: input.level };
+        const scope = input.scope ?? "session";
+        await ask(entry, "set_reasoning", { level: input.level, scope });
+        return { kind: "ok", thread_id: entry.thread_id, level: input.level, scope };
       }),
     create: (input: { name?: string | undefined; cwd?: string | undefined; fork_from?: string | undefined; skills?: readonly string[] | undefined; idempotency_key?: string | undefined }, start: Omit<HostedRequest, "cwd" | "name" | "fork" | "skills">) =>
       once<{ thread: ThreadRow; requested_skills?: string[] }>(store, caller().principal, "create", input.idempotency_key, input, async () => {

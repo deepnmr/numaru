@@ -48,7 +48,7 @@ export function surface() {
 	const fake = createFake(...features);
 	try {
 		return {
-			tools: [...fake.tools.values()].map((tool) => ({ name: tool.name, description: tool.description.split("\n")[0] })).sort((a, b) => a.name.localeCompare(b.name)),
+			tools: [...fake.tools.values()].map((tool) => ({ name: tool.name, description: tool.description.split("\n")[0], deferred: tool.exposure === "deferred" })).sort((a, b) => a.name.localeCompare(b.name)),
 			commands: [...fake.commands.entries()].map(([name, command]) => ({ name, description: command.description ?? "" })).sort((a, b) => a.name.localeCompare(b.name)),
 			flags: [...fake.flags.keys()].sort(),
 			wakeSources: [...fake.wakeSources.keys()].sort(),
@@ -69,9 +69,11 @@ export function surfaceDoc() {
 		"",
 		"## 모델이 쓰는 도구",
 		"",
+		"`*` 가 붙은 도구는 처음에는 싣지 않는다. 모델이 `tool_search` 로 찾으면 그 세션에 실린다.",
+		"",
 		"| 이름 | 설명 |",
 		"|---|---|",
-		...found.tools.map((tool) => `| \`${tool.name}\` | ${cell(tool.description)} |`),
+		...found.tools.map((tool) => `| \`${tool.name}\`${tool.deferred ? " *" : ""} | ${cell(tool.description)} |`),
 		"",
 		"xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬이 더 있다.",
 		"",

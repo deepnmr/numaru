@@ -39,7 +39,7 @@ export interface Failure {
 export type Outcome<T> = ({ kind: "ok" } & T) | Failure;
 
 const next: Partial<Record<Code, string>> = {
-  loop_detected: "Do not pass this on. The session that wrote to you reads your answer with thread op read; a chat gets it through thread_relay op report.",
+  loop_detected: "Do not pass this on. The session that wrote to you reads your answer with thread_read; a chat gets it through thread_report.",
   overloaded: "Wait a moment, then send again.",
   queue_full: "Wait until the session has taken its waiting messages.",
   idempotency_conflict: "Use a new idempotency_key for a different call.",
@@ -49,10 +49,10 @@ const next: Partial<Record<Code, string>> = {
   not_steerable: "Send with delivery auto or follow_up. Only a running turn can be steered.",
   not_resumable: "Nothing runs this session now. Send it a message for its next start, or try again when it is open.",
   scope_denied: "Set all_scope when the user asked for a session outside this workspace.",
-  binding_conflict: "Find the holder with thread_relay op bindings, then rebind or unbind it with its revision.",
+  binding_conflict: "Find the holder with thread_bindings, then rebind or unbind it with its revision.",
   binding_mismatch: "Answer through the binding that asked. The question is still open.",
   binding_inactive: "Bind the chat again.",
-  stale_revision: "Look up the present revision with thread_relay op bindings.",
+  stale_revision: "Look up the present revision with thread_bindings.",
   stale_token: "The question belongs to an earlier state of the session. Wait until it asks again.",
   already_answered: "Nothing is left to do for this question.",
   answer_in_progress: "Try again in a moment: another answer is on its way and may still fail.",
@@ -65,7 +65,7 @@ const next: Partial<Record<Code, string>> = {
 export function fail(code: Code, message: string, details?: Record<string, unknown>, action?: string): Failure {
   return {
     kind: "error",
-    error: { code, message, next_action: action ?? next[code] ?? "Look at thread op list, correct the call and try again.", ...(details ? { details } : {}) },
+    error: { code, message, next_action: action ?? next[code] ?? "Look at thread_list, correct the call and try again.", ...(details ? { details } : {}) },
   };
 }
 

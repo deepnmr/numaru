@@ -95,36 +95,34 @@ export function hostedStart(): { skills: string[] } | undefined {
 
 /** The session's line to the program that carries it. */
 export function createHostLine(api: Api, onClosed: (request: string) => void) {
-  const open = new Map<string, { done(value: unknown): void; failed(error: Error): void }>();
+  const open = new Map<string, (taken: boolean) => void>();
   let waiting: Info["waiting"] = [];
   api.registerRpc("thread.host", (params) => {
     if (!isRecord(params)) return null;
     if (Array.isArray(params.waiting)) waiting = params.waiting as Info["waiting"];
     if (typeof params.closed === "string") onClosed(params.closed);
     if (isRecord(params.reply)) {
-      const { id, ok, data, error } = params.reply;
-      const call = open.get(String(id));
-      open.delete(String(id));
-      if (ok === true) call?.done(data);
-      else call?.failed(new Error(String(error)));
+      const id = String(params.reply.id);
+      open.get(id)?.(params.reply.taken === true);
+      open.delete(id);
     }
     return null;
   });
   return {
     waiting: () => waiting,
-    call<T>(command: Record<string, unknown>): Promise<T> {
+    /** Hands over an answer. False when the question was closed before. */
+    answer(answer: { request_id: string; value?: string; confirmed?: boolean }): Promise<boolean> {
       const id = randomUUID();
-      return new Promise<T>((done, failed) => {
+      return new Promise((done, failed) => {
         const timer = setTimeout(() => {
           open.delete(id);
           failed(new Error("The program that carries this session does not answer."));
         }, requestMs / 2);
-        const end = <V>(next: (value: V) => void) => (value: V) => {
+        open.set(id, (taken) => {
           clearTimeout(timer);
-          next(value);
-        };
-        open.set(id, { done: end((value: unknown) => done(value as T)), failed: end(failed) });
-        api.emit("thread_host", { id, command });
+          done(taken);
+        });
+        api.emit("thread_host", { id, answer });
       });
     },
   };
