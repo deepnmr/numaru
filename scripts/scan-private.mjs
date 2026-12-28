@@ -10,6 +10,8 @@ const builtIn = [
 	{ name: "home path", pattern: /\/(?:Users|home)\/(?!(?:me|you|user|name|example|runner|shared)\b)[A-Za-z][\w.-]*\// },
 	{ name: "phone number", pattern: /(?<![\w.-])(?:\+?\d{1,3}[ -])?\(?\d{2,3}\)?[ -]\d{3,4}[ -]\d{4}(?![\w-])/ },
 ];
+/** Read and found harmless in third-party/: lists of screen widths and a made-up number that shows how real data looks. */
+const notPhones = ["375 768 1024", "414 768 1024", "+1 (312) 847-1928"];
 let listPath = process.env.NUMARU_PRIVATE_PATTERNS ?? "";
 if (listPath === "") {
 	try {
@@ -39,7 +41,8 @@ const hits = [];
 for (const file of files) {
 	const lines = readFileSync(file, "utf8").split("\n");
 	lines.forEach((line, index) => {
-		for (const rule of rules) if (rule.pattern.test(line)) hits.push(`${file}:${index + 1}: ${rule.name}`);
+		const withoutKnown = notPhones.reduce((text, known) => text.replaceAll(known, ""), line);
+		for (const rule of rules) if (rule.pattern.test(rule.name === "phone number" ? withoutKnown : line)) hits.push(`${file}:${index + 1}: ${rule.name}`);
 	});
 }
 console.log(`scan-private: ${files.length} files, ${rules.length} rules (${extra.length} from the private list), ${hits.length} hits`);

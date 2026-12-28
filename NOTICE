@@ -5,7 +5,7 @@ numaru runs on the mitdol engine and uses only its public layer API. mitdol is a
 (MIT License, Copyright (c) 2026 Earendil Inc.). The npm package and any bundle that includes the engine carry the
 engine archive unchanged, with its own LICENSE and NOTICE and the license files of the packages inside it.
 
-2. Projects studied for behaviour (no code or prompt text was taken)
+2. Projects studied for behaviour (no code or prompt text was taken for numaru's own files; section 6 lists what is included unchanged)
 numaru was written from scratch. Before writing it, the authors read what these projects do:
 - omo (the "oh my" agent harness family)
 - kbsi, including the structure of its desktop control engine. That repository states SUL-1.0 at its root and MIT
@@ -30,4 +30,23 @@ The names belong to their owners. numaru is not affiliated with or endorsed by t
 screen-macos-arm64 in the npm package is built from native/screen-helper/macos in this repository. It uses only
 frameworks that are part of macOS.
 
-numaru ships no fonts, images or model weights of its own. The skills and agent definitions were written for numaru.
+6. Material of other projects, included unchanged (third-party/frontend, read by the frontend skill)
+Each folder holds the license of its project. SOURCES.json names the origin and the SHA-256 of every file. The only change
+is the name and place of the files.
+- open-design: 69 descriptions of brand designs. Copyright 2026 Open Design contributors, Apache License 2.0.
+  https://github.com/nexu-io/open-design, commit 6afe7eae156bfa29251a51fd0636649c257f7444
+  Its authors took most of them from awesome-design-md, Copyright (c) 2026 VoltAgent, MIT License (license text in
+  awesome-design-md). https://github.com/VoltAgent/awesome-design-md, commit 990a5dcc995de6690a4af28ad65c2cad0b2eb475
+- taste-skill: style and picture guides. Copyright (c) 2026 Leonxlnx, MIT License.
+  https://github.com/Leonxlnx/taste-skill, commit b17742737e796305d829b3ad39eda3add0d79060
+- ui-ux-pro-max: tables about interface design and their search program. Copyright (c) 2024 Next Level Builder, MIT License.
+  https://github.com/nextlevelbuilder/ui-ux-pro-max-skill, commit f32d6a61cdf0bfd57404c45854583fd19ff95088
+- designpowers: design methods and roles. Copyright (c) 2026 MC Dean, MIT License.
+  https://github.com/Owl-Listener/designpowers, commit cb00757da9d554591fa78d27aa1854d60a05c4f7
+Names and trademarks of the brands described there belong to their owners and are used only to say what is described. numaru
+is not affiliated with, endorsed by or sponsored by any of them, and no right to their names, logos or pictures is given.
+The frontend skill also names public catalogs on the web (among them beui.dev, reactbits.dev, StyleGallery and lazyweb.com) and
+programs such as Lighthouse and react-scan. Nothing of them is included.
+
+numaru ships no fonts, images or model weights of its own. The skills and agent definitions in skills/ and agents/ were written for
+numaru.

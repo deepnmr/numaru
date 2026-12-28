@@ -85,6 +85,7 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 - Formatting and the comment check follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
 - The panel cannot stand beside the conversation or react to the mouse, and it does not know the cost of sub-agents. The size of the context is shown only for models listed in the model file of the engine, for example those of opencodex.
 - The working skills are instructions to a model. How well they are followed depends on the model.
+- `/frontend` leads to outside catalogs that may change or disappear. It was tried with a real model on one small page only. The brand designs describe how sites looked when their authors wrote them.
 - `/visual-qa` draws terminal programs with a small terminal of its own; rare control sequences may look different from your terminal. Images inside a terminal are not shown.
 - `x_search` cannot renew an xAI login that has run out. Use a model of xAI once, or `/login`.
 - `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.

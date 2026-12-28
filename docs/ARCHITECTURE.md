@@ -52,4 +52,4 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/screen/` | 화면 조작의 공통 부분(도구, 안전 판정, 도우미와의 통신). 운영체제별 도우미는 `native/screen-helper/<os>/` 에 있다 | - |
 | `src/image/` | 그림 만들기와 고치기 | - |
 
-저장소의 그 밖의 폴더: `agents/`(묶음 에이전트 정의), `skills/`(묶음 스킬. 스킬의 `scripts/` 는 모델이 셸로 돌리는 도구이고, `visual-qa/scripts/capture.mjs` 만 `src/browser/resolve.ts` 를 가져온다), `bin/`(실행 파일 틀), `native/`(화면 조작 도우미 소스), `scripts/`(검사, 묶기, 실제 엔진 시험), `test/`(단위 시험), `docs/`.
+저장소의 그 밖의 폴더: `agents/`(묶음 에이전트 정의), `skills/`(묶음 스킬. 스킬의 `scripts/` 는 모델이 셸로 돌리는 도구이고, `visual-qa/scripts/capture.mjs` 와 `frontend/scripts/` 의 둘은 `src/browser/resolve.ts` 를 가져온다), `third-party/`(frontend 스킬이 읽는 다른 프로젝트의 자료. 고치지 않고 싣는다. 출처·커밋·해시는 `SOURCES.json`, 다시 받기와 대조는 `scripts/third-party.mjs`), `bin/`(실행 파일 틀), `native/`(화면 조작 도우미 소스), `scripts/`(검사, 묶기, 실제 엔진 시험), `test/`(단위 시험), `docs/`.

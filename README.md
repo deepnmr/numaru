@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.28-6: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-7: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -94,6 +94,7 @@ Procedures the agent follows when a request fits, or when you type the command. 
 
 | Command | What it does |
 |---|---|
+| `/frontend` | designs, builds and polishes web pages: a `DESIGN.md` first, style guides and 69 brand designs to choose from, measured with Lighthouse and looked at with `/visual-qa` |
 | `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
 | `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
 | `/refactor <target>` | restructures code in small steps, each checked by tests |
@@ -110,6 +111,9 @@ Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 - In a project whose larger source folders have no `AGENTS.md`, or where it has fallen behind, a session in a terminal says so in
   one line, at most once in seven days. `/init-deep-advisor off` ends that for the project, `off everywhere` for all.
 - Writing the `AGENTS.md` at the top asks you each time, because later sessions obey it.
+- `/frontend` reads from public catalogs on the web when a task needs them. To measure speed it needs Lighthouse: the project's own, or about 100 MB
+  in `~/.numaru/lighthouse` that it loads only when asked with `--install`. Its search needs `python3`. The brand designs are descriptions by
+  other authors ([NOTICE](NOTICE)); they are not from the brands and give no right to their names or pictures.
 - `/visual-qa` needs a browser for web pages (`nmr browser install`, or an installed Chrome) and `python3` for terminal programs.
 
 ## Memory

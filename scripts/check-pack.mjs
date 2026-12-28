@@ -19,9 +19,12 @@ try {
     { encoding: "utf8" },
   ).trim();
   const { files } = verifyBundle(readFileSync(archive));
+  // Tools of a skill and of the material it reads belong to the product; the repository's own scripts do not.
+  const shippedScripts = /^layer\/(skills\/[^/]+|third-party\/[^/]+\/[^/]+)\/scripts\//;
   for (const name of files.keys())
     if (
       name
+        .replace(shippedScripts, "layer/")
         .split("/")
         .some(
           (part) =>

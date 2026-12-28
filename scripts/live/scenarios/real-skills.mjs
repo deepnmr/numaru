@@ -10,7 +10,7 @@ const wanted = (process.env.NUMARU_LIVE_SKILLS ?? "commit,graph,init,hyperplan")
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** One conversation over RPC that goes on until nothing has happened for a while. */
-async function converse(world, message, { minutes, quietMs = 15_000, busy = () => false }) {
+export async function converse(world, message, { minutes, quietMs = 15_000, busy = () => false }) {
 	const child = spawn(world.nmrPath, ["--mode", "rpc", "--model", mainModel], { cwd: world.work, env: world.env(), stdio: ["pipe", "pipe", "inherit"] });
 	const events = [];
 	let rest = "";

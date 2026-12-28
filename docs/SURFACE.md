@@ -85,6 +85,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/doctor` | Check the installation and configuration. |
 | `/dream` | Tidy the memory across conversations: [--recent N \| --conversation <ids> \| --from transcript:<file>] [--to <file.md>] [focus]. |
 | `/facts` | Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again. |
+| `/frontend` | Work by the frontend skill; a request after it is optional. |
 | `/git-master` | Work by the git-master skill; a request after it is optional. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |

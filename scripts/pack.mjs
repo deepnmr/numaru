@@ -36,7 +36,7 @@ function collect(source, target) {
         collect(join(source, name), `${target}/${name}`);
   } else files.set(target, readFileSync(source));
 }
-for (const name of ["src", "agents", "skills", "native"])
+for (const name of ["src", "agents", "skills", "third-party", "native"])
   collect(join(root, name), `layer/${name}`);
 if (process.platform === "darwin") {
   const { homedir } = await import("node:os");
