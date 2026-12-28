@@ -1,0 +1,231 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createKibitzer } from "../../src/kibitzer/index.ts";
+import type { ResidentOptions, ToolAnswer, TurnResult } from "../../src/kibitzer/resident.ts";
+import { memory } from "../../src/memory/index.ts";
+import type { MemoryService } from "../../src/services.ts";
+import { createFake, type Fake } from "../support/fake-api.ts";
+
+let fake: Fake;
+afterEach(async () => {
+  await fake?.fire("session_shutdown", {});
+  fake?.dispose();
+});
+
+type Judge = (ask: ResidentOptions["answer"], message: string) => Partial<TurnResult> | void | Promise<Partial<TurnResult> | void>;
+
+function world(judge: Judge) {
+  const seen = { started: 0, closed: 0, turns: [] as string[], steers: [] as string[], models: [] as string[] };
+  let clock = 1_800_000_000_000;
+  const feature = createKibitzer(
+    (options) => {
+      seen.started++;
+      seen.models.push(options.model?.id ?? "");
+      return {
+        async turn(message) {
+          seen.turns.push(message);
+          return { error: undefined, tokens: 0, ...(await judge(options.answer, message)) };
+        },
+        steer: (message) => void seen.steers.push(message),
+        abort() {},
+        close: () => void seen.closed++,
+      };
+    },
+    () => clock,
+  );
+  fake = createFake(memory, feature);
+  const notes = fake.shared.service<MemoryService>("memory");
+  const note = (name: string, description: string) => notes.save({ name, description, body: `${description}. Details.` });
+  const prompt = async (text: string) => {
+    await fake.fire("before_agent_start", { prompt: text, systemPrompt: "" });
+    await Bun.sleep(15);
+  };
+  const tool = async (id: string, args: unknown) => {
+    await fake.fire("tool_execution_start", { toolCallId: id, toolName: "bash", args });
+    await Bun.sleep(15);
+  };
+  const finish = (id: string) =>
+    fake.fire("tool_execution_end", {
+      toolCallId: id,
+      toolName: "bash",
+      result: { content: [{ type: "text", text: "done" }] },
+      isError: false,
+    });
+  return { seen, note, prompt, tool, finish, advance: (ms: number) => void (clock += ms) };
+}
+const pass =
+  (name: string, hint: string, answers: ToolAnswer[] = []): Judge =>
+  (ask) =>
+    void answers.push(ask("nudge", { name, hint }));
+
+test("a note that matters reaches the running agent at the next tool boundary, once per session", async () => {
+  const { seen, note, prompt, tool, finish } = world(pass("rebase-rule", "The note records that a rebase during a write lost edits."));
+  note("rebase-rule", "Rebase of a worktree lost edits");
+  await tool("a", { command: "git rebase main worktree" });
+  // Accepted without a run in progress: it waits.
+  expect(fake.sent).toHaveLength(0);
+  await prompt("continue");
+  expect(fake.sent).toHaveLength(1);
+  expect(fake.sent[0]!.text).toStartWith("recalled memory: The note records that a rebase");
+  expect(fake.sent[0]!.text).toContain("rebase-rule");
+  expect(fake.sent[0]!.options).toEqual({ deliverAs: "steer" });
+  await tool("b", { command: "git rebase main worktree" });
+  await finish("b");
+  expect([seen.turns.length, fake.sent.length]).toEqual([1, 1]);
+});
+
+test("a verdict that arrives while a tool runs is delivered at once; after the last tool it waits for the next prompt", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { note, prompt, finish, tool } = world(async (ask) => {
+    await gate.promise;
+    ask("nudge", { name: "deploy-port", hint: "The note records that port 8443 is taken on staging." });
+  });
+  note("deploy-port", "Staging deploy port conflict");
+  await prompt("staging deploy please");
+  await tool("a", { command: "ls" });
+  await finish("a");
+  gate.resolve();
+  await Bun.sleep(15);
+  expect(fake.sent).toHaveLength(0);
+  await fake.fire("agent_settled", { aborted: false });
+  await prompt("next");
+  expect(fake.sent).toHaveLength(1);
+});
+
+test("nothing new to judge costs no model call, and one resident serves the whole session", async () => {
+  const { seen, note, prompt } = world(() => {});
+  note("korean-publish", "퍼블리시 절차와 승인 순서");
+  note("ios-signing", "Certificates of the ios signing step");
+  await prompt("hello there");
+  expect(seen.started).toBe(0);
+  await prompt("이제 퍼블리시할 차례야");
+  await prompt("퍼블리시할 준비 됐어?");
+  expect(seen.turns).toHaveLength(1);
+  await prompt("check ios signing certificates");
+  expect([seen.started, seen.turns.length]).toEqual([1, 2]);
+  expect(seen.turns[0]).toContain('name="korean-publish"');
+  expect(seen.turns[1]).not.toContain('name="korean-publish"');
+});
+
+test("a new candidate joins the turn that is already running", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { seen, note, prompt, tool } = world(() => gate.promise);
+  note("alpha-cache", "alpha cache eviction bug");
+  note("beta-queue", "beta queue ordering bug");
+  await prompt("alpha cache");
+  await tool("a", { command: "inspect beta queue" });
+  expect([seen.turns.length, seen.steers.length]).toEqual([1, 1]);
+  expect(seen.steers[0]).toContain('name="beta-queue"');
+  gate.resolve();
+});
+
+test("only offered notes, factual hints and two notes per turn pass", async () => {
+  const answers: ToolAnswer[] = [];
+  const { note, prompt } = world((ask) => {
+    for (const [name, hint] of [
+      ["other-note", "The note records a thing."],
+      ["cache-one", "Do not clear the cache."],
+      ["cache-one", "캐시를 지우지 마세요"],
+      ["cache-one", "x".repeat(201)],
+      ["cache-one", "The key is ghp_abcdefghijklmnopqrstuvwxyz0123456789"],
+      ["cache-one", "The note records that clearing breaks login."],
+      ["cache-one", "The note records it again."],
+      ["cache-two", "The note records a second cache."],
+      ["cache-three", "The note records a third cache."],
+    ])
+      answers.push(ask("nudge", { name, hint }));
+  });
+  for (const name of ["cache-one", "cache-two", "cache-three"]) note(name, "Cache clearing notes");
+  await prompt("cache clearing");
+  expect(answers.map((entry) => entry.failed !== true)).toEqual([false, false, false, false, false, true, false, true, false]);
+});
+
+test("the resident reads inside the project only, sees masked text and stops at its budget", async () => {
+  const answers: ToolAnswer[] = [];
+  const { note, prompt, seen } = world((ask) => {
+    for (const [tool, args] of [
+      ["read", { path: "plain.txt" }],
+      ["read", { path: ".env" }],
+      ["read", { path: "../outside" }],
+      ["read", { path: "link" }],
+      ["grep", { text: "needle" }],
+      ["memory", { op: "search", query: "cache clearing" }],
+      ["memory", { op: "save", name: "x" }],
+      ["session_entries", { since: 0 }],
+      ["read", { path: "plain.txt" }],
+    ] as const) {
+      try {
+        answers.push(ask(tool, args));
+      } catch {
+        answers.push({ text: "refused", failed: true });
+      }
+    }
+  });
+  const token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+  writeFileSync(join(fake.home, "plain.txt"), `needle ${token}`);
+  writeFileSync(join(fake.home, ".env"), "needle");
+  symlinkSync("/etc/hosts", join(fake.home, "link"));
+  mkdirSync(join(fake.home, "sub"));
+  note("cache-one", "Cache clearing notes");
+  await prompt(`cache clearing ${token}`);
+  expect(answers.map((entry) => entry.failed !== true)).toEqual([true, false, false, false, true, true, false, true, false]);
+  expect(answers[4]!.text).toStartWith("plain.txt:1:");
+  expect(answers[4]!.text).not.toContain(".env");
+  expect(JSON.stringify([answers, seen.turns])).not.toContain(token);
+});
+
+test("a failed resident is replaced after a pause, with the next model and the same note", async () => {
+  let fail = true;
+  const { seen, note, prompt, advance } = world(() => (fail ? { error: "overloaded" } : {}));
+  note("cache-one", "Cache clearing notes");
+  await prompt("cache clearing");
+  await prompt("cache clearing");
+  expect(seen.turns).toHaveLength(1);
+  fail = false;
+  advance(2000);
+  await prompt("go on");
+  expect([seen.started, seen.closed]).toEqual([2, 1]);
+  expect(seen.turns[1]).toContain('name="cache-one"');
+  expect(seen.turns[1]).toContain("cache clearing");
+  expect(seen.models).toEqual(["main", "main"]);
+});
+
+test("a full conversation hands over to a fresh resident; two spoken wakes in ten minutes are the limit", async () => {
+  const { seen, note, prompt, advance } = world((ask, message) => {
+    const name = /name="([a-z]+-note)"/.exec(message)![1]!;
+    ask("nudge", { name, hint: `The note records ${name}.` });
+    return { tokens: 30_000 };
+  });
+  for (const word of ["alpha", "beta", "gamma"]) note(`${word}-note`, `${word} subsystem trouble`);
+  await prompt("alpha note");
+  await prompt("beta note");
+  await prompt("gamma note");
+  expect(seen.turns).toHaveLength(2);
+  expect(seen.started).toBe(2);
+  expect(seen.turns[1]).toContain("Already delivered: alpha-note");
+  advance(601_000);
+  await prompt("go on");
+  expect(seen.turns).toHaveLength(3);
+  const dir = join(fake.shared.configRoot(), "kibitzer/sessions");
+  const rows = readFileSync(join(dir, readdirSync(dir)[0]!), "utf8").trim().split("\n").map((row) => JSON.parse(row));
+  expect(rows.map((row) => [row.outcome, row.nudged[0]])).toEqual([
+    ["done", "alpha-note"],
+    ["done", "beta-note"],
+    ["done", "gamma-note"],
+  ]);
+});
+
+test("turned off, it does nothing; a compaction drops what was not delivered yet", async () => {
+  const { seen, note, tool, prompt } = world(pass("cache-one", "The note records a cache."));
+  note("cache-one", "Cache clearing notes");
+  fake.setSettings("kibitzer", { enabled: false });
+  await tool("a", { command: "cache clearing" });
+  expect(seen.started).toBe(0);
+  fake.setSettings("kibitzer", { enabled: true });
+  await tool("b", { command: "cache clearing" });
+  expect(seen.started).toBe(1);
+  await fake.fire("session_compact", {});
+  await prompt("go on");
+  expect(fake.sent).toHaveLength(0);
+});

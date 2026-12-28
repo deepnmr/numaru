@@ -199,6 +199,9 @@ export interface HookEvents {
 	session_shutdown: { type: "session_shutdown"; reason?: "quit" | "reload" | "new" | "resume" | "fork" };
 	resources_discover: { type: "resources_discover"; cwd: string; reason: "startup" | "reload" };
 	before_agent_start: { type: "before_agent_start"; prompt?: string; systemPrompt: string };
+	tool_execution_start: { type: "tool_execution_start"; toolCallId: string; toolName: string; args: unknown };
+	tool_execution_end: { type: "tool_execution_end"; toolCallId: string; toolName: string; result: unknown; isError: boolean };
+	session_compact: { type: "session_compact" };
 	tool_call: { type: "tool_call"; toolName: string; toolCallId: string; input: Record<string, unknown> };
 	tool_result: { type: "tool_result"; toolName: string; toolCallId: string; content: TextPart[]; isError: boolean };
 	agent_before_settle: { type: "agent_before_settle"; continue: boolean };

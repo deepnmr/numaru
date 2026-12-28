@@ -1,0 +1,73 @@
+// The resident's side. It has five tools and none of them does anything here: each call is handed to the main
+// process, which checks and answers it. The process holds no tool that can write, run or send anything.
+import type { Api } from "../contract.ts";
+import { textResult } from "../contract.ts";
+import { isRecord } from "../core/private-files.ts";
+
+/** The engine cuts a dialog title at 2000 characters; a cut request would not parse. */
+const requestChars = 1900;
+
+const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+const line = { type: "integer", minimum: 1, maximum: 1_000_000 };
+
+export const workerTools = [
+  {
+    name: "read",
+    description: "Read part of a text file in the project folder. Read-only.",
+    properties: { path: text(1000), offset: line, limit: line },
+    required: ["path"],
+  },
+  {
+    name: "grep",
+    description: "Find literal text in the project files, ignoring case. Read-only.",
+    properties: { text: text(200), path: text(1000) },
+    required: ["text"],
+  },
+  {
+    name: "session_entries",
+    description: "Read messages of the observed session that come after a position (the `at` of an event).",
+    properties: { since: { type: "integer", minimum: 0, maximum: 10_000_000 } },
+    required: ["since"],
+  },
+  {
+    name: "memory",
+    description:
+      "Search the stored notes or read one of them. There is no way to change notes. `related` may hold synonyms or translations when the envelope allows it.",
+    properties: {
+      op: { type: "string", enum: ["search", "read"] },
+      query: text(400),
+      name: text(64),
+      related: { type: "array", maxItems: 12, items: text(60) },
+    },
+    required: ["op"],
+  },
+  {
+    name: "nudge",
+    description:
+      "Pass one stored note on to the observed agent. `hint` is one sentence of at most 200 characters that states what the note records.",
+    properties: { name: text(64), hint: text(400) },
+    required: ["name", "hint"],
+  },
+] as const;
+
+export function setupWorker(api: Api): void {
+  for (const { name, description, properties, required } of workerTools)
+    api.registerTool(
+      {
+        name,
+        description,
+        parameters: { type: "object", additionalProperties: false, properties, required },
+        async execute(args, context) {
+          const request = JSON.stringify({ tool: name, args });
+          if (request.length > requestChars)
+            return textResult("The arguments are too long.", undefined, true);
+          const reply = await context.ui.input(request);
+          const answer: unknown = reply === undefined ? undefined : JSON.parse(reply);
+          if (!isRecord(answer) || typeof answer.text !== "string")
+            return textResult("No answer.", undefined, true);
+          return textResult(answer.text, undefined, answer.failed === true);
+        },
+      },
+      { override: true },
+    );
+}

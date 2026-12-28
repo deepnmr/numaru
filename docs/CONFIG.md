@@ -48,6 +48,17 @@
 | `background.orphans` | string | `"ask"` | one of ask, kill, keep |  |
 | `goal.maxIdleTurns` | integer | `3` | minimum 1; maximum 20 |  |
 | `goal.maxAutoTurns` | integer | `100` | minimum 1; maximum 1000 |  |
+| `kibitzer.enabled` | boolean | `true` |  | Watch the session and bring up stored notes that matter |
+| `kibitzer.maxItems` | integer | `2` | minimum 1; maximum 5 | Most notes one wake may bring up |
+| `kibitzer.category` | string | `"quick"` | minLength 1; maxLength 64 | Model category; without configured models the model of the session is used |
+| `kibitzer.eventCaps.toolArgs` | integer | `400` | minimum 0; maximum 20000 |  |
+| `kibitzer.eventCaps.resultHead` | integer | `600` | minimum 0; maximum 20000 |  |
+| `kibitzer.eventCaps.assistant` | integer | `1500` | minimum 0; maximum 20000 |  |
+| `kibitzer.eventCaps.prompt` | integer | `4000` | minimum 0; maximum 20000 |  |
+| `kibitzer.sidecarMaxTokens` | integer | `48000` | minimum 8000; maximum 1000000 | Context budget; at 60% a fresh resident takes over |
+| `kibitzer.maxConcurrentWakes` | integer | `2` | minimum 1; maximum 16 | Wakes at once on this computer |
+| `kibitzer.toolBudget` | integer | `8` | minimum 1; maximum 64 | Read-only tool calls in one wake |
+| `kibitzer.queryExpansion` | boolean | `false` |  | Let it add related words to its own note searches |
 | `upper.wakeSources` | array of string | `["message"]` | maxItems 32 |  |
 | `upper.sessionRoots` | array of string | `[]` | maxItems 64 |  |
 | `admin.updateCheck` | boolean | `true` |  |  |

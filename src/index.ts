@@ -1,8 +1,17 @@
 import type { Api } from "./contract.ts";
 import { features, publishedServices } from "./features.ts";
-import { publishedApi, setupFeatures } from "./shared.ts";
+import { kibitzerRole } from "./core/launch.ts";
+import { setupWorker } from "./kibitzer/worker.ts";
+import { composeSettings, publishedApi, setupFeatures } from "./shared.ts";
 
 export default function setup(api: Api): void {
+	if (process.env[kibitzerRole] === "worker") {
+		// The resident Kibitzer is this same program with five read-only tools and no other feature.
+		const { schema, defaults } = composeSettings(features);
+		api.settings.define(schema, defaults);
+		setupWorker(api);
+		return;
+	}
 	const started = performance.now();
 	const shared = setupFeatures(api, features);
 	api.expose(publishedApi(shared, publishedServices, api.layer.version));

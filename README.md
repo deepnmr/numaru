@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (0.1.4). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (0.1.5). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -58,6 +58,18 @@ task merges, permission-checked process input and monitor restoration. The defau
 the mode displays a warning and is not saved. Engine ask/deny rules, project trust, private-file
 protection, redaction and external-action approvals remain in force. It is not a sandbox or a
 blanket permission bypass. Restart without `--yolo` to turn it off.
+
+## Kibitzer
+
+Kibitzer is a read-only advisor that sits beside each session. It follows your prompts and the agent's tool calls, and when
+a stored note you saved earlier would change the next step, it brings the note up as `recalled memory: ...`. It is on by
+default and does nothing until you have notes (`memory` tool) that match your work.
+
+- It is a separate process with five tools: read and search project files, read the session, read notes, and pass a note on.
+  It cannot change files or notes, or run commands. Hidden files and key files are closed to it.
+- It costs model calls: one wake only when a note it has not judged yet comes into play. It uses the model category `quick`,
+  or the model of your session when no category is configured. That model receives shortened, masked parts of the session.
+- Turn it off with `{"kibitzer":{"enabled":false}}`. Limits are in the [settings](docs/CONFIG.md) under `kibitzer`.
 
 ## herdr
 

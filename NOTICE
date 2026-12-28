@@ -10,6 +10,8 @@ numaru was written from scratch. Before writing it, the authors read what these 
 - omo (the "oh my" agent harness family)
 - kbsi, including the structure of its desktop control engine. That repository states SUL-1.0 at its root and MIT
   in the packages concerned; because the statements differ, no code, comment or test was copied or translated.
+The Kibitzer feature follows what the feature of that name does in omo: its limits and timings are the same, its code and
+prompt text were written for numaru.
 numaru's text was compared by program with those trees: no run of 8 identical lines and no identical prose sentence
 of 40 or more characters was found. Such a comparison finds copies; it cannot prove the absence of every similarity.
 The names belong to their owners. numaru is not affiliated with or endorsed by those projects.
