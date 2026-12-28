@@ -5,6 +5,7 @@ import { guard } from "./guard/index.ts";
 import { models } from "./models/index.ts";
 import { todo } from "./todo/index.ts";
 import { memory } from "./memory/index.ts";
+import { memoryJob } from "./memory/jobs.ts";
 import { skills } from "./skills/index.ts";
 import { ask } from "./ask/index.ts";
 import { delegate } from "./delegate/index.ts";
@@ -59,6 +60,9 @@ export const features: readonly FeatureModule[] = [
 
 /** What a worker process runs with: the tools for the work itself and the guard, nothing that leads others. */
 export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, codetools, web, teamMember];
+
+/** What a background job over the memory runs with: the guard and its one task. */
+export const memoryJobFeatures: readonly FeatureModule[] = [waiting, guard, memoryJob];
 
 /** Services published to the layers above numaru through `api.use("numaru")`. */
 export const publishedServices: readonly string[] = [

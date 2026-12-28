@@ -1,0 +1,96 @@
+// Automatic memory on the real engine: facts are extracted and a reflection works in its own worktree and process,
+// both as commits; the next session sees them; a dream started at the end of a session outlives it.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { check, equal } from "../lib.mjs";
+import { rpc } from "./plan-work-verify.mjs";
+
+const commit = (path, text, kind) =>
+  `cd "$MEMORY_DIR" && mkdir -p reference && printf -- '---\\ndescription: ${text}\\n---\\n${text}\\n' > ${path} && git add -A && git commit -q -m '${kind}(${kind}): keep' && pwd`;
+
+export default async function scenario(world) {
+  // The scripted model writes its log from inside the sandbox of the job, which allows the agent folder only.
+  mkdirSync(world.agentDir(), { recursive: true, mode: 0o700 });
+  world.logFile = join(world.agentDir(), "model-log.jsonl");
+  world.settings({
+    models: { categories: { quick: ["script/second"] } },
+    memory: { facts: { debounceSettles: 1 }, reflection: { trigger: { stepCount: 2 } }, dream: { idleMinutes: 0 } },
+  });
+  world.script([
+    {
+      model: "second",
+      match: '"primaryHuman"',
+      times: 1,
+      toolCalls: [
+        { name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05" } },
+        { name: "record_fact", arguments: { scope: "person", person: { name: "human", aliases: [] }, text: "Prefers short answers", date: "2026-01-05" } },
+        { name: "record_fact", arguments: { scope: "project", text: "bad date", date: "tomorrow" } },
+      ],
+    },
+    { model: "second", match: "Started by: steps", times: 1, toolCalls: [{ name: "bash", arguments: { command: commit("reference/deploy.md", "Deploy rule", "feat") } }] },
+    { model: "second", match: "Started by: dream", times: 1, toolCalls: [{ name: "bash", arguments: { command: `sleep 3; ${commit("reference/dreamt.md", "Dreamt rule", "chore")}` } }] },
+    { model: "second", onTool: "bash", text: "Summary: Learned when deploys happen. More text." },
+    { model: "second", text: "none" },
+    { model: "main", text: "An answer. $1".padEnd(200, ".") },
+  ]);
+  const agents = join(world.home, ".numaru", "memory", "agents");
+  const until = async (what, test) => {
+    for (let i = 0; i < 160; i++) {
+      if (test()) return;
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    const own = existsSync(agents) ? readdirSync(agents) : [];
+    const runs = own.flatMap((id) => {
+      const dir = join(agents, id, "runtime", "reflection", "runs");
+      return existsSync(dir) ? readdirSync(dir).map((run) => ["stderr.log", "stdout.log", "outcome.json"].map((name) => (existsSync(join(dir, run, name)) ? readFileSync(join(dir, run, name), "utf8").slice(0, 600) : `no ${name}`)).join(" | ")) : [];
+    });
+    throw new Error(`${what} did not happen. ${JSON.stringify({ own, runs, last: client.events.filter((event) => event.method === "notify").slice(-4) })}`);
+  };
+  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+  let repo;
+  let client = await rpc(world);
+  const turn = async (message) => {
+    const from = client.events.length;
+    await client.send("prompt", { message });
+    await client.wait((event) => event.type === "agent_settled", from);
+  };
+  try {
+    await turn("We deploy on Tuesdays");
+    await until("the first commit", () => {
+      const [id] = existsSync(agents) ? readdirSync(agents) : [];
+      repo = id && join(agents, id, "repo");
+      return repo && existsSync(join(repo, "notes", "facts", "2026-01.md"));
+    });
+    check(readFileSync(join(repo, "notes", "facts", "2026-01.md"), "utf8").includes("- [2026-01-05] Deploys happen on Tuesdays"), "the fact is in the monthly file");
+    check(readFileSync(join(repo, "people", "human", "observations.md"), "utf8").includes("Prefers short answers"), "a fact about the person is in their record");
+    check(!git("log", "-p").includes("bad date"), "a record with a wrong date is refused");
+    const offered = world.modelLog().filter((row) => row.kind === "request" && row.lastText.includes('"primaryHuman"'))[0].tools;
+    equal(offered, ["record_fact"], "the extraction has one tool");
+
+    await turn("And I like short answers");
+    await until("the reflection", () => existsSync(join(repo, "reference", "deploy.md")));
+    await until("the message about it", () => JSON.stringify(client.events).includes("Remembered on reflection: Learned when deploys happen."));
+    const job = world.modelLog().find((row) => row.kind === "request" && row.lastText.includes("Started by: steps"));
+    equal([...job.tools].sort(), ["bash", "edit"], "the reflection has two tools");
+    check(git("log", "--format=%B").includes("Numaru-Run: run-1"), "the merge names the run");
+    equal(git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).length, 1, "its worktree is gone");
+    equal(git("branch", "--format=%(refname:short)").trim(), "main", "its branch is gone");
+    await turn(`Something long ${"about the build ".repeat(700)}`);
+    await until("the facts of that turn", () => !existsSync(join(repo, "..", "runtime", "facts", "running.json")));
+  } finally {
+    await client.close();
+  }
+  await until("the dream after the session", () => existsSync(join(repo, "..", "runtime", "reflection", "runs", "run-2", "outcome.json")));
+  check(!existsSync(join(repo, "reference", "dreamt.md")), "nobody has merged it yet");
+  client = await rpc(world);
+  try {
+    await turn("hello again");
+    await until("the merge of the dream", () => existsSync(join(repo, "reference", "dreamt.md")));
+    const prompt = world.modelLog().filter((row) => row.kind === "system" && row.systemPrompt.includes("## Memory files")).at(-1).systemPrompt;
+    check(prompt.includes("deploy.md") && prompt.includes("$MEMORY_DIR/people/human/: observations.md"), "the next session lists what was learned");
+    check(prompt.includes("<name>memory-discipline</name>"), "skills of the memory are offered");
+  } finally {
+    await client.close();
+  }
+}

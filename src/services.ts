@@ -198,6 +198,19 @@ export interface MemoryService {
 	/** Notes ranked by how many query words they hold; best first. */
 	search(query: string, limit?: number): { note: MemoryNote; score: number; excerpt: string }[];
 	remove(name: string): boolean;
+	/** Notes and every other file the agent may look up: collected facts, people, reference. `read` takes their names too. */
+	documents?(): { name: string; description: string; body: string }[];
+}
+
+/** Service name: "reflection". */
+export interface ReflectionService {
+	/** Books a background reflection as `/reflect` does and says what became of it. */
+	request(args: string): string;
+}
+
+/** Service name: "memoryHealth". Findings about the memory of this session for `/doctor`. */
+export interface MemoryHealthService {
+	checks(): { name: string; status: "OK" | "WARN" | "FAIL"; message: string }[];
 }
 
 /** Service name: "guard". */

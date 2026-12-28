@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { FeatureModule } from "../contract.ts";
 import { holdsSecret, redactSecrets } from "../core/secrets.ts";
 import type { GuardService } from "../services.ts";
+import { memoryRole } from "../core/launch.ts";
 import { yolo } from "../core/yolo.ts";
 import { readBeforeEdit, target } from "./read-before-edit.ts";
 import { fileVerdict, mentionsPrivatePath } from "./shell-rules.ts";
@@ -97,7 +98,8 @@ export const guard: FeatureModule = {
         return { block: true, reason: "Private file path (deny)" };
       return undefined;
     });
-    readBeforeEdit(api, () => settings().readBeforeEdit);
+    // A memory job reads with its shell, which this rule cannot see.
+    readBeforeEdit(api, () => settings().readBeforeEdit && !process.env[memoryRole]);
     api.on("tool_result", (event) => {
       const { redact, extraPatterns } = settings();
       if (!redact) return undefined;

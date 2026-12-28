@@ -92,6 +92,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       function notes(): Note[] {
         const service = memory();
         if (!service) return [];
+        if (service.documents) return service.documents();
         return service.list().flatMap((note) => {
           const body = service.read(note.name)?.body;
           return body === undefined ? [] : [{ name: note.name, description: note.description, body }];

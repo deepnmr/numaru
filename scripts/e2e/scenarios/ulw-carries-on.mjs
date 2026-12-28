@@ -9,6 +9,8 @@ export default async function scenario(world) {
   const plan = join(world.work, ".numaru", "plans", "ship.md");
   mkdirSync(join(world.work, ".numaru", "plans"), { recursive: true });
   writeFileSync(plan, "## TODOs\n- [ ] 1. Build\n");
+  // Fact extraction would ask the same scripted model, and the turns are counted below.
+  world.settings({ memory: { facts: { enabled: false } } });
   world.script([
     { match: "start the run", times: 1, toolCalls: [call("ulw_loop", { op: "create", brief: "- only goal" })] },
     { match: "numaru-ulw-loop>", times: 1, toolCalls: [call("ulw_loop", { op: "next" })] },

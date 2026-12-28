@@ -1,5 +1,6 @@
 import type { FeatureModule } from "../contract.ts";
 import { isRecord } from "../core/private-files.ts";
+import type { MemoryHealthService } from "../services.ts";
 import { doctor, renderChecks } from "./doctor.ts";
 import { startUpdateCheck } from "./update-notice.ts";
 
@@ -57,6 +58,7 @@ export const admin: FeatureModule = {
         const checks = doctor({
           root: shared.configRoot(),
           modules: features,
+          extra: () => (shared.hasService("memoryHealth") ? shared.service<MemoryHealthService>("memoryHealth").checks() : []),
           engine: (args) =>
             args[0] === "--version"
               ? `${api.engine.displayName} ${api.engine.version}`

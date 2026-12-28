@@ -8,6 +8,9 @@ export const kibitzerRole = "NUMARU_KIBITZER";
 /** Set in the processes that carry out delegated work: a graph node or a team member. */
 export const workerRole = "NUMARU_WORKER";
 
+/** Set in the processes of the background jobs over the memory: "facts" picks facts, "tidy" reflects or dreams. */
+export const memoryRole = "NUMARU_MEMORY_JOB";
+
 /** Flags of this process that also bind the processes it starts. The first group takes a value. */
 const inheritedValues = ["--agent-dir", "--exclude-tools", "-xt"];
 const inheritedSwitches = ["--approve", "-a", "--no-approve", "-na", "--offline", "--no-mcp", "--no-context-files", "-nc", "--yolo"];

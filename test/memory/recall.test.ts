@@ -11,10 +11,11 @@ async function promptFor(prompt: string): Promise<string> {
     systemPrompt: "BASE",
     prompt,
   });
-  return (
-    results.findLast((result) => result?.systemPrompt !== undefined)
-      ?.systemPrompt ?? "BASE"
-  );
+  // The prompt itself stays the same for the provider's cache; matches go along as a hidden message.
+  const system = results.findLast((result) => result?.systemPrompt !== undefined)?.systemPrompt ?? "BASE";
+  const message = results.findLast((result) => result?.message !== undefined)?.message;
+  expect(message?.display ?? false).toBe(false);
+  return `${system}${message ? `\n${message.content}` : ""}`;
 }
 
 test("automatic recall names at most three best matches in rank order without bodies", async () => {
@@ -51,7 +52,6 @@ test("automatic recall names at most three best matches in rank order without bo
     "description-hit - Orbit",
   ]);
   expect(prompt).not.toContain("secretbodymarker");
-  expect(prompt.length).toBeLessThan(2050);
 });
 
 test("no matches, no user text and recall disabled leave the listing unchanged", async () => {

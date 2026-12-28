@@ -2,6 +2,8 @@ import { check, equal } from "../lib.mjs";
 import { rpc } from "../layers/level2/rpc.mjs";
 
 export default async function scenario(world) {
+  // The background jobs ask the same scripted model; this scenario counts the requests of the session alone.
+  world.settings({ memory: { facts: { enabled: false }, reflection: { enabled: false }, dream: { enabled: false } } });
   const client = await rpc(world);
   try {
     for (let turn = 1; turn <= 60; turn++)

@@ -9,6 +9,8 @@ afterEach(() => fake?.dispose());
 test("empty memory adds nothing; visible names and descriptions have save/read guidance", async () => {
   fake = createFake(memory);
   expect(await fake.systemPrompt()).toBe("BASE");
+  fake.dispose();
+  fake = createFake(memory);
   const service = fake.shared.service<MemoryService>("memory");
   service.save({
     name: "old-note",

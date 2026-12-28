@@ -23,12 +23,14 @@ test("memory saves markdown privately, updates, lists, reads, searches and delet
     join(
       fake.shared.configRoot(),
       "memory",
-      "projects",
+      "agents",
       projectKey(fake.home),
+      "repo",
+      "notes",
       "build-notes.md",
     ),
   );
-  expect(readFileSync(note.path, "utf8")).toContain('name: "build-notes"');
+  expect(readFileSync(note.path, "utf8")).toStartWith("---\ndescription: Build advice\nupdatedAt: ");
   expect(statSync(note.path).mode & 0o777).toBe(0o600);
   let dir = dirname(note.path);
   for (let i = 0; i < 4; i++) {
@@ -77,7 +79,7 @@ test("project notes shadow global names and deleting reveals the global note", (
   });
   service.save({ name: "shared-note", description: "Project", body: "local" });
   expect(global.path).toBe(
-    join(fake.shared.configRoot(), "memory", "global", "shared-note.md"),
+    join(fake.shared.configRoot(), "memory", "agents", "global", "repo", "notes", "shared-note.md"),
   );
   expect(service.read("shared-note")?.body).toBe("local");
   expect(service.list()).toHaveLength(1);

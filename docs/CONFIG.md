@@ -19,8 +19,34 @@
 | `todo.continue` | boolean | `true` |  |  |
 | `todo.maxNudges` | integer | `3` | minimum 1; maximum 20 |  |
 | `todo.maxAutoTurns` | integer | `100` | minimum 1; maximum 1000 |  |
-| `memory.promptBudget` | integer | `2000` | minimum 200; maximum 20000 |  |
-| `memory.recall` | boolean | `true` |  |  |
+| `memory.promptBudget` | integer | `2000` | minimum 200; maximum 20000 | Characters of the list of saved notes in the prompt |
+| `memory.recall` | boolean | `true` |  | Name saved notes that match a request |
+| `memory.agent` | string | `"auto"` | minLength 1; maxLength 80 | auto gives every project folder its own memory; the same name in several projects shares one |
+| `memory.reflection.enabled` | boolean | `true` |  | Reflect on finished work in the background |
+| `memory.reflection.trigger.stepCount` | integer | `25` | minimum 0; maximum 10000 | Answers since the last reflection that start one; 0 never does |
+| `memory.reflection.trigger.onCompaction` | boolean | `true` |  | Reflect after the conversation was compacted |
+| `memory.reflection.category` | string | `"quick"` | minLength 1; maxLength 64 | Model category for reflections and dreams; without configured models the model of the session is used |
+| `memory.reflection.timeoutMinutes` | integer | `15` | minimum 1; maximum 240 | Time limit of one job |
+| `memory.reflection.sandbox` | string | `"auto"` | one of auto, required, off | Write protection around the job; required does not run without it |
+| `memory.nudge.enabled` | boolean | `true` |  | Remind the agent to save when it has not for a while |
+| `memory.nudge.everyUserTurns` | integer | `10` | minimum 1; maximum 1000 | Requests without a saved memory before the reminder |
+| `memory.facts.enabled` | boolean | `true` |  | Extract facts from the conversation in the background |
+| `memory.facts.debounceSettles` | integer | `4` | minimum 1; maximum 1000 | Finished answers between two extractions |
+| `memory.facts.model` | string | `""` | maxLength 200 | provider/model; empty takes the category quick when configured, else the model of the session |
+| `memory.dream.enabled` | boolean | `true` |  | Tidy the whole memory now and then |
+| `memory.dream.idleMinutes` | integer | `30` | minimum 0; maximum 10000 | Quiet time before a dream; 0 never starts one |
+| `memory.dream.minHoursBetween` | integer | `24` | minimum 1; maximum 10000 | Hours between two automatic dreams |
+| `memory.dream.shutdownLaunch` | boolean | `true` |  | Dream when a session ends |
+| `memory.dream.autoSelectMax` | integer | `5` | minimum 1; maximum 10 | Conversations in one dream |
+| `memory.dream.autoSelectMaxChars` | integer | `150000` | minimum 10000; maximum 10000000 | Bytes of conversation in one dream |
+| `memory.people.enabled` | boolean | `true` |  | Keep records about people |
+| `memory.people.maxEntries` | integer | `40` | minimum 1; maximum 100 | Lines on one card |
+| `memory.people.maxEntryChars` | integer | `200` | minimum 50; maximum 500 | Characters of one line |
+| `memory.soul.editNotice` | boolean | `true` |  | Show when persona, identity or boundaries were changed in the background |
+| `memory.projection.maxEntriesPerDirectory` | integer | `40` | minimum 0; maximum 10000 | File names per folder in the prompt; 0 shows all |
+| `memory.projection.maxBytes` | integer | `24576` | minimum 0; maximum 10000000 | Size of the list of file names in the prompt; 0 sets no limit |
+| `memory.compileWarnTokens` | integer | `30000` | minimum 100; maximum 10000000 | Size of system/ that brings a warning; from 80% on a dream is started |
+| `memory.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
 | `delegate.maxConcurrent` | integer | `4` | minimum 1; maximum 32 |  |
 | `delegate.perProvider` | object (free keys) | `{}` |  |  |
 | `delegate.maxQueued` | integer | `64` | minimum 1; maximum 10000 |  |

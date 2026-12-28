@@ -38,6 +38,12 @@ export default async function scenario(world) {
     if (name === "engine" || name.startsWith("engine/")) return;
     const info = lstatSync(path);
     const executable = name === "bin/nmr" || name === "libexec/nmr";
+    // git chooses the modes in its own folder; what counts there is that nobody else gets in.
+    if (name.includes("/.git/")) {
+      if ((info.mode & 0o077) !== 0) exceptions.push(`${name}: ${(info.mode & 0o777).toString(8)} is open to others`);
+      if (info.isDirectory()) for (const file of readdirSync(path)) walk(join(path, file));
+      return;
+    }
     const wanted = info.isDirectory() || executable ? 0o700 : 0o600;
     if ((info.mode & 0o777) !== wanted)
       exceptions.push(

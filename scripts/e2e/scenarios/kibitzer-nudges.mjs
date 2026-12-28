@@ -35,7 +35,8 @@ export default async function scenario(world) {
       `---\nname: "${name}"\ndescription: "${description}"\nupdatedAt: "2026-01-01T00:00:00.000Z"\n---\n${description}.`,
       { mode: 0o600 },
     );
-  world.settings({ models: { categories: { quick: ["script/second"] } } });
+  // The notes the memory itself names would come after the request, and the scripted model goes by the last text.
+  world.settings({ models: { categories: { quick: ["script/second"] } }, memory: { recall: false } });
   world.script([
     {
       model: "second",

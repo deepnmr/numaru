@@ -134,7 +134,31 @@ export function memoryProblems(root: string): string[] {
     )
       issues.push(`${path}: invalid memory format`);
   }
-  if (existsSync(root)) walk(root);
+  // Notes of versions before the git repositories. They stay where they are.
+  for (const name of ["global", "projects"]) if (existsSync(join(root, name))) walk(join(root, name));
+  /** Files of a repository may hold anything, but nobody else may read them and none may lead elsewhere. */
+  function closed(path: string) {
+    for (const name of readdirSync(path)) {
+      if (name === ".git") continue;
+      const file = join(path, name);
+      const info = lstatSync(file);
+      if (info.isSymbolicLink()) issues.push(`${file}: link is forbidden`);
+      else if ((info.mode & 0o077) !== 0) issues.push(`${file}: others can read it`);
+      else if (info.isDirectory()) closed(file);
+    }
+  }
+  const identities = join(root, "agents");
+  if (existsSync(identities))
+    for (const name of readdirSync(identities)) {
+      const dir = join(identities, name);
+      const info = lstatSync(dir);
+      if (info.isSymbolicLink()) issues.push(`${dir}: link is forbidden`);
+      else if ((info.mode & 0o077) !== 0) issues.push(`${dir}: expected mode 0700`);
+      else if (existsSync(join(dir, "repo"))) {
+        if (!existsSync(join(dir, "repo", ".git"))) issues.push(`${dir}/repo: is not a git repository`);
+        closed(join(dir, "repo"));
+      }
+    }
   return issues;
 }
 
@@ -147,11 +171,14 @@ export function doctor({
       env: process.env,
     }),
   find = findExecutable,
+  extra = () => [],
 }: {
   root: string;
   modules: readonly FeatureModule[];
   engine?: (args: string[]) => string;
   find?: (name: string) => string | undefined;
+  /** Checks that only a running session can make. */
+  extra?: () => Check[];
 }): Check[] {
   const checks: Check[] = [];
   const add = (name: string, status: Check["status"], message: string) =>
@@ -298,7 +325,9 @@ export function doctor({
       issues.length ? "FAIL" : "OK",
       issues.join("; ") || "format and modes valid (or no notes yet)",
     );
+    if (existsSync(join(root, "memory", "agents")) && !find("git")) add("memory-git", "FAIL", "memory needs git, and git was not found");
   });
+  check("memory-state", () => checks.push(...extra()));
   return checks;
 }
 

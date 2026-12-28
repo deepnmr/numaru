@@ -185,7 +185,11 @@ export interface Diagnostic {
 
 /** Results the hooks numaru uses may return. Every field is optional; returning nothing changes nothing. */
 export interface HookResults {
-	before_agent_start: { systemPrompt?: string };
+	before_agent_start: {
+		systemPrompt?: string;
+		/** Goes to the model with this turn's request. */
+		message?: { customType: string; content: string; display: boolean };
+	};
 	tool_call: { block?: boolean; reason?: string };
 	resources_discover: { skillPaths?: string[]; promptPaths?: string[] };
 	tool_result: { content?: TextPart[]; isError?: boolean };

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { MemoryService } from "../../src/services.ts";
+import type { MemoryService, ReflectionService } from "../../src/services.ts";
 import { fixture } from "./support.ts";
 test("reflect saves only confirmed proposals and writes proposals without a screen", async () => {
   for (const screen of [false, true])
@@ -36,4 +36,20 @@ test("reflect saves only confirmed proposals and writes proposals without a scre
         fake.dispose();
       }
     }
+});
+
+test("with automatic memory, reflect hands over to it unless proposals are asked for", async () => {
+  const { fake, calls } = fixture([JSON.stringify([])]);
+  const asked: string[] = [];
+  fake.shared.provide<ReflectionService>("reflection", { request: (args) => (asked.push(args), "started") });
+  try {
+    await fake.run("reflect", "the tests");
+    expect(asked).toEqual(["the tests"]);
+    expect(fake.notes.at(-1)!.message).toBe("started");
+    expect(calls).toHaveLength(0);
+    await fake.run("reflect", "--propose");
+    expect(calls).toHaveLength(1);
+  } finally {
+    fake.dispose();
+  }
 });

@@ -13,6 +13,7 @@ import {
 import type {
   DelegateService,
   MemoryService,
+  ReflectionService,
   TodoService,
 } from "../services.ts";
 import {
@@ -382,8 +383,12 @@ export const flow: FeatureModule = {
     });
     command(
       "reflect",
-      "Propose session memories; save only after confirmation.",
-      async (_args, context) => {
+      "Reflect on this conversation in the background and update the memory; --propose asks before each note instead.",
+      async (args, context) => {
+        if (!/^--propose\b/.test(args) && shared.hasService("reflection")) {
+          context.ui.notify(shared.service<ReflectionService>("reflection").request(args));
+          return;
+        }
         const recent = redactSecrets(
           context.session
             .messages()

@@ -53,30 +53,23 @@ test("invalid names are refused before creating any storage or escaped files", a
 test("symlinked folder components and entries cannot write or read outside memory", async () => {
   for (const component of [
     "memory",
-    "global",
-    "projects",
-    "project",
+    "agents",
+    "identity",
+    "repo",
+    "notes",
     "entry",
   ]) {
     fake = createFake(memory);
+    const inside = component === "notes" || component === "entry";
+    // The last two lie in a repository that exists already.
+    if (inside) await fake.call("memory", { op: "save", name: "first-note", description: "First", body: "First" });
     const outside = mkdtempSync(join(tmpdir(), "memory-outside-"));
     temps.push(outside);
     const root = fake.shared.configRoot();
-    const scope = component === "global" ? "global" : "project";
-    const target =
-      component === "memory"
-        ? join(root, "memory")
-        : component === "global"
-          ? join(root, "memory", "global")
-          : component === "projects"
-            ? join(root, "memory", "projects")
-            : join(
-                root,
-                "memory",
-                "projects",
-                projectKey(fake.home),
-                ...(component === "entry" ? ["safe-note.md"] : []),
-              );
+    const scope = "project";
+    const parts = ["memory", "agents", projectKey(fake.home), "repo", "notes", "safe-note.md"];
+    const target = join(root, ...parts.slice(0, ["memory", "agents", "identity", "repo", "notes", "entry"].indexOf(component) + 1));
+    if (component === "notes") rmSync(target, { recursive: true });
     mkdirSync(join(target, ".."), { recursive: true });
     symlinkSync(
       component === "entry" ? join(outside, "stolen.md") : outside,
@@ -95,7 +88,7 @@ test("symlinked folder components and entries cannot write or read outside memor
     ).toBe(true);
     expect(readdirSync(outside)).toEqual([]);
     expect(existsSync(join(outside, "stolen.md"))).toBe(false);
-    if (scope === "project") {
+    {
       writeFileSync(join(outside, "stolen.md"), "outside marker");
       expect(
         (await fake.call("memory", { op: "read", name: "safe-note" })).isError,

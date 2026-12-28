@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (2026.12.28-1: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-2: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -84,6 +84,31 @@ merges, process input and monitor restoration skip their confirmation too. Nothi
 only where that is acceptable; it is not a sandbox. What still holds: `deny` rules, private-file protection, project trust,
 masking, and the questions of other tools such as file writes to protected settings. The mode is off by default, shows a
 warning, and ends with the process. With a request on the command line write `nmr --yolo -- "your request"`.
+
+## Memory
+
+numaru keeps a memory for every project folder: a git repository below `~/.numaru/memory`. The agent sees it at the start
+of each session, writes to it with the `memory` tool, and it is also kept up to date by itself:
+
+- **Facts**: after every fourth answer, a small background job picks lasting facts out of the conversation and files them
+  by month or by person.
+- **Reflection**: after 25 answers, or when the conversation was compacted, a background job looks back at the work, corrects
+  and extends the memory, and may write a skill. You see `● Remembered on reflection: ...` when something was kept.
+- **Dream**: after 30 quiet minutes or when you leave, at most once a day, a job tidies the whole memory: duplicates, old
+  entries, broken links, skills nobody uses.
+
+**This costs model calls and sends masked conversation text to a model.** The jobs use the model category `quick`, or the
+model of your session when none is configured. Reflections and dreams are separate `nmr` processes with a shell; they work
+on a copy, may write only there (macOS sandbox; on Linux `bwrap` when installed, otherwise **without a sandbox**), and only
+what passes a check is merged. A dream started when you leave runs on after `nmr` has closed.
+
+Look and steer: `/memory`, `/people`, `/search`, `/facts`, `/sleeptime` (state and settings), `/reflect`, `/dream`,
+`/remember <text>`, `/memfs` (backup, restore, reset), `/memory-repository` (a copy at an address of yours).
+`/reflect --propose` asks before each note, as `/reflect` did before.
+
+Turn parts off with `{"memory":{"facts":{"enabled":false},"reflection":{"enabled":false},"dream":{"enabled":false}}}`. The
+limits are in the [settings](docs/CONFIG.md) under `memory`. Memory needs git. Notes of earlier versions are taken over;
+the old files stay. A run without a screen records nothing unless the project already has a memory.
 
 ## Kibitzer
 

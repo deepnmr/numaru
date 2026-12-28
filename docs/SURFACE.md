@@ -27,7 +27,7 @@
 | `html_render` | Render HTML text or a local HTML file to PNG with an isolated playwright renderer. Network requests are blocked; local assets stay inside the HTML folder. |
 | `image_edit` | Edit local reference images through opencodex and save PNG files. |
 | `image_generate` | Generate images through opencodex and save PNG files. |
-| `memory` | Save, read, list, search or delete durable notes. |
+| `memory` | Save, read, list, search or delete durable notes, and edit the other files of your memory. Every change is committed. |
 | `monitor` | Watch matching command lines or a file change, list watches, or stop one by id. |
 | `session_done` | Claim completion with a result inside an opened session. |
 | `session_history` | List, read or search this product's stored sessions. Tool results are summarized and secrets masked. Damaged records or records whose workspace cannot be verified may be omitted. |
@@ -59,12 +59,23 @@
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. |
 | `/doctor` | Check the installation and configuration. |
+| `/dream` | Tidy the memory across conversations: [--recent N \| --conversation <ids> \| --from transcript:<file>] [--to <file.md>] [focus]. |
+| `/facts` | Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |
+| `/init` | Create the memory of this project and have the agent fill it. |
 | `/mass-ulw` | Run the numaru-native mass-ulw workflow. |
+| `/memfs` | Look after the memory repository: status, init, sync, repair, reset, backup, restore, diff, tokens. |
+| `/memory` | Show what the memory of this project holds. unlock [--force] removes a git lock a crash left behind. |
+| `/memory-repository` | Keep a copy of the memory elsewhere: set <url>, unset, status or push. The copy is only written to. |
 | `/models` | Show model chains and main fallback models. |
+| `/people` | Show whom the memory knows: [name] [--all] [--ask "question"]. |
 | `/plan` | Research, write and review a project plan. |
-| `/reflect` | Propose session memories; save only after confirmation. |
+| `/recompile` | Show the agent the present state of its memory from the next request on. |
+| `/reflect` | Reflect on this conversation in the background and update the memory; --propose asks before each note instead. |
+| `/remember` | Have the agent keep something in its long-term memory. |
+| `/search` | Find words in earlier sessions: <words or "a phrase"> [--include-hidden]. |
+| `/sleeptime` | Show how the memory works in the background and what it did last. |
 | `/ultrawork` | Run the numaru-native ultrawork workflow. |
 | `/ulw` | Run the numaru-native ulw workflow. |
 | `/ulw-execute` | Run the numaru-native ulw-execute workflow. |

@@ -1,0 +1,230 @@
+// Memory files: where they live, their front matter, and what may never be written into them.
+import { createHash } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { ensurePrivateDir } from "../core/private-files.ts";
+import { holdsSecret, redactSecrets } from "../core/secrets.ts";
+
+/** A refusal the model or the user can act on. */
+export class MemoryError extends Error {}
+
+export const globalId = "global";
+const hash = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
+
+export function slugOf(text: string): string {
+  const slug = text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return [...slug].slice(0, 40).join("").replace(/-+$/, "") || "agent";
+}
+
+/** A readable folder name tied to the canonical working folder, including when reached through a link. */
+export function projectKey(cwd: string): string {
+  const path = realpathSync(cwd);
+  const slug =
+    basename(path)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .slice(0, 40) || "project";
+  return `${slug}-${hash(path, 12)}`;
+}
+
+/** The identity a session works with: its own per project, or a named one that several projects share. */
+export const identityOf = (agent: string | undefined, cwd: string): string => {
+  const name = agent?.trim() ?? "";
+  return name === "" || name === "auto" ? projectKey(cwd) : `${slugOf(name)}-${hash(name, 12)}`;
+};
+
+/** Walks down to a folder and refuses links on the way. Undefined when it does not exist and `create` is not set. */
+export function plainFolder(root: string, parts: readonly string[], create = false): string | undefined {
+  let path = root;
+  for (const part of ["", ...parts]) {
+    path = part === "" ? path : join(path, part);
+    let info;
+    try {
+      // Unlike existsSync this sees links that lead nowhere.
+      info = lstatSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!create) return undefined;
+      ensurePrivateDir(path);
+      continue;
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) throw new MemoryError("Memory folder must be a plain directory, not a link.");
+    if (create) ensurePrivateDir(path);
+  }
+  return path;
+}
+
+/** Turns a path given by a model or a user into a path inside the repository, with forward slashes. */
+export function repoPath(root: string, given: unknown, field: string, kind: "note" | "any" = "note"): string {
+  const raw = typeof given === "string" ? given.trim() : "";
+  if (!raw) throw new MemoryError(`${field} is missing.`);
+  if (raw.includes("\0") || /^(?:~|\$HOME)\//.test(raw)) throw new MemoryError(`${field} must be relative to the memory folder.`);
+  let path = raw.replace(/\\/g, "/");
+  if (isAbsolute(raw) || /^[A-Za-z]:\//.test(path)) path = relative(root, resolve(raw)).split(sep).join("/");
+  path = path.replace(/^memory\//, "");
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 0 || isAbsolute(path) || parts.some((part) => part === "." || part === ".." || part.toLowerCase() === ".git"))
+    throw new MemoryError(`${field} must stay inside the memory folder.`);
+  if (kind === "note") {
+    const extension = /\.[A-Za-z0-9]{1,5}$/.exec(parts.at(-1)!)?.[0];
+    if (extension && extension !== ".md") throw new MemoryError(`${field} must name a .md file.`);
+    if (!extension) parts[parts.length - 1] += ".md";
+  }
+  let walked = root;
+  for (const part of parts) {
+    walked = join(walked, part);
+    try {
+      if (lstatSync(walked).isSymbolicLink()) throw new MemoryError(`${field} leads through a link.`);
+    } catch (error) {
+      if (error instanceof MemoryError) throw error;
+      break;
+    }
+  }
+  return parts.join("/");
+}
+
+export interface Header {
+  description: string;
+  read_only?: string;
+  kind?: string;
+  aliases?: string[];
+  /** Other keys as they stand in the file, so that an edit never drops them. */
+  extra: Record<string, string>;
+}
+export interface MemoryFile {
+  header: Header;
+  body: string;
+}
+export const headerPattern = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/;
+const linePattern = /^([A-Za-z0-9_-]+):(?:[ \t]+([^\n]*?))?[ \t]*$/;
+export const maxDescription = 1024;
+
+const readsAsOther = /^(?:true|false|yes|no|on|off|null|~|[-+.]?\d.*)$/i;
+const plainSafe = (text: string) =>
+  text !== "" && !readsAsOther.test(text) && !/^[\s\-?:,[\]{}#&*!|>'"%@`]/.test(text) && !/: |\s#|:$|\s$|[\p{Cc}\u2028\u2029]/u.test(text);
+export const scalar = (text: string): string => (plainSafe(text) ? text : JSON.stringify(text));
+
+function unquote(source: string): string | undefined {
+  if (source.startsWith('"'))
+    try {
+      const value: unknown = JSON.parse(source);
+      return typeof value === "string" ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  if (source.startsWith("'")) return /^'(?:[^']|'')*'$/.test(source) ? source.slice(1, -1).replaceAll("''", "'") : undefined;
+  return source;
+}
+const names = (source: string): string[] | undefined => {
+  try {
+    const value: unknown = JSON.parse(source);
+    return Array.isArray(value) && value.every((item) => typeof item === "string" && item.trim()) ? (value as string[]) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export function parseFile(text: string): MemoryFile {
+  const match = headerPattern.exec(text);
+  if (!match) throw new MemoryError("The file has no front matter with a description.");
+  const header: Header = { description: "", extra: {} };
+  for (const line of match[1]!.split(/\r?\n/)) {
+    const field = linePattern.exec(line);
+    if (!field) continue;
+    const [, key = "", raw = ""] = field;
+    if (key === "description") header.description = unquote(raw) ?? raw;
+    else if (key === "read_only") header.read_only = raw;
+    else if (key === "kind") header.kind = unquote(raw) ?? raw;
+    else if (key === "aliases") {
+      const list = names(raw);
+      if (!list) throw new MemoryError("aliases must be a JSON list of names.");
+      header.aliases = list;
+    } else if (key !== "limit") header.extra[key] = raw;
+  }
+  if (!header.description.trim()) throw new MemoryError("The front matter has no description.");
+  return { header, body: match[2] ?? "" };
+}
+
+export function renderFile({ header, body }: MemoryFile): string {
+  const description = header.description.replace(/\r?\n/g, " ").trim();
+  if (!description) throw new MemoryError("A description is needed.");
+  return [
+    "---",
+    `description: ${scalar(description)}`,
+    ...(header.read_only === undefined ? [] : [`read_only: ${header.read_only}`]),
+    ...(header.kind === undefined ? [] : [`kind: ${scalar(header.kind)}`]),
+    ...(header.aliases === undefined ? [] : [`aliases: ${JSON.stringify(header.aliases)}`]),
+    ...Object.entries(header.extra).map(([key, raw]) => `${key}: ${raw}`),
+    "---",
+    body,
+  ].join("\n");
+}
+
+export function descriptionProblem(text: string): string | undefined {
+  if (!text.trim()) return "The description is empty.";
+  const leaked = /<\/?(?:description|parameter)\b[^>]*>?/i.exec(text);
+  if (leaked) return `The description holds a piece of the tool call (${leaked[0]}). Send the call again: one line of description, the text in file_text.`;
+  if (/[\r\n]/.test(text)) return "The description must be one line.";
+  if (text.length > maxDescription) return `The description has ${text.length} characters; at most ${maxDescription} are allowed.`;
+  return undefined;
+}
+
+/** Paths whose front matter is part of the contract; notes of other folders may look as they like. */
+export const underContract = (path: string) => /^(?:(?:system|reference|people)\/.*\.md|skills\/.+\/SKILL\.md)$/.test(path);
+
+/** The first thing in the header that a strict YAML reader would refuse or read differently. */
+export function headerProblem(text: string): string | undefined {
+  const match = headerPattern.exec(text.replace(/\r\n?/g, "\n"));
+  if (!match) return "front matter is missing or not closed";
+  const seen = new Set<string>();
+  let description: string | undefined;
+  for (const line of match[1]!.split("\n")) {
+    if (!line.trim()) continue;
+    const field = linePattern.exec(line);
+    if (!field) return `not a "key: value" line: ${line.slice(0, 80)}`;
+    const [, key = "", raw = ""] = field;
+    if (seen.has(key)) return `key ${key} appears twice`;
+    seen.add(key);
+    if (raw === "") return `${key} has no value`;
+    const listed = raw.startsWith("[");
+    if (listed ? !names(raw) && raw !== "[]" : unquote(raw) === undefined) return `${key} is not valid: ${raw.slice(0, 80)}`;
+    if (!listed && !/^["']/.test(raw) && !plainSafe(raw) && !(key !== "description" && key !== "kind" && readsAsOther.test(raw)))
+      return `${key} needs quotes: ${raw.slice(0, 80)}`;
+    if (key === "description") description = unquote(raw);
+  }
+  return description === undefined ? "description is missing" : descriptionProblem(description);
+}
+
+const assignment = /\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\s*[=:]\s*[^\s"'<>,}\])]{6,256}/gi;
+// Characters that show nothing could split a secret so that no pattern sees it.
+const visible = (text: string) => text.replace(/[\p{Cf}\p{Cc}]/gu, (char) => ("\n\r\t".includes(char) ? char : "")).replaceAll("\u00a0", " ");
+
+/** True when a text must not become part of the history, which is kept and may be copied elsewhere. */
+export function secretLike(text: string): boolean {
+  const seen = visible(text);
+  assignment.lastIndex = 0;
+  return holdsSecret(seen) || assignment.test(seen);
+}
+export const maskSecrets = (text: string): string => redactSecrets(text).text.replace(assignment, "[masked:assignment]");
+
+export const shortSha = (sha: string) => sha.slice(0, 7);
+export const shortHash = hash;
+
+/** Terminal codes such as colors. */
+export const colors = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
+const machinery = /^(?:\d+\s*\||\^+$|at\s+\S|(?:path|syscall|errno|code)\s*:|Node\.js v|Bun v)/;
+const named = /^(?:[A-Z][A-Za-z]*(?:Error|Exception)|E[A-Z]{2,}|[Ee]rror|[Ff]atal)\b/;
+/** The one line of an error output that says what happened. */
+export function failureCause(output: string): string {
+  const lines = output
+    .split("\n")
+    .map((line) => line.replace(colors, "").replace(/\s+/g, " ").trim())
+    .filter((line) => line && !machinery.test(line));
+  return maskSecrets(lines.find((line) => named.test(line)) ?? lines[0] ?? "").slice(0, 200);
+}
