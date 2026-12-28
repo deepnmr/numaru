@@ -17,6 +17,7 @@ import { image } from "./image/index.ts";
 import { screen } from "./screen/index.ts";
 import { background } from "./background/index.ts";
 import { goal } from "./goal/index.ts";
+import { ulw } from "./ulw/index.ts";
 import { kibitzer } from "./kibitzer/index.ts";
 import { herdr } from "./herdr/index.ts";
 import { upper } from "./upper/index.ts";
@@ -42,6 +43,7 @@ export const features: readonly FeatureModule[] = [
 	screen,
 	background,
 	goal,
+	ulw,
 	kibitzer,
 	herdr,
 	upper,

@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (0.1.5). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (0.1.6). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -48,10 +48,18 @@ means that opencodex is not installed; you can ignore it.
 
 ## ULW and YOLO
 
-Seven portable workflows ship with numaru: `/ulw`, `/ultrawork`, `/ulw-plan`, `/ulw-execute`,
-`/ulw-loop`, `/ulw-research` and `/mass-ulw`, each followed by a request. These adapt the local
-upstream procedures to numaru tools; they do not include its team/DAG runtime or loop SDK.
-Progress files support resuming work, not guaranteed unattended or exactly-once execution.
+Write `ulw` or `ultrawork` anywhere in a message and numaru works by the ultrawork rules: plan, delegate, prove, report.
+Quoted text, code, file names and "do not use ulw" do not count. The workflows are also commands, each followed by a
+request: `/ulw`, `/ultrawork`, `/ulw-plan`, `/ulw-execute`, `/ulw-loop`, `/ulw-research` and `/mass-ulw`.
+
+- **ulw-loop** keeps goals, success criteria and proof in `.numaru/ulw-loop/`. A goal closes only with recorded proof, the
+  last one only with a complete review form.
+- **ulw-execute** follows the checkboxes of a plan file.
+- Both **go on by themselves** after a finished turn, at most eight times in a row and only while something changes. Press
+  Escape to stop; turn it off with `{"ulw":{"continue":false}}`, and the keyword with `{"ulw":{"keywords":false}}`.
+
+Team tools and the graph runner of the original are not included yet. Work can be resumed after a restart; outside actions
+are not guaranteed to happen exactly once.
 
 Start with `nmr --yolo` to opt into per-process convenience approvals for plan execution,
 task merges, permission-checked process input and monitor restoration. The default is off;

@@ -244,6 +244,8 @@ export const todo: FeatureModule = {
       }>("todo");
       if (
         aborted ||
+        (shared.hasService("ulw") &&
+          shared.service<{ continues(): boolean }>("ulw").continues()) ||
         (shared.hasService("goal") &&
           shared
             .service<{ current(): { state: string } | undefined }>("goal")

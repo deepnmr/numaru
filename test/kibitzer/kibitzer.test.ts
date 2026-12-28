@@ -56,8 +56,8 @@ function world(judge: Judge) {
 }
 const pass =
   (name: string, hint: string, answers: ToolAnswer[] = []): Judge =>
-  (ask) =>
-    void answers.push(ask("nudge", { name, hint }));
+  async (ask) =>
+    void answers.push(await ask("nudge", { name, hint }));
 
 test("a note that matters reaches the running agent at the next tool boundary, once per session", async () => {
   const { seen, note, prompt, tool, finish } = world(pass("rebase-rule", "The note records that a rebase during a write lost edits."));
@@ -79,7 +79,7 @@ test("a verdict that arrives while a tool runs is delivered at once; after the l
   const gate = Promise.withResolvers<void>();
   const { note, prompt, finish, tool } = world(async (ask) => {
     await gate.promise;
-    ask("nudge", { name: "deploy-port", hint: "The note records that port 8443 is taken on staging." });
+    await ask("nudge", { name: "deploy-port", hint: "The note records that port 8443 is taken on staging." });
   });
   note("deploy-port", "Staging deploy port conflict");
   await prompt("staging deploy please");
@@ -122,7 +122,7 @@ test("a new candidate joins the turn that is already running", async () => {
 
 test("only offered notes, factual hints and two notes per turn pass", async () => {
   const answers: ToolAnswer[] = [];
-  const { note, prompt } = world((ask) => {
+  const { note, prompt } = world(async (ask) => {
     for (const [name, hint] of [
       ["other-note", "The note records a thing."],
       ["cache-one", "Do not clear the cache."],
@@ -134,7 +134,7 @@ test("only offered notes, factual hints and two notes per turn pass", async () =
       ["cache-two", "The note records a second cache."],
       ["cache-three", "The note records a third cache."],
     ])
-      answers.push(ask("nudge", { name, hint }));
+      answers.push(await ask("nudge", { name, hint }));
   });
   for (const name of ["cache-one", "cache-two", "cache-three"]) note(name, "Cache clearing notes");
   await prompt("cache clearing");
@@ -143,20 +143,20 @@ test("only offered notes, factual hints and two notes per turn pass", async () =
 
 test("the resident reads inside the project only, sees masked text and stops at its budget", async () => {
   const answers: ToolAnswer[] = [];
-  const { note, prompt, seen } = world((ask) => {
+  const { note, prompt, seen } = world(async (ask) => {
     for (const [tool, args] of [
       ["read", { path: "plain.txt" }],
       ["read", { path: ".env" }],
       ["read", { path: "../outside" }],
       ["read", { path: "link" }],
-      ["grep", { text: "needle" }],
+      ["grep", { pattern: "need(le)" }],
       ["memory", { op: "search", query: "cache clearing" }],
       ["memory", { op: "save", name: "x" }],
       ["session_entries", { since: 0 }],
       ["read", { path: "plain.txt" }],
     ] as const) {
       try {
-        answers.push(ask(tool, args));
+        answers.push(await ask(tool, args));
       } catch {
         answers.push({ text: "refused", failed: true });
       }
@@ -169,6 +169,7 @@ test("the resident reads inside the project only, sees masked text and stops at 
   mkdirSync(join(fake.home, "sub"));
   note("cache-one", "Cache clearing notes");
   await prompt(`cache clearing ${token}`);
+  for (let i = 0; i < 200 && answers.length < 9; i++) await Bun.sleep(10);
   expect(answers.map((entry) => entry.failed !== true)).toEqual([true, false, false, false, true, true, false, true, false]);
   expect(answers[4]!.text).toStartWith("plain.txt:1:");
   expect(answers[4]!.text).not.toContain(".env");
@@ -192,9 +193,9 @@ test("a failed resident is replaced after a pause, with the next model and the s
 });
 
 test("a full conversation hands over to a fresh resident; two spoken wakes in ten minutes are the limit", async () => {
-  const { seen, note, prompt, advance } = world((ask, message) => {
+  const { seen, note, prompt, advance } = world(async (ask, message) => {
     const name = /name="([a-z]+-note)"/.exec(message)![1]!;
-    ask("nudge", { name, hint: `The note records ${name}.` });
+    await ask("nudge", { name, hint: `The note records ${name}.` });
     return { tokens: 30_000 };
   });
   for (const word of ["alpha", "beta", "gamma"]) note(`${word}-note`, `${word} subsystem trouble`);

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { FeatureModule } from "../contract.ts";
-import type { SkillInfo, SkillsService } from "../services.ts";
+import type { SkillInfo, SkillsService, UlwService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { readPrivateText } from "../core/private-files.ts";
 
@@ -112,6 +112,8 @@ export const skills: FeatureModule = {
             context.ui.notify(`Usage: /${name} <request>`, "error");
             return;
           }
+          if ((name === "ulw" || name === "ultrawork") && shared.hasService("ulw"))
+            shared.service<UlwService>("ulw").arm();
           context.session.sendUserMessage(
             `${body}\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}`,
           );

@@ -19,9 +19,9 @@ export const workerTools = [
   },
   {
     name: "grep",
-    description: "Find literal text in the project files, ignoring case. Read-only.",
-    properties: { text: text(200), path: text(1000) },
-    required: ["text"],
+    description: "Search the project files by JavaScript regular expression, line by line. Files git ignores are left out. Read-only.",
+    properties: { pattern: text(400), path: text(1000), ignoreCase: { type: "boolean" } },
+    required: ["pattern"],
   },
   {
     name: "session_entries",
@@ -32,12 +32,15 @@ export const workerTools = [
   {
     name: "memory",
     description:
-      "Search the stored notes or read one of them. There is no way to change notes. `related` may hold synonyms or translations when the envelope allows it.",
+      "Search the stored notes or read one of them. There is no way to change notes. When the envelope allows related terms, a search may add synonyms, keywords (the topic in the other languages of the user), related (looser words) and noteLine (a sentence such a note might hold); they count less than the query.",
     properties: {
       op: { type: "string", enum: ["search", "read"] },
       query: text(400),
       name: text(64),
-      related: { type: "array", maxItems: 12, items: text(60) },
+      synonyms: { type: "array", maxItems: 8, items: text(60) },
+      keywords: { type: "array", maxItems: 8, items: text(60) },
+      related: { type: "array", maxItems: 8, items: text(60) },
+      noteLine: text(200),
     },
     required: ["op"],
   },

@@ -14,7 +14,7 @@ export interface ResidentOptions {
   cwd: string;
   model: ModelRef | undefined;
   instructions: string;
-  answer(tool: string, args: Record<string, unknown>): ToolAnswer;
+  answer(tool: string, args: Record<string, unknown>): ToolAnswer | Promise<ToolAnswer>;
 }
 export interface TurnResult {
   /** Undefined when the turn ended normally or was stopped on purpose. */
@@ -67,23 +67,23 @@ export const startResident: StartResident = (options) => {
     ended ??= reason;
     finish(ended);
   };
+  async function reply(id: string, title: unknown): Promise<void> {
+    let answer: ToolAnswer;
+    try {
+      const request: unknown = JSON.parse(String(title));
+      if (!isRecord(request) || !isRecord(request.args)) throw new Error("Unreadable request.");
+      answer = await options.answer(String(request.tool), request.args);
+    } catch (error) {
+      answer = { text: error instanceof Error ? error.message : String(error), failed: true };
+    }
+    send({ type: "extension_ui_response", id, value: JSON.stringify(answer) });
+  }
   const receive = (record: Record<string, unknown>) => {
     if (record.type === "extension_ui_request" && typeof record.id === "string") {
       if (!["input", "confirm", "select", "editor"].includes(String(record.method))) return;
-      let value: string | undefined;
-      if (record.method === "input") {
-        let answer: ToolAnswer;
-        try {
-          const request: unknown = JSON.parse(String(record.title));
-          if (!isRecord(request) || !isRecord(request.args)) throw new Error("Unreadable request.");
-          answer = options.answer(String(request.tool), request.args);
-        } catch (error) {
-          answer = { text: error instanceof Error ? error.message : String(error), failed: true };
-        }
-        value = JSON.stringify(answer);
-      }
       // Anything else a helper process asks for is refused.
-      send({ type: "extension_ui_response", id: record.id, ...(value === undefined ? { cancelled: true } : { value }) });
+      if (record.method === "input") void reply(record.id, record.title);
+      else send({ type: "extension_ui_response", id: record.id, cancelled: true });
     } else if (record.type === "response" && record.command === "prompt") {
       unanswered--;
       if (record.success === false) finish(String(record.error ?? "The prompt was refused."));

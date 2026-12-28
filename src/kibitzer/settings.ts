@@ -9,6 +9,8 @@ export interface Settings {
   maxConcurrentWakes: number;
   toolBudget: number;
   queryExpansion: boolean;
+  /** Other values for single projects, by the absolute path of the project folder. */
+  projects?: Record<string, Partial<Omit<Settings, "projects">>>;
 }
 
 export const caps: EventCaps = { toolArgs: 400, resultHead: 600, assistant: 1500, prompt: 4000 };
@@ -24,10 +26,7 @@ export const defaults: Settings = {
 };
 
 const cap = { type: "integer", minimum: 0, maximum: 20000 };
-export const schema = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
+const properties = {
     enabled: { type: "boolean", description: "Watch the session and bring up stored notes that matter" },
     maxItems: { type: "integer", minimum: 1, maximum: 5, description: "Most notes one wake may bring up" },
     category: {
@@ -50,5 +49,21 @@ export const schema = {
     maxConcurrentWakes: { type: "integer", minimum: 1, maximum: 16, description: "Wakes at once on this computer" },
     toolBudget: { type: "integer", minimum: 1, maximum: 64, description: "Read-only tool calls in one wake" },
     queryExpansion: { type: "boolean", description: "Let it add related words to its own note searches" },
+};
+export const schema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    ...properties,
+    projects: {
+      type: "object",
+      additionalProperties: { type: "object", additionalProperties: false, properties },
+      description: "Other values for single projects, by the absolute path of the folder",
+    },
   },
 };
+
+export function effective(settings: Settings, cwd: string): Settings {
+  const own = settings.projects?.[cwd];
+  return own ? { ...settings, ...own, eventCaps: { ...settings.eventCaps, ...own.eventCaps } } : settings;
+}

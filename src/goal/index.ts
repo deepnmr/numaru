@@ -7,6 +7,7 @@ import type {
   Goal,
   GoalService,
   TodoService,
+  UlwService,
   WaitingService,
 } from "../services.ts";
 
@@ -171,6 +172,10 @@ export const goal: FeatureModule = {
       if (event.aborted) aborted = true;
       const value = snapshot(context);
       if (aborted || value.goal?.state !== "active" || value.paused) return;
+      if (shared.hasService("ulw") && shared.service<UlwService>("ulw").continues()) {
+        idle = 0;
+        return;
+      }
       idle = usedTool ? 0 : idle + 1;
       if (
         idle >=

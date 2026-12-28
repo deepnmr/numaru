@@ -48,6 +48,8 @@
 | `background.orphans` | string | `"ask"` | one of ask, kill, keep |  |
 | `goal.maxIdleTurns` | integer | `3` | minimum 1; maximum 20 |  |
 | `goal.maxAutoTurns` | integer | `100` | minimum 1; maximum 1000 |  |
+| `ulw.keywords` | boolean | `true` |  | Turn ultrawork on when a message asks for it with the word ulw or ultrawork |
+| `ulw.continue` | boolean | `true` |  | Carry on an unfinished ulw-loop run or ulw-execute plan |
 | `kibitzer.enabled` | boolean | `true` |  | Watch the session and bring up stored notes that matter |
 | `kibitzer.maxItems` | integer | `2` | minimum 1; maximum 5 | Most notes one wake may bring up |
 | `kibitzer.category` | string | `"quick"` | minLength 1; maxLength 64 | Model category; without configured models the model of the session is used |
@@ -59,6 +61,7 @@
 | `kibitzer.maxConcurrentWakes` | integer | `2` | minimum 1; maximum 16 | Wakes at once on this computer |
 | `kibitzer.toolBudget` | integer | `8` | minimum 1; maximum 64 | Read-only tool calls in one wake |
 | `kibitzer.queryExpansion` | boolean | `false` |  | Let it add related words to its own note searches |
+| `kibitzer.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
 | `upper.wakeSources` | array of string | `["message"]` | maxItems 32 |  |
 | `upper.sessionRoots` | array of string | `[]` | maxItems 64 |  |
 | `admin.updateCheck` | boolean | `true` |  |  |

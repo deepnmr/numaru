@@ -8,9 +8,9 @@ import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-fi
 import { holdsSecret, redactSecrets } from "../core/secrets.ts";
 import type { GuardService, MemoryService, ModelsService } from "../services.ts";
 import { clip, createEvents } from "./events.ts";
-import { rank, type Note } from "./rank.ts";
+import { planQueries, rank, type Note } from "./rank.ts";
 import { startResident, type Resident, type StartResident, type ToolAnswer } from "./resident.ts";
-import { caps, defaults, schema, type Settings } from "./settings.ts";
+import { caps, defaults, effective, schema, type Settings } from "./settings.ts";
 import { acquireSlot } from "./slots.ts";
 import { envelope, hintProblem, instructions, recollection, type Nudge } from "./text.ts";
 import { readFile, searchFiles } from "./workspace.ts";
@@ -21,6 +21,8 @@ const longestMs = 300_000;
 const cooldownMs = 600_000;
 const cooldownWakes = 2;
 const candidates = 5;
+const recentPrompts = 6;
+const recentTools = 8;
 const traceDays = 7;
 
 const words = (value: unknown, found: string[] = []): string[] => {
@@ -44,7 +46,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
     settings: { schema, defaults: { ...defaults } },
     setup(api, shared) {
       if (process.env[kibitzerRole]) return;
-      const settings = () => shared.settings<Settings>("kibitzer");
+      const settings = () => effective(shared.settings<Settings>("kibitzer"), api.context().session.cwd());
       const guard = () => (shared.hasService("guard") ? shared.service<GuardService>("guard") : undefined);
       const mask = (text: string) => guard()?.redact(text).text ?? redactSecrets(text).text;
       const secret = (text: string) => guard()?.holdsSecret(text) ?? holdsSecret(text);
@@ -74,6 +76,8 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       let retryAt = 0;
       let told = false;
       let spoke: number[] = [];
+      const prompts: string[] = [];
+      const toolTexts: string[] = [];
 
       const save = (session: Session, added: readonly string[] = []) =>
         session.entries.append(entryType, { surfaced: added, pending });
@@ -94,7 +98,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
         });
       }
 
-      function answer(tool: string, args: Record<string, unknown>): ToolAnswer {
+      async function answer(tool: string, args: Record<string, unknown>): Promise<ToolAnswer> {
         const current = turn;
         if (!current || stopped.signal.aborted) return { text: "This turn is over.", failed: true };
         if (tool === "nudge") return nudge(current, String(args.name), String(args.hint));
@@ -117,7 +121,11 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
             ),
           };
         if (tool === "grep")
-          return { text: mask(searchFiles(session.cwd(), String(args.text), typeof args.path === "string" ? args.path : ".")) };
+          return {
+            text: mask(
+              await searchFiles(session.cwd(), String(args.pattern), typeof args.path === "string" ? args.path : ".", args.ignoreCase === true),
+            ),
+          };
         if (tool === "session_entries") {
           const since = Math.max(0, Number(args.since) || 0);
           const page = session.messages().slice(since, since + 30);
@@ -128,8 +136,16 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           };
         }
         if (tool === "memory" && args.op === "search" && typeof args.query === "string") {
-          const related = queryExpansion ? list(args.related).filter((word) => typeof word === "string") : [];
-          const found = rank(notes(), args.query, 8, related);
+          const strings = (value: unknown) => list(value).filter((word) => typeof word === "string");
+          const added = queryExpansion
+            ? {
+                synonyms: strings(args.synonyms),
+                keywords: strings(args.keywords),
+                related: strings(args.related),
+                ...(typeof args.noteLine === "string" ? { noteLine: args.noteLine } : {}),
+              }
+            : undefined;
+          const found = rank(notes(), [args.query], 8, added);
           for (const note of found) known.add(note.name);
           return { text: found.map((note) => `${note.name} - ${note.description}`).join("\n") || "No note found." };
         }
@@ -313,9 +329,8 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       }
 
       /** Looks for notes the text brings into play. Nothing new means no model call; the events simply wait. */
-      function consider(text: string) {
-        if (!text.trim()) return;
-        for (const note of rank(notes(), text.slice(0, 8000), candidates))
+      function consider() {
+        for (const note of rank(notes(), planQueries(prompts, toolTexts), candidates))
           if (!offered.has(note.name) && !surfaced.has(note.name)) waiting.set(note.name, note);
         if (waiting.size === 0) return;
         if (turn && resident && turn.stop === undefined) {
@@ -366,16 +381,19 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           if (!event.prompt?.trim()) return;
           task ||= clip(mask(event.prompt).replace(/\s+/g, " ").trim(), 200);
           log.add("prompt", follow(session), event.prompt);
-          consider(event.prompt);
+          prompts.unshift(event.prompt.slice(0, 8000));
+          prompts.splice(recentPrompts);
+          consider();
         }),
       );
       // These two events come from the session's own calls only, never from those of its sub-agents.
       api.on("tool_execution_start", (event, { session }) =>
         quietly(() => {
           tools.add(event.toolCallId);
-          const text = words(event.args).join("\n");
+          toolTexts.unshift(...words(event.args).map((text) => text.slice(0, 2000)));
+          toolTexts.splice(recentTools);
           log.add("tool_call", follow(session), JSON.stringify(event.args ?? {}), event.toolName);
-          consider(text);
+          consider();
         }),
       );
       api.on("tool_execution_end", (event, { session }) =>

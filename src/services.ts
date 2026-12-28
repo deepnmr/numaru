@@ -131,6 +131,14 @@ export interface GuardService {
 	holdsSecret(text: string): boolean;
 }
 
+/** Service name: "ulw". */
+export interface UlwService {
+	/** Notes that the session already holds the ultrawork rules. */
+	arm(): void;
+	/** True when this feature starts the next turn itself; other features then stay silent. */
+	continues(): boolean;
+}
+
 /** Service name: "waiting". Features that have work in flight register a counter here. */
 export interface WaitingService {
 	/** Registers a counter of things the session is waiting for (running tasks, commands, watches). */

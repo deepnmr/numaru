@@ -14,19 +14,21 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 - Evidence: first create a valid `.numaru/plans/<slug>.md` with frontmatter `title`, `status: draft`, ISO `created`, then `## Goal`, `## Steps` (numbered outcomes), `## Verification` (bullet criteria). Use that slug and its exact criterion number/text in `evidence {plan, criterion, kind: "command"|"file"|"note", command?, exitCode?, path?, text?}` records a report, it does NOT execute a check. Run the check first and record its real result. Keep command output/artifacts and unresolved failures.
 - Durable state: use a task-specific `.numaru/ulw/<slug>/` directory in the project, containing brief.md, plan.md, progress.md and evidence references. Do not edit private engine ledgers. After compaction or restart read this state before resuming. Never reconstruct missing evidence from memory.
 - Use read before edit, diagnostics on changed code, existing tests plus a real user-surface scenario. Never call tests alone end-to-end proof. Use available browser/computer-use skills when the actual surface requires them.
-- upstream team_create, workflow DAG engine, Boulder continuation hooks, agentToolkit and an upstream DAG SDK environment variable are NOT installed. Use dependency-ordered task batches, explicit progress files, and numaru's bounded goal/todo continuation instead. A restart does not guarantee old worker resurrection or exactly-once orchestration. Do not promise unlimited or unattended execution.
+- Runs and plans go on by themselves: `ulw_loop` holds the goals of a ulw-loop run, `ulw_work` the plan of a ulw-execute run. After a finished turn numaru starts the next one, at most eight times in a row and only when their state changed. There are no team tools and no graph runner yet: use dependency-ordered task batches. A restart does not bring old workers back.
 - Respect existing dirty files and user permissions. No automatic commit, push, merge, purchase, or external delivery without the corresponding user authorization. Preserve higher-priority safety and tool rules.
 
 # ULW loop
 
-This adaptation uses numaru goal/todo continuation and progress files; it does not install the upstream loop SDK or its transactional criterion store.
-1. Read existing task state first. Create brief.md and plan.md with aggregate objective, phase IDs, dependencies, per-phase success criteria, exact evidence scenarios and WHEN TO STOP. Register the aggregate using goal_set and initialize todo.
-2. Acquire the next dependency-ready phase by recording its ID and in-progress status in progress.md. One lead owns this file; workers report evidence, they do not concurrently rewrite checkpoint state.
-3. Execute the phase with ultrawork discipline. Use task batches for independent lanes and wait for their terminal results before dependent work.
-4. Check every criterion against observed evidence; record pass/fail/blocked, artifact paths, exact commands and the code revision tested. Evidence becomes stale when relevant inputs change; rerun rather than relabel it.
-5. Checkpoint phase completion in progress.md only after its gates pass. Record discoveries, cleanup, next phase and altered dependencies immediately. Do not require or perform a git merge just to create a checkpoint.
-6. After a restart/compaction read brief, plan and progress, inspect goal_status and todo, and verify any former workers' status before resuming. Never replay external effects merely because a delivery repeats.
-7. Bound execution by numaru's configured continuation limits. When exhausted or truly blocked, preserve the next action and explain the limitation rather than promising an infinite loop. Complete the aggregate only when the stop condition is observed.
+The run lives in the `ulw_loop` tool. Its files are below `.numaru/ulw-loop/<session>/`; never edit them by hand. Every answer names nextActions: read them before you decide.
+1. `{op:"create", brief, goals:[{title, objective, successCriteria:[{scenario, expectedEvidence, userModel, essential}]}]}`. Write criteria before any work: the literal command, request or page action, and the one observation that decides pass or fail. Narrow work needs 1-2 criteria; new modules, security, data changes, concurrency or outside integrations need 3 or more, covering the main case, an edge, a neighbour that must keep working and the likely attack. Say in each objective when to stop. Without goals the list items of the brief become goals with placeholders you must replace.
+2. Register the returned objective with goal_set, word for word, and mirror the steps in todo.
+3. `{op:"next"}` starts a goal and names its attemptDir. Put every artifact of the goal there.
+4. For each criterion: do the work, run its scenario on the real surface yourself, stop what you started, then `{op:"evidence", goalId, criterionId, status, evidence, artifacts}`. Proof belongs to the code it was taken from: after a change run it again. Three failures of one criterion, or five rounds on one goal, end it: checkpoint failed with the diagnosis.
+5. `{op:"checkpoint", goalId, status:"complete", evidence}` when the essential criteria pass; `blocked` or `failed` otherwise. Then `next`.
+6. Discoveries change the plan through `{op:"steer", kind, evidence, rationale, ...}`: add_subgoal, split_subgoal (children), reorder_pending (order), revise_pending_wording, revise_criterion, annotate_ledger, mark_blocked_superseded. A change that makes completion easier to claim is refused.
+7. The last goal needs every criterion of the plan and a gate: `{op:"gate_template"}`, then test by hand, have one `review` helper judge brief, diff and proof and write its report, fill the form and checkpoint with `gate` (object or path). Findings of the review go in with `{op:"review_blockers"}`; review the fixes at most twice, then ask the user.
+8. After a restart or compaction start with `{op:"status"}`. A finished run is not reused: unrelated work belongs in a new session.
+9. When the last checkpoint is accepted, close todo, call goal_update complete, report and stop.
 
 ## Evidence and recovery checklist
 
