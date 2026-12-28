@@ -5,13 +5,9 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { LockTimeout, withLock } from "../core/lock.ts";
 import { ensurePrivateDir, writePrivateFile } from "../core/private-files.ts";
 
 export class UlwError extends Error {
@@ -39,51 +35,13 @@ export function projectDir(cwd: string, ...parts: string[]): string {
   return ensurePrivateDir(dir);
 }
 
-const lockWaitMs = 10_000;
-const lockStaleMs = 30_000;
-
-function abandoned(path: string): boolean {
-  try {
-    if (Date.now() - statSync(path).mtimeMs > lockStaleMs) return true;
-    const pid = Number(readFileSync(path, "utf8").split(" ")[0]);
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ESRCH";
-  }
-}
-
 /** Runs a short change while no other process can change the same folder. */
 export async function locked<T>(dir: string, change: () => T): Promise<T> {
-  const path = join(dir, ".lock");
-  const mark = `${process.pid} ${randomUUID()}`;
-  const until = Date.now() + lockWaitMs;
-  for (;;) {
-    try {
-      writeFileSync(path, mark, { flag: "wx", mode: 0o600 });
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (abandoned(path)) {
-      const away = `${path}.${randomUUID()}`;
-      try {
-        renameSync(path, away);
-        rmSync(away, { force: true });
-      } catch {
-        // Another process cleared it first.
-      }
-      continue;
-    }
-    if (Date.now() > until)
-      throw new UlwError("ULW_LOCK_TIMEOUT", `Another live process has held ${path} for more than 10 seconds. Try again; do not delete the lock.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
   try {
-    return change();
-  } finally {
-    if (existsSync(path) && readFileSync(path, "utf8") === mark) rmSync(path);
+    return await withLock(join(dir, ".lock"), change, { waitMs: 10_000, staleMs: 30_000 });
+  } catch (error) {
+    if (error instanceof LockTimeout) throw new UlwError("ULW_LOCK_TIMEOUT", error.message);
+    throw error;
   }
 }
 

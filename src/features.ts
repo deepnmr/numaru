@@ -8,6 +8,10 @@ import { memory } from "./memory/index.ts";
 import { skills } from "./skills/index.ts";
 import { ask } from "./ask/index.ts";
 import { delegate } from "./delegate/index.ts";
+import { workers } from "./workers/index.ts";
+import { team } from "./team/index.ts";
+import { graph } from "./graph/index.ts";
+import { teamMember } from "./team/member.ts";
 import { flow } from "./flow/index.ts";
 import { aside } from "./aside/index.ts";
 import { codetools } from "./codetools/index.ts";
@@ -34,6 +38,9 @@ export const features: readonly FeatureModule[] = [
 	skills,
 	ask,
 	delegate,
+	workers,
+	team,
+	graph,
 	flow,
 	aside,
 	codetools,
@@ -50,6 +57,9 @@ export const features: readonly FeatureModule[] = [
 	admin,
 ];
 
+/** What a worker process runs with: the tools for the work itself and the guard, nothing that leads others. */
+export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, codetools, web, teamMember];
+
 /** Services published to the layers above numaru through `api.use("numaru")`. */
 export const publishedServices: readonly string[] = [
 	"models",
@@ -57,6 +67,8 @@ export const publishedServices: readonly string[] = [
 	"memory",
 	"skills",
 	"delegate",
+	"workers",
+	"team",
 	"goal",
 	"sessions",
 	"sessionModel",

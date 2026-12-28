@@ -1,0 +1,125 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { inheritedFlags } from "../../src/core/launch.ts";
+import { continueNote, lastMessage } from "../../src/workers/index.ts";
+import { settled, world } from "./support.ts";
+
+let current: ReturnType<typeof world> | undefined;
+afterEach(() => current?.fake.dispose());
+const open = () => (current = world());
+const job = { owner: "test:1", title: "Job", prompt: "do it" };
+
+test("a worker gets its prompt, its agent and never more tools than the session, and none that lead others", async () => {
+  const { service, played, last } = open();
+  const { id } = service.start(job);
+  service.start({ ...job, agent: "explore" });
+  await settled();
+  expect(played[0]!.said).toEqual(["do it"]);
+  expect(played[0]!.options.tools).toEqual(["read", "bash", "edit", "write", "web_search"]);
+  expect(last().options.tools.toSorted()).toEqual(["find", "grep", "ls", "read"]);
+  expect(readFileSync(played[0]!.options.instructions!, "utf8")).toContain("Complete the assigned work");
+  played[0]!.answer("done it");
+  expect(service.get(id)).toMatchObject({ state: "completed", text: "done it", epoch: 1 });
+  expect(played[0]!.closed).toBe(true);
+  expect(() => service.start({ ...job, agent: "nobody" })).toThrow("Known agents");
+  expect(() => service.start({ ...job, cwd: "/" })).toThrow("project folder");
+});
+
+test("a finished worker goes on with its saved session; a cancelled one does not", async () => {
+  const { service, played, last } = open();
+  const { id } = service.start(job);
+  expect(service.send(id, "and this")).toBe("queued");
+  await settled();
+  expect(last().said).toEqual(["do it", "and this"]);
+  expect(service.send(id, "also")).toBe("steer");
+  last().answer("one");
+  expect(service.send(id, "more")).toBe("revive");
+  expect(played).toHaveLength(2);
+  expect(last().options.sessionFile).toEndWith("session.jsonl");
+  expect(last().said).toEqual(["more"]);
+  last().answer("two");
+  expect(service.get(id)).toMatchObject({ state: "completed", text: "two", epoch: 2 });
+  const other = service.start(job).id;
+  await settled();
+  expect(service.cancel(other, "no")).toBe(true);
+  expect(service.cancel(other)).toBe(false);
+  expect(() => service.send(other, "x")).toThrow("cancelled");
+});
+
+test("the limits put workers in line, by model and in all", async () => {
+  const { fake, service, played } = open();
+  fake.models = ["a", "b"].map((id) => ({ provider: "fake", id }));
+  fake.setSettings("models", { categories: { quick: ["fake/a"], deep: ["fake/b"] } });
+  fake.setSettings("workers", { perModel: 2, total: 3 });
+  const ids = ["quick", "quick", "quick", "deep", "deep"].map((category) => service.start({ ...job, category }).id);
+  await settled();
+  const states = () => ids.map((id) => service.get(id)!.state);
+  expect(states()).toEqual(["running", "running", "queued", "running", "queued"]);
+  played[0]!.answer("x");
+  expect(states()).toEqual(["completed", "running", "running", "running", "queued"]);
+});
+
+test("the next model takes over when the first cannot answer at all, but not after work was done", async () => {
+  const { fake, service, played, last } = open();
+  fake.models = ["a", "b"].map((id) => ({ provider: "fake", id }));
+  fake.setSettings("models", { categories: { default: ["fake/gone", "fake/a", "fake/b"] } });
+  const { id } = service.start(job);
+  await settled();
+  expect(last().options.model).toEqual({ provider: "fake", id: "a" });
+  last().fail("429 too many requests");
+  expect(last().options.model).toEqual({ provider: "fake", id: "b" });
+  expect(last().said).toEqual(["do it"]);
+  last().options.on({ kind: "activity", tool: "bash", line: undefined });
+  last().fail("429 too many requests");
+  expect(played).toHaveLength(2);
+  expect(service.get(id)).toMatchObject({ state: "failed", error: "429 too many requests" });
+  fake.setSettings("models", { categories: { default: ["fake/gone"] } });
+  expect(() => service.start(job)).toThrow("fake/gone");
+});
+
+test("after a restart a cut-off worker is told to go on, a finished one is only read, one without a session is new", async () => {
+  const { service, last } = open();
+  const cut = service.start(job).id;
+  await settled();
+  service.suspend("test:");
+  expect(last().closed).toBe(true);
+  expect(service.resume(cut)).toBe("running");
+  expect(last().said).toEqual([continueNote]);
+  service.suspend("test:");
+  // The answer was written, but the news of it was lost with the process.
+  writeFileSync(last().options.sessionFile!, `${JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "late" }] } })}\n{"type":"mess`, { flag: "a" });
+  expect(service.resume(cut)).toBe("ended");
+  expect(service.get(cut)).toMatchObject({ state: "completed", text: "late" });
+  const fresh = service.start(job).id;
+  service.suspend("test:");
+  expect(service.resume(fresh)).toBe("never_started");
+  expect(service.get("w-../../etc")).toBeUndefined();
+});
+
+test("a crash is a failure, and questions of a worker reach the user only when there is one", async () => {
+  const { fake, service, last } = open();
+  const { id } = service.start(job);
+  await settled();
+  const ask = () => last().options.dialog({ method: "confirm", title: "Run rm?", message: "", options: [] });
+  expect(await ask()).toBeUndefined();
+  fake.hasUI = true;
+  fake.answers.confirm = true;
+  expect(await ask()).toBe(true);
+  last().crash();
+  expect(service.get(id)).toMatchObject({ state: "failed", error: "killed" });
+});
+
+test("the last message of a long file is found, and a missing file has none", () => {
+  const { cwd } = open();
+  const file = join(cwd, "s.jsonl");
+  expect(existsSync(file)).toBe(false);
+  expect(lastMessage(file)).toBeUndefined();
+  writeFileSync(file, `${JSON.stringify({ type: "message", message: { role: "user" } })}\n${JSON.stringify({ type: "custom", data: "x".repeat(600_000) })}\n`);
+  expect(lastMessage(file)).toEqual({ role: "user" });
+});
+
+test("a worker process inherits the limits of this one, not its prompt", () => {
+  const argv = ["node", "nmr", "--approve", "-xt", "bash", "--agent-dir=/a/b", "--model", "x/y", "--no-mcp", "--", "--offline"];
+  expect(inheritedFlags(argv)).toEqual(["--approve", "-xt", "bash", "--agent-dir", "/a/b", "--no-mcp"]);
+});

@@ -115,7 +115,8 @@ export const skills: FeatureModule = {
           if ((name === "ulw" || name === "ultrawork") && shared.hasService("ulw"))
             shared.service<UlwService>("ulw").arm();
           context.session.sendUserMessage(
-            `${body}\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}`,
+            // The body may name files next to it.
+            `${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}`,
           );
         },
       });

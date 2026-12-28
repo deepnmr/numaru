@@ -1,9 +1,9 @@
 // One resident process: a second nmr in RPC mode that keeps its conversation for as long as the session lives.
 import { spawn } from "node:child_process";
-import { StringDecoder } from "node:string_decoder";
 import type { ModelRef } from "../contract.ts";
 import { launchInvocation } from "../core/launch.ts";
 import { isRecord } from "../core/private-files.ts";
+import { onRecords } from "../core/records.ts";
 import { workerTools } from "./worker.ts";
 
 export interface ToolAnswer {
@@ -104,22 +104,7 @@ export const startResident: StartResident = (options) => {
     }
   };
 
-  const decoder = new StringDecoder("utf8");
-  let buffer = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    buffer += decoder.write(chunk);
-    for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
-      const raw = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      let record: unknown;
-      try {
-        record = JSON.parse(raw);
-      } catch {
-        continue;
-      }
-      if (isRecord(record)) receive(record);
-    }
-  });
+  onRecords(child.stdout, receive);
   child.stderr.on("data", (chunk: Buffer) => {
     stderr = `${stderr}${chunk.toString()}`.slice(-2000);
   });

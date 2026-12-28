@@ -1,0 +1,124 @@
+import type { ModelRef } from "../contract.ts";
+
+export const nodeStates = ["pending", "blocked", "scheduled", "running", "completed", "failed", "cancelled", "skipped"] as const;
+export type NodeState = (typeof nodeStates)[number];
+export type RunStatus = "pending" | "running" | "paused" | "completed" | "failed" | "cancelled";
+
+/** A node as the caller wrote it. */
+export interface NodeInput {
+  id: string;
+  prompt: string;
+  label?: string;
+  category?: string;
+  subagent_type?: string;
+  model?: string;
+  dependsOn?: string[];
+  task_summary?: string;
+  description?: string;
+  load_skills?: string[];
+}
+export interface Definition {
+  key: string;
+  name: string;
+  nodes: NodeInput[];
+}
+
+export interface NodeError {
+  code: string;
+  message: string;
+  at: string;
+}
+export interface GraphNode {
+  id: string;
+  state: NodeState;
+  /** The prompt as it is sent, with the texts of its skills in front. Fixed when the node enters the run. */
+  effectivePrompt: string;
+  workerId?: string;
+  /** How often a worker was attached. */
+  attempt: number;
+  /** How often the node was set to run afresh: by a retry, an amendment or a recovery. */
+  execAttempt: number;
+  createdAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  error?: NodeError;
+  /** Start of the result; the whole text is in the results folder. */
+  output?: string;
+  outputBytes?: number;
+  model?: ModelRef;
+}
+export interface Amendment {
+  at: string;
+  previousFingerprint: string;
+  fingerprint: string;
+  changed: string[];
+  added: string[];
+  invalidated: string[];
+}
+export interface Diagnostic {
+  kind: "missing_skill" | "journal_recovered";
+  message: string;
+  node?: string;
+  at: string;
+}
+export interface Shape {
+  waves: string[][];
+  criticalPath: string[];
+  bottlenecks: { node: string; blocks: number }[];
+}
+export interface Run extends Shape {
+  id: string;
+  session: string;
+  cwd: string;
+  key: string;
+  name: string;
+  status: RunStatus;
+  /** Last event that is part of this record. */
+  seq: number;
+  generation: number;
+  fingerprint: string;
+  definition: Definition;
+  nodes: GraphNode[];
+  diagnostics: Diagnostic[];
+  amendments: Amendment[];
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  /** Process that runs the graph, or ran it last. */
+  holder?: number;
+}
+
+export type RunEvent = { seq: number; at: string } & (
+  | { type: "run.created"; run: Run }
+  | { type: "run.started" }
+  | { type: "run.paused"; reason: string }
+  | { type: "run.resumed"; generation: number }
+  | { type: "run.completed" }
+  | { type: "run.failed"; error: NodeError & { node: string } }
+  | { type: "run.cancelled"; reason?: string }
+  | { type: "run.adopted"; session: string }
+  | { type: "wave.started"; wave: number; nodes: string[] }
+  | { type: "wave.completed"; wave: number; nodes: string[] }
+  | { type: "node.changed"; node: string; from: NodeState; to: NodeState; reason: string; error?: NodeError; output?: string; outputBytes?: number; model?: ModelRef }
+  | { type: "node.attached"; node: string; workerId: string }
+  | { type: "node.reused"; node: string }
+  | { type: "node.retried"; node: string; execAttempt: number }
+  | { type: "node.steered"; node: string; delivery: "steer" | "revive" | "queued" }
+  | { type: "definition.amended"; amendment: Amendment; definition: Definition; shape: Shape; nodes: GraphNode[]; diagnostics: Diagnostic[] }
+);
+type Without<T> = T extends unknown ? Omit<T, "seq" | "at"> : never;
+export type RunEventInput = Without<RunEvent>;
+
+export class GraphError extends Error {
+  code: string;
+  nodes: string[];
+  constructor(code: string, message: string, nodes: string[] = []) {
+    super(message);
+    this.code = code;
+    this.nodes = nodes;
+  }
+}
+
+export const nodeDone = (state: NodeState) => state === "completed" || state === "failed" || state === "cancelled" || state === "skipped";
+export const runDone = (status: RunStatus) => status === "completed" || status === "failed" || status === "cancelled";

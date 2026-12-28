@@ -18,7 +18,9 @@ import type {
   SkillsService,
   TaskOutcome,
   TaskRequest,
+  TeamService,
   WaitingService,
+  WorkersService,
 } from "../services.ts";
 import { fallback } from "../models/fallback.ts";
 import { discoverAgents, readOnlyTools, renderDelegation } from "./agents.ts";
@@ -426,7 +428,49 @@ export function setupDelegate(api: Api, shared: Shared): void {
       [...tasks.values()].filter((task) => task.background && live(task))
         .length,
     problems: () => agents().problems,
+    agent: (name) => agents().agents.find((agent) => agent.name === name),
+    agentNames: () => agents().agents.map((agent) => agent.name),
   };
+  /** Graph nodes and team members are looked up here too, so one tool shows every helper. */
+  const worker = (id: string) =>
+    shared.hasService("workers")
+      ? shared.service<WorkersService>("workers").get(id)
+      : undefined;
+  const workerView = (id: string) => {
+    const found = worker(id);
+    if (!found) return undefined;
+    const { title, owner, state, text, error, model, answered, turns, toolCalls, activity, lastActivityAt, sessionFile } = found;
+    return { id: found.id, title, owner, state, text, error, model: answered ?? model, turns, toolCalls, activity, lastActivityAt, sessionFile };
+  };
+  async function sendTo(
+    to: string,
+    message: unknown,
+    options: { teamRunId?: string; summary?: string },
+  ) {
+    if (typeof message === "string" && options.teamRunId === undefined) {
+      if (service.send(to, message)) return textResult("Instruction sent.");
+      if (read(to)) return textResult("Task is not running.", undefined, true);
+      const owner = worker(to)?.owner ?? "";
+      if (owner.startsWith("graph:")) {
+        const [, run, node] = owner.split(":");
+        return textResult(
+          `This is node ${node} of graph run ${run}. Use workflow {action:"send", run_id, node_id, message}.`,
+          undefined,
+          true,
+        );
+      }
+      if (owner.startsWith("team:")) {
+        const [, run = "", member = ""] = owner.split(":");
+        return sendTo(member, message, { ...options, teamRunId: run });
+      }
+    }
+    const sent = shared.hasService("team")
+      ? await shared.service<TeamService>("team").send(to, message, options)
+      : undefined;
+    return sent
+      ? textResult(sent.text, sent.details, sent.failed)
+      : textResult(`Unknown task: ${to}`, undefined, true);
+  }
   shared.provide("delegate", service);
   api.on("tool_call", (event) => {
     if (
@@ -498,7 +542,51 @@ export function setupDelegate(api: Api, shared: Shared): void {
       );
     },
   });
-  for (const name of ["task_output", "task_cancel", "task_send", "task_merge"])
+  api.registerTool({
+    name: "task_send",
+    description:
+      'Send a message to a helper that is at work: a task by id or name, or a team member by name (`*` reaches every member). A message to a member waits in its mailbox and reaches it during its turn or wakes it. Give long texts as a file path; 32 KB is the limit. To retire a member send {"type":"shutdown_request"}, and when it has wrapped up {"type":"shutdown_response","approve":true}.',
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        ...selector,
+        to: { ...string, description: "Task id or name, member name, or * for all members" },
+        text: { ...string, maxLength: 100000 },
+        message: {
+          description: "Same as text, or a shutdown step for a team member",
+          anyOf: [
+            { ...string, maxLength: 100000 },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["type"],
+              properties: {
+                type: { type: "string", enum: ["shutdown_request", "shutdown_response"] },
+                approve: { type: "boolean" },
+                reason: string,
+              },
+            },
+          ],
+        },
+        team_run_id: { ...string, description: "Needed only when this session leads more than one team" },
+        summary: { ...string, maxLength: 200 },
+      },
+    },
+    execute: async (args) => {
+      const targets = [args.to, args.id, args.name].filter((value) => typeof value === "string");
+      const bodies = [args.message, args.text].filter((value) => value !== undefined);
+      if (targets.length !== 1)
+        return textResult("Provide exactly one of to, id or name.", undefined, true);
+      if (bodies.length !== 1)
+        return textResult("Provide exactly one of message or text.", undefined, true);
+      return sendTo(String(targets[0]), bodies[0], {
+        ...(typeof args.team_run_id === "string" ? { teamRunId: args.team_run_id } : {}),
+        ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
+      });
+    },
+  });
+  for (const name of ["task_output", "task_cancel", "task_merge"])
     api.registerTool({
       name,
       description: `${name.replaceAll("_", " ")} by id or name.`,
@@ -507,17 +595,11 @@ export function setupDelegate(api: Api, shared: Shared): void {
         additionalProperties: false,
         properties: {
           ...selector,
-          ...(name === "task_send" ? { text: string } : {}),
           ...(name === "task_merge"
             ? { mode: { type: "string", enum: ["patch", "branch"] } }
             : {}),
         },
-        required:
-          name === "task_send"
-            ? ["text"]
-            : name === "task_merge"
-              ? ["mode"]
-              : [],
+        required: name === "task_merge" ? ["mode"] : [],
       },
       execute: async (args, context) => {
         if ((typeof args.id === "string") === (typeof args.name === "string"))
@@ -527,6 +609,13 @@ export function setupDelegate(api: Api, shared: Shared): void {
             true,
           );
         const id = String(args.id ?? args.name);
+        const helper = read(id) ? undefined : workerView(id);
+        if (helper && name === "task_output")
+          return textResult(JSON.stringify(helper), helper);
+        if (helper && name === "task_cancel")
+          return shared.service<WorkersService>("workers").cancel(id, "Cancelled with task_cancel.")
+            ? textResult("Worker cancelled.", workerView(id))
+            : textResult("Worker is already finished.", helper, true);
         const record = read(id);
         if (!record) return textResult(`Unknown task: ${id}`, undefined, true);
         try {
@@ -536,10 +625,6 @@ export function setupDelegate(api: Api, shared: Shared): void {
             return cancel(id)
               ? textResult("Task cancelled.", read(id))
               : textResult("Task is already finished.", record, true);
-          if (name === "task_send")
-            return service.send(id, String(args.text))
-              ? textResult("Instruction sent.")
-              : textResult("Task is not running.", undefined, true);
           if (
             !record.worktree ||
             record.state === "queued" ||

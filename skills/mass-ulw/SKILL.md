@@ -1,6 +1,6 @@
 ---
 name: mass-ulw
-description: "Dependency-ordered ULW fan-out using numaru task waves; use for explicit mass-ulw or a DAG-shaped multi-agent assignment."
+description: "Runs work as a dependency graph of helpers with the workflow tool: ordered stages, repair of single nodes, resume after a restart. Use for mass-ulw, a DAG of tasks or staged fan-out."
 ---
 
 ## Numaru runtime contract
@@ -14,29 +14,65 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 - Evidence: first create a valid `.numaru/plans/<slug>.md` with frontmatter `title`, `status: draft`, ISO `created`, then `## Goal`, `## Steps` (numbered outcomes), `## Verification` (bullet criteria). Use that slug and its exact criterion number/text in `evidence {plan, criterion, kind: "command"|"file"|"note", command?, exitCode?, path?, text?}` records a report, it does NOT execute a check. Run the check first and record its real result. Keep command output/artifacts and unresolved failures.
 - Durable state: use a task-specific `.numaru/ulw/<slug>/` directory in the project, containing brief.md, plan.md, progress.md and evidence references. Do not edit private engine ledgers. After compaction or restart read this state before resuming. Never reconstruct missing evidence from memory.
 - Use read before edit, diagnostics on changed code, existing tests plus a real user-surface scenario. Never call tests alone end-to-end proof. Use available browser/computer-use skills when the actual surface requires them.
-- Runs and plans go on by themselves: `ulw_loop` holds the goals of a ulw-loop run, `ulw_work` the plan of a ulw-execute run. After a finished turn numaru starts the next one, at most eight times in a row and only when their state changed. There are no team tools and no graph runner yet: use dependency-ordered task batches. A restart does not bring old workers back.
+- Runs and plans go on by themselves: `ulw_loop` holds the goals of a ulw-loop run, `ulw_work` the plan of a ulw-execute run. After a finished turn numaru starts the next one, at most eight times in a row and only when their state changed. Work with an order runs as a graph with `workflow` (read the mass-ulw skill first); helpers that must talk to each other form a team with `team_create`. Both go on after a restart; `task` helpers do not.
 - Respect existing dirty files and user permissions. No automatic commit, push, merge, purchase, or external delivery without the corresponding user authorization. Preserve higher-priority safety and tool rules.
 
 # Mass ULW
 
-This is a task-wave adaptation, NOT the upstream native workflow DAG runtime. No workflow tool, SDK, exactly-once node replay or /dag UI is installed.
-1. Write a phase graph in plan.md: stable node IDs, dependency IDs, disjoint file scopes, input/output artifacts, category, exact verification and stop conditions. Reject missing dependencies/cycles before dispatch.
-2. Register the phase objective (reuse an active ulw-loop/execute goal) and mirror each node outcome in todo. Decide ownership of shared contracts before workers start.
-3. Dispatch all dependency-ready nodes in a single task batch, bounded by configured concurrency. Every child receives a self-contained assignment and explicit handoff paths; downstream nodes read verified upstream results, not guessed outputs.
-4. Record task IDs and outcomes in progress.md. A completion notification alone is not proof: verify its deliverable before releasing dependencies. Keep coupled edits together and never allow concurrent workers to overwrite the same file.
-5. For a failed node, preserve evidence, block its dependents, and rerun only that unit after a concrete correction; do not claim transactional retry/amend semantics. Cancel obsolete workers and verify they ended before replacement writes.
-6. At each completed wave update artifacts/checkpoints and dispatch the next ready wave. On restart reconcile actual task state before any replay; seek confirmation before repeating an external effect.
-7. Run an independent final verification node, clean up resources, and report per-node outcomes and the requested observable result. Finish only when the phase criteria hold; create a separate graph for a new phase.
+Use a graph when the order is the point: C needs what A and B leave behind. Independent pieces are simpler with one `task` batch. Helpers that must talk to each other on the way are a team (`team_create`).
 
-## Evidence and recovery checklist
+**Read `references/planning.md` in the folder of this file, all of it, before you write a graph.** It says how to cut the work, which category a node gets, what a node prompt must hold, and what to do when nodes fail.
 
-Before changing code, identify the existing tests for that behavior.
-A command recorded in a journal is not proof that it ran.
-Capture the command exit status and the artifact it actually produced.
-Distinguish a failed criterion from a tool or environment failure.
-Never mark an untested surface as passing.
-On interruption preserve the last verified outcome and next action.
-Reconcile running children before repeating their work.
-Keep failures and uncertainties visible in the final handoff.
-Remove only task-owned temporary resources after their processes stop.
-Do not remove artifacts the user needs to inspect the result.
+## One run, one phase
+
+A run covers one phase: the unit your loop closes with proof (a success criterion, a plan wave). Put every stage of that phase that you can already write into one graph before the start, tied together with `dependsOn`. A new phase gets a new run with a new key. When a stage can only be written after you have read a result, let the run settle and `amend` it.
+
+Under `ulw-loop` or `ulw-execute` those own the goal, the criteria and the checkpoints; this skill owns only the runs. Otherwise register one goal with `goal_set` first, unless one is active. The goal is reached when its proof holds, not when the last node says it is done.
+
+Decisions that only the user can take (scope, cost, anything that cannot be undone) are asked with `ask` before the run starts. No answer is no permission. Committing, pushing, buying and writing to people need the user's word, inside a node as well.
+
+## Start
+
+```json
+{"action": "start", "definition": {
+  "key": "docs-refresh-1", "name": "Docs refresh",
+  "nodes": [
+    {"id": "audit", "category": "quick", "prompt": "TASK: ... DELIVERABLE: .numaru/ulw/docs/audit.md ... STOP WHEN: ..."},
+    {"id": "rewrite", "category": "deep", "dependsOn": ["audit"], "prompt": "TASK: Read .numaru/ulw/docs/audit.md. If it is missing, report FAIL. ..."},
+    {"id": "verify", "category": "review", "dependsOn": ["rewrite"], "prompt": "TASK: Run ... and report the exit status. ..."}
+  ]}}
+```
+
+- `start` returns at once with a `run_id`. Keep it. The session is woken when the run has ended, never for a single node. Do something else, or end your turn. Do not ask for a snapshot again and again.
+- `dependsOn` is an order and nothing else. Data travels through files: the first prompt names the path it writes, the next prompt names the same path to read.
+- A node starts when its own dependencies are completed, not when a whole wave is.
+- Same key and same graph: you get the run that exists. Same key and another graph: `definition_conflict`.
+- `load_skills` puts skill texts before the prompt. They are fixed at the start.
+
+## Look
+
+- `snapshot` shows every node, results up to 2000 characters, and the file with the whole text. `/dag` shows the user the same run wave by wave.
+- `wait` returns at once while the run is at work. `detach: false` blocks; use it only when there is nothing else to do.
+- A node marked QUIET may be in one long command. Silence is not failure.
+
+## Repair, do not start over
+
+| Situation | Action |
+|---|---|
+| Nodes failed or were cancelled | `retry` with the run_id. Completed nodes keep their results; what was skipped behind a failed node comes back too. |
+| One prompt was wrong | `retry` with `node_id` and `prompt`. |
+| A node at work drifts | `send` with `node_id` and the exact limit it crossed. |
+| A node ended but its work is incomplete | `send` while the run is at work or has failed: it goes on with everything it knows. If it cannot be reached, `retry`. |
+| A run is completed and a result is not good enough | `amend` with a corrected prompt for that node. |
+| The graph itself was wrong | `amend` with the whole corrected definition. Only changed and new nodes run, and what depends on them. |
+| The goal was dropped | `cancel` with a reason. Never out of impatience. |
+
+`retry` and `amend` need a run that has settled; before that the answer is `run_still_active`. A completed node is not retried, it is amended.
+
+## After a restart
+
+Runs are written down step by step. When the session ends, unfinished runs pause; when it is opened again they go on by themselves, completed nodes are kept, and a node that was cut off continues its own conversation. An outside effect of a node that was cut off may have happened already: check before you let it happen again.
+
+## The end of a run
+
+A completed node is a claim. For each node take its prompt, open what it owed, run the check it names, and look for work nobody asked for. Send it back with exact corrections until your own check passes. Then record the proof where the goal wants it (`ulw_loop`, `ulw_work` or `evidence`), and tell the user what was not reached.

@@ -26,6 +26,19 @@
 | `delegate.maxQueued` | integer | `64` | minimum 1; maximum 10000 |  |
 | `delegate.timeoutMinutes` | number | `30` | minimum 0; maximum 10080 |  |
 | `delegate.categoryInstructions` | object (free keys) | `{}` |  |  |
+| `workers.perModel` | integer | `5` | minimum 0; maximum 1000 | Workers (graph nodes and team members) that may be at work on one model at once; 0 sets no limit |
+| `workers.total` | integer | `0` | minimum 0; maximum 1000 | Workers at work at once in this session; 0 stands for twice the processor count, at least 8 |
+| `team.maxMembers` | integer | `8` | minimum 1; maximum 8 | Most members of one team |
+| `team.maxParallel` | integer | `4` | minimum 1; maximum 8 | Members started at the same time while a team is created |
+| `team.maxMinutes` | integer | `120` | minimum 1; maximum 10080 | Time limit for creating a team |
+| `team.teams` | object (free keys) | `{}` |  | Named teams: {name: {members: [{name, category or subagent_type, prompt}]}} |
+| `graph.maxNodes` | integer | `64` | minimum 1; maximum 10000 | Nodes in one run |
+| `graph.maxRuns` | integer | `16` | minimum 1; maximum 1000 | Unfinished runs of one session |
+| `graph.maxPromptBytes` | integer | `262144` | minimum 1; maximum 10485760 | Size of one node's prompt |
+| `graph.retentionDays` | integer | `7` | minimum 1; maximum 3650 | Days a finished run is kept |
+| `graph.heartbeatMs` | integer | `15000` | minimum 1000; maximum 3600000 | Time between two signs of life for programs that watch runs |
+| `graph.historyLimit` | integer | `256` | minimum 1; maximum 100000 | Events in one answer of graph.history |
+| `graph.historyMax` | integer | `1000` | minimum 1; maximum 100000 | Most events a program may ask for at once |
 | `aside.contextChars` | integer | `20000` | minimum 1; maximum 200000 |  |
 | `aside.timeoutMs` | integer | `120000` | minimum 1; maximum 600000 |  |
 | `codetools.servers` | object (free keys) | `{"typescript":{"command":"typescript-language-server","args":["--stdio"],"extensions":[".ts",".tsx",".js",".jsx",".mts",".cts"]},"python":{"command":"pyright-langserver","args":["--stdio"],"extensions":[".py"]},"go":{"command":"gopls","args":[],"extensions":[".go"]},"rust":{"command":"rust-analyzer","args":[],"extensions":[".rs"]}}` |  |  |

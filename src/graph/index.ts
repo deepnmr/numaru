@@ -1,0 +1,329 @@
+// The workflow tool: work with an order, drawn as a graph of nodes. Each node is a helper of its own. A run is written
+// down step by step, so it can be repaired node by node and goes on after a restart.
+import { closeSync, openSync, readSync } from "node:fs";
+import { join } from "node:path";
+import type { Context, FeatureModule, ToolResult } from "../contract.ts";
+import { textResult } from "../contract.ts";
+import { isRecord } from "../core/private-files.ts";
+import { processAlive } from "../core/lock.ts";
+import type { SkillsService, WaitingService, WorkersService } from "../services.ts";
+import { advice } from "./compile.ts";
+import { createRuns, type Runs } from "./runs.ts";
+import { createGraphStore } from "./store.ts";
+import { GraphError, runDone, type Definition, type GraphNode, type Run, type RunEvent } from "./types.ts";
+import { detail, isOver, listLine, report, rows, snapshot, verdict } from "./view.ts";
+
+interface Settings {
+  maxNodes: number;
+  maxRuns: number;
+  maxPromptBytes: number;
+  retentionDays: number;
+  heartbeatMs: number;
+  historyLimit: number;
+  historyMax: number;
+}
+const actions = ["start", "attach", "snapshot", "wait", "cancel", "retry", "send", "amend"] as const;
+const listed = 20;
+
+/** The session a forked session came from, as its own file states it. */
+export function forkedFrom(file: string | undefined): string | undefined {
+  const head = (path: string): Record<string, unknown> | undefined => {
+    const fd = openSync(path, "r");
+    try {
+      const buffer = Buffer.alloc(64 * 1024);
+      const value: unknown = JSON.parse(buffer.toString("utf8", 0, readSync(fd, buffer, 0, buffer.length, 0)).split("\n")[0]!);
+      return isRecord(value) && value.type === "session" ? value : undefined;
+    } finally {
+      closeSync(fd);
+    }
+  };
+  try {
+    const parent = file && head(file)?.parentSession;
+    const id = typeof parent === "string" ? head(parent)?.id : undefined;
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    // Without a readable origin the new session has only its own runs.
+    return undefined;
+  }
+}
+
+export const graph: FeatureModule = {
+  name: "graph",
+  settings: {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        maxNodes: { type: "integer", minimum: 1, maximum: 10000, description: "Nodes in one run" },
+        maxRuns: { type: "integer", minimum: 1, maximum: 1000, description: "Unfinished runs of one session" },
+        maxPromptBytes: { type: "integer", minimum: 1, maximum: 10485760, description: "Size of one node's prompt" },
+        retentionDays: { type: "integer", minimum: 1, maximum: 3650, description: "Days a finished run is kept" },
+        heartbeatMs: { type: "integer", minimum: 1000, maximum: 3600000, description: "Time between two signs of life for programs that watch runs" },
+        historyLimit: { type: "integer", minimum: 1, maximum: 100000, description: "Events in one answer of graph.history" },
+        historyMax: { type: "integer", minimum: 1, maximum: 100000, description: "Most events a program may ask for at once" },
+      },
+    },
+    defaults: { maxNodes: 64, maxRuns: 16, maxPromptBytes: 262144, retentionDays: 7, heartbeatMs: 15000, historyLimit: 256, historyMax: 1000 },
+  },
+  setup(api, shared) {
+    const settings = () => shared.settings<Settings>("graph");
+    const store = createGraphStore(join(shared.configRoot(), "graph"));
+    const workers = () => {
+      if (!shared.hasService("workers")) throw new GraphError("unavailable", "Graphs need the workers feature, which is turned off.");
+      return shared.service<WorkersService>("workers");
+    };
+    const workerOf = (node: GraphNode) => (node.workerId && shared.hasService("workers") ? workers().get(node.workerId) : undefined);
+    const session = () => api.context().session;
+    const sessionId = (): string => {
+      const id = session().id();
+      if (!id) throw new GraphError("run_not_owned", "This session has no id, so it cannot hold runs.");
+      return id;
+    };
+    /** Unfinished runs of this session, for the screen and for whoever asks whether work is in flight. */
+    const active = new Map<string, Run>();
+    let timers: ReturnType<typeof setInterval>[] = [];
+    let updated: ReturnType<typeof setTimeout> | undefined;
+    let ended = false;
+
+    const wake = (text: string) => {
+      if (!ended) session().sendMessage({ type: "graph-run", text, display: false }, { triggerTurn: true, deliverAs: "steer" });
+    };
+    function draw(context: Context = api.context()): void {
+      if (context.mode !== "tui") return;
+      const runs = [...active.values()];
+      context.ui.setWidget("graph", runs.length === 0 ? undefined : (width: number) => runs.flatMap((run) => rows(run, workerOf, width)), { placement: "belowEditor" });
+    }
+    /** Watching programs get the whole set again, a moment after the last change. */
+    const publish = () => {
+      updated ??= setTimeout(() => {
+        updated = undefined;
+        draw();
+        api.emit("graph_updated", { runs: [...active.values()].map((run) => snapshot(run, workerOf)) });
+      }, 250);
+      updated.unref();
+    };
+    function onEvent(event: RunEvent, run: Run): void {
+      if (isOver(run) || run.status === "paused") active.delete(run.id);
+      else active.set(run.id, run);
+      // The graph itself is part of the snapshot; an event carries only what happened.
+      const { type, seq, at } = event;
+      api.emit("graph_event", {
+        run_id: run.id,
+        ...(type === "run.created" ? { type, seq, at, key: run.key, name: run.name, nodes: run.nodes.length } : type === "definition.amended" ? { ...event.amendment, type, seq, at } : event),
+      });
+      publish();
+      if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") {
+        api.emit("graph_updated", { runs: [snapshot(run, workerOf)] });
+        wake(verdict(run));
+      }
+    }
+    const runs: Runs = createRuns({
+      store,
+      workers,
+      limits: settings,
+      skill: (name, cwd) => (shared.hasService("skills") ? shared.service<SkillsService>("skills").body(name, cwd) : undefined),
+      onEvent,
+      onActivity: (run, node, worker) =>
+        api.emit("graph_activity", {
+          run_id: run.id,
+          node_id: node.id,
+          task_id: worker.id,
+          at: worker.lastActivityAt,
+          activity: worker.activity,
+          turns: worker.turns,
+          tool_calls: worker.toolCalls,
+        }),
+      onRevived: (run, node) =>
+        wake(
+          `Node ${node.id} of graph run ${run.id} ${node.state} after your message. The run has already settled as ${run.status}; ${node.state === "completed" ? 'check the result, then workflow action "retry" continues the nodes that were skipped because of it' : 'read its error, then use workflow action "retry"'}.`,
+        ),
+    });
+    if (shared.hasService("workers")) workers().onChange(runs.onWorker);
+    shared.service<WaitingService>("waiting").register("graph", () => active.size);
+
+    api.on("session_start", (event, context) => {
+      ended = false;
+      const id = context.session.id();
+      if (!id || !shared.hasService("workers")) return;
+      let busy: Run[] = [];
+      const recover = (from?: string) => {
+        const found = runs.recover(id, from);
+        busy = found.busy;
+        for (const run of found.resumed) context.ui.notify(`Graph run "${run.name}" goes on where it was stopped.`, "info");
+      };
+      recover(event.reason === "fork" ? forkedFrom(context.session.file()) : undefined);
+      for (const timer of timers) clearInterval(timer);
+      timers = [
+        setInterval(() => {
+          if (active.size > 0) draw();
+          // The process that held a run may still be on its way out.
+          if (busy.some((run) => !processAlive(run.holder!))) recover();
+        }, 1000),
+        setInterval(() => {
+          if (active.size > 0) api.emit("graph_heartbeat", { runs: [...active.keys()], at: new Date().toISOString() });
+        }, settings().heartbeatMs),
+      ];
+      for (const timer of timers) timer.unref();
+      setTimeout(() => {
+        try {
+          store.sweep(settings().retentionDays);
+        } catch (error) {
+          api.emit("graph_sweep_failed", { error: String(error) });
+        }
+      }, 0).unref();
+    });
+    api.on("session_shutdown", (_event, context) => {
+      ended = true;
+      for (const timer of timers) clearInterval(timer);
+      timers = [];
+      runs.pause("session_shutdown");
+      clearTimeout(updated);
+      updated = undefined;
+      active.clear();
+      draw(context);
+    });
+
+    const failure = (error: unknown): ToolResult => {
+      if (error instanceof GraphError) return textResult(`${error.code}: ${error.message}`, { code: error.code, node_ids: error.nodes }, true);
+      return textResult(error instanceof Error ? error.message : String(error), undefined, true);
+    };
+    const show = (run: Run, first = "") => textResult(`${first}${report(run, workerOf, (node) => store.resultPath(run, node))}`, snapshot(run, workerOf));
+    const text = { type: "string", minLength: 1, maxLength: 1000 };
+    const long = { type: "string", minLength: 1, maxLength: 10485760 };
+    api.registerTool({
+      name: "workflow",
+      description: [
+        "Run work that has an order as a graph. Every node is a helper of its own; it starts when all nodes in its dependsOn are completed, and nodes that do not depend on each other run side by side. Read the mass-ulw skill before the first graph.",
+        "start takes a definition and returns at once with a run_id. You are woken when the run has ended, so do other work or end your turn instead of asking again and again. Starting the same key with the same graph returns the run that exists.",
+        "snapshot shows every node with its result; attach does the same for a run you find again. wait also returns at once while the run is at work; only detach:false blocks until it has ended.",
+        "Repair a run, do not start it anew: retry runs failed, cancelled and skipped nodes again and keeps the results of the others; send steers one running node, or continues one that has ended with all it knows; amend takes the whole corrected definition and runs only changed and new nodes and what depends on them. retry and amend need a run that has settled.",
+        "dependsOn is only an order. Nothing of one node is put into the prompt of the next, so let nodes hand over through files whose paths stand in both prompts.",
+      ].join("\n"),
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        required: ["action"],
+        properties: {
+          action: { type: "string", enum: [...actions] },
+          run_id: { ...text, description: "From start; needed by every other action" },
+          definition: {
+            type: "object",
+            additionalProperties: false,
+            required: ["key", "name", "nodes"],
+            description: "For start and amend",
+            properties: {
+              key: { ...text, description: "Names the run in this session; a new run needs a new key" },
+              name: { ...text, description: "Shown to people" },
+              nodes: {
+                type: "array",
+                minItems: 1,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "prompt"],
+                  properties: {
+                    id: text,
+                    prompt: { ...long, description: "All the helper gets to know, in English: TASK, DELIVERABLE, SCOPE, VERIFY, STOP WHEN" },
+                    label: text,
+                    category: { ...text, description: "Model category. Either this or subagent_type" },
+                    subagent_type: { ...text, description: "Agent definition. Either this or category" },
+                    model: { ...text, description: "provider/name, only together with subagent_type" },
+                    dependsOn: { type: "array", items: text, description: "Ids of nodes that must be completed first" },
+                    task_summary: text,
+                    description: text,
+                    load_skills: { type: "array", maxItems: 32, items: text, description: "Skills whose text is put before the prompt" },
+                  },
+                },
+              },
+            },
+          },
+          node_id: { ...text, description: "For send, or for retry of one node" },
+          node_ids: { type: "array", minItems: 1, items: text, description: "For retry; left out, everything that did not complete is retried" },
+          prompt: { ...long, description: "For retry of one node: its new prompt" },
+          message: { type: "string", minLength: 1, maxLength: 100000, description: "For send" },
+          reason: { ...text, description: "For cancel" },
+          detach: { type: "boolean", description: "For wait; false blocks until the run has ended" },
+        },
+      },
+      async execute(args, context) {
+        try {
+          const id = sessionId();
+          const need = (name: string): string => {
+            const value = args[name];
+            if (typeof value !== "string" || !value.trim()) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs ${name}.`);
+            return value.trim();
+          };
+          const definition = (): Definition => {
+            if (!isRecord(args.definition)) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs a definition with key, name and nodes.`);
+            return args.definition as unknown as Definition;
+          };
+          switch (args.action) {
+            case "start": {
+              workers();
+              const given = definition();
+              const { run, reused } = runs.start(id, session().cwd(), given);
+              if (reused) return show(run, `This key already has a run with the same graph; nothing was started. ${runDone(run.status) ? "Use retry or amend to move it on.\n" : "\n"}`);
+              const notes = advice(given);
+              return show(run, notes.length === 0 ? "" : `The run was started. For the next graph: ${notes.join("; ")}. The mass-ulw skill says why.\n`);
+            }
+            case "attach":
+            case "snapshot":
+              return show(runs.get(id, need("run_id")));
+            case "wait": {
+              const run = runs.get(id, need("run_id"));
+              if (args.detach === false) return show(await runs.wait(id, run.id, context.signal));
+              return show(run, runDone(run.status) ? "" : "Still at work. You are woken when the run has ended.\n");
+            }
+            case "cancel":
+              return show(runs.cancel(id, need("run_id"), typeof args.reason === "string" ? args.reason : undefined));
+            case "retry": {
+              if (args.node_id !== undefined && args.node_ids !== undefined) throw new GraphError("invalid_arguments", "Give node_id or node_ids, not both.");
+              const nodes = typeof args.node_id === "string" ? [args.node_id] : Array.isArray(args.node_ids) ? args.node_ids.map(String) : undefined;
+              return show(runs.retry(id, need("run_id"), nodes, typeof args.prompt === "string" ? args.prompt : undefined));
+            }
+            case "send": {
+              const node = need("node_id");
+              const { delivery, workerId } = runs.send(id, need("run_id"), node, need("message"));
+              const how = { steer: "is at work and gets it during its turn", revive: "had ended and goes on with it", queued: "has not begun yet and gets it at the start" };
+              return textResult(`Sent. Node ${node} ${how[delivery]}.`, { run_id: args.run_id, node_id: node, task_id: workerId, delivery });
+            }
+            case "amend":
+              return show(runs.amend(id, need("run_id"), definition()));
+            default:
+              throw new GraphError("invalid_arguments", `Unknown action. Actions: ${actions.join(", ")}.`);
+          }
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    });
+    api.registerCommand("dag", {
+      description: "List the graph runs of this session, or show one run wave by wave: /dag <run id>.",
+      run(args, context) {
+        const wanted = args.trim().split(/\s+/)[0];
+        const id = context.session.id();
+        const found = id ? runs.list(id) : [];
+        if (!wanted) {
+          context.ui.notify(found.slice(0, listed).map(listLine).join("\n") || "This session has no graph runs.", "info");
+          return;
+        }
+        const matches = found.filter((run) => run.id === wanted || run.id.startsWith(wanted) || run.id.startsWith(`dag_${wanted}`));
+        if (matches.length === 1) context.ui.notify(detail(matches[0]!, workerOf), "info");
+        else context.ui.notify(matches.length === 0 ? `This session has no graph run "${wanted}".` : `Several runs begin with "${wanted}".`, "warning");
+      },
+    });
+
+    const asked = (params: unknown) => (isRecord(params) ? params : {});
+    api.registerRpc("graph.list", () => runs.list(sessionId()).map((run) => ({ ...snapshot(run, workerOf), nodes: undefined })));
+    api.registerRpc("graph.snapshot", (params) => snapshot(runs.get(sessionId(), String(asked(params).run_id)), workerOf));
+    api.registerRpc("graph.history", (params) => {
+      const { run_id: id, since, limit, types } = asked(params);
+      const run = runs.get(sessionId(), String(id));
+      const { historyLimit, historyMax } = settings();
+      const most = Math.min(historyMax, typeof limit === "number" && limit > 0 ? Math.floor(limit) : historyLimit);
+      const from = typeof since === "number" ? since : 0;
+      const events = store.events(run.session, run.id).filter((event) => event.seq > from && (!Array.isArray(types) || types.includes(event.type)));
+      return { events: events.slice(0, most), head_seq: run.seq, has_more: events.length > most };
+    });
+  },
+};

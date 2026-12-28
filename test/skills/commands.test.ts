@@ -18,6 +18,7 @@ test("ULW commands dispatch the selected portable procedure and user request", a
       expect(sent.kind).toBe("user");
       expect(sent.text).toContain("## Numaru runtime contract");
       expect(sent.text).toContain(JSON.stringify('inspect "this" request'));
+      expect(sent.text).toContain(join(fake.home, "skills", name, "SKILL.md"));
       expect(sent.text).not.toContain("/Users/example");
     }
     expect(fake.sent).toHaveLength(names.length);

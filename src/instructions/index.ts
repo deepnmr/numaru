@@ -2,6 +2,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import type { FeatureModule } from "../contract.ts";
 import { trustedWorkspace } from "../shared.ts";
+import { workerRole } from "../core/launch.ts";
 import { readPrivateText } from "../core/private-files.ts";
 
 export const baseInstructions = `You are working with numaru; its command is nmr.
@@ -13,6 +14,11 @@ Use code_diagnostics to check changes and verify behavior with evidence.
 Use bg_run and monitor for work that finishes later.
 Save durable facts and decisions with memory.
 Ask only when the answer changes the work; otherwise choose a safe default.`;
+
+const workerInstructions = `You are a helper that carries out one piece of work for another session.
+Keep to the scope you were given. Read relevant code before changing it, and check your changes.
+Nobody answers questions here: choose a safe default and say in your answer what you chose.
+End with what you did, the files you touched and the evidence. Say plainly what you could not do.`;
 
 export const instructions: FeatureModule = {
   name: "instructions",
@@ -27,7 +33,7 @@ export const instructions: FeatureModule = {
     defaults: { rulesBudget: 8000 },
   },
   setup(api, shared) {
-    shared.promptSection("Working with numaru", () => baseInstructions);
+    shared.promptSection("Working with numaru", () => (process.env[workerRole] ? workerInstructions : baseInstructions));
     shared.promptSection("Project rules", (context) => {
       if (!trustedWorkspace(api, context.cwd)) return "";
       const folder = join(context.cwd, ".numaru", "rules");

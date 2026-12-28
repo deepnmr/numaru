@@ -39,6 +39,8 @@ export function fixture(replies: string[] = []) {
     cancel: () => false,
     send: () => false,
     pending: () => 0,
+    agent: () => undefined,
+    agentNames: () => [],
   });
   fake.shared.provide<TodoService>("todo", {
     init(values) {

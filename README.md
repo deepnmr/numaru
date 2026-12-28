@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (0.1.6). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (0.1.7). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -58,8 +58,25 @@ request: `/ulw`, `/ultrawork`, `/ulw-plan`, `/ulw-execute`, `/ulw-loop`, `/ulw-r
 - Both **go on by themselves** after a finished turn, at most eight times in a row and only while something changes. Press
   Escape to stop; turn it off with `{"ulw":{"continue":false}}`, and the keyword with `{"ulw":{"keywords":false}}`.
 
-Team tools and the graph runner of the original are not included yet. Work can be resumed after a restart; outside actions
-are not guaranteed to happen exactly once.
+Work can be resumed after a restart; outside actions are not guaranteed to happen exactly once.
+
+## Teams and graphs
+
+For bigger jobs the agent can hand out work in two more ways. You only say what you want, for example "do this as a team"
+or "`mass-ulw` ..."; the agent calls the tools.
+
+- **Teams** (`team_create`): up to eight named helpers that write to the agent and to each other while they work, and share a
+  list of tasks. Save a team you use often in `.numaru/teams/<name>/config.json` of a trusted project, or in the settings.
+- **Graphs** (`workflow`): steps with an order. A step starts when the steps it needs are done. When one fails, only that
+  step is run again; a corrected graph runs only what changed. `/dag` lists the runs, `/dag <id>` shows one.
+
+Every helper is an `nmr` process of its own with the tools and permission rules of your session; its questions appear in your
+session. Helpers cannot start helpers. When you leave, they stop; when you open the session again, unfinished graphs and
+teams go on, and helpers that were cut off continue their conversation. Finished runs are kept for seven days.
+
+Each helper makes its own model calls, so a large graph can become expensive. At most five work on one model at once
+(`workers.perModel`). The limits are in the [settings](docs/CONFIG.md) under `workers`, `team` and `graph`. To turn these
+tools off, add `"team"` or `"graph"` to `disabled`.
 
 Start with `nmr --yolo` to opt into per-process convenience approvals for plan execution,
 task merges, permission-checked process input and monitor restoration. The default is off;

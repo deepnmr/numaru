@@ -5,12 +5,32 @@ const launchCwd = process.cwd();
 /** Marks a helper process numaru started itself: "worker" is the resident Kibitzer, "off" runs without one. */
 export const kibitzerRole = "NUMARU_KIBITZER";
 
+/** Set in the processes that carry out delegated work: a graph node or a team member. */
+export const workerRole = "NUMARU_WORKER";
+
+/** Flags of this process that also bind the processes it starts. The first group takes a value. */
+const inheritedValues = ["--agent-dir", "--exclude-tools", "-xt"];
+const inheritedSwitches = ["--approve", "-a", "--no-approve", "-na", "--offline", "--no-mcp", "--no-context-files", "-nc"];
+
+export function inheritedFlags(argv = process.argv): string[] {
+  const flags: string[] = [];
+  for (let i = 2; i < argv.length && argv[i] !== "--"; i++) {
+    const [name = "", value] = argv[i]!.split(/=(.*)/s);
+    if (inheritedValues.includes(name)) {
+      const given = value ?? argv[++i];
+      if (given !== undefined) flags.push(name, name === "--agent-dir" ? resolve(launchCwd, given) : given);
+    } else if (inheritedSwitches.includes(argv[i]!)) flags.push(argv[i]!);
+  }
+  return flags;
+}
+
 /** Replays the absolute runtime and entry of the product launcher, preserving its product layer environment.
  * Extra layer flags are inherited from argv so providers supplied by a higher layer remain available.
  */
 export function launchInvocation(
   role: "worker" | "off",
   argv = process.argv,
+  extra: readonly string[] = ["--no-session", "--no-context-files"],
 ): {
   command: string;
   args: string[];
@@ -39,8 +59,7 @@ export function launchInvocation(
       entry,
       ...layers,
       ...(layers.length && argv.includes("--trust-layer") ? ["--trust-layer"] : []),
-      "--no-session",
-      "--no-context-files",
+      ...extra,
     ],
     env,
   };

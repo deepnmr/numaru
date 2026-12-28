@@ -148,12 +148,16 @@ export function applyDisabled(
   };
 }
 
-/** Defines the layer settings and sets up every feature in order. */
+/**
+ * Defines the layer settings and sets up every feature in order. A process that runs only some of the features
+ * names all of them as `known`, because the settings file it reads holds the sections of all.
+ */
 export function setupFeatures(
   api: Api,
   modules: readonly FeatureModule[],
+  known: readonly FeatureModule[] = modules,
 ): Shared {
-  const { schema, defaults } = composeSettings(modules);
+  const { schema, defaults } = composeSettings(known);
   api.settings.define(schema, defaults);
   const shared = createShared(api, defaults);
   const { active, off, unknown } = applyDisabled(

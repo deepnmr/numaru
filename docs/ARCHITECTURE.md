@@ -21,7 +21,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 
 | 폴더 | 맡은 일 | 내놓는 서비스 |
 |---|---|---|
-| `src/core/` | 비공개 파일 쓰기, 비밀 무늬, 기다림 수 세기 | `waiting`, `features` |
+| `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작 | `waiting`, `features` |
 | `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기 | `models` |
 | `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
 | `src/memory/` | 기억 도구, 지시문의 기억 목록, 관련 기억 알림 | `memory` |
@@ -29,6 +29,9 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기 | - |
 | `src/web/` | 웹 검색과 주소 가져오기(내부 주소 차단, 남의 글 표시) | - |
 | `src/delegate/` | 하위 에이전트 맡기기, 동시 수 제한, 대체, worktree 분리와 합치기, 결과 기록 | `delegate` |
+| `src/workers/` | 따로 도는 도우미 프로세스(RPC 모드 `nmr`, 세션 저장): 동시 수, 모델 대체, 끝난 뒤 이어 말하기, 끊긴 뒤 이어 가기. 도우미 안에서는 `src/features.ts` 의 `workerFeatures` 만 켜진다 | `workers` |
+| `src/team/` | 팀: 구성원 시작과 종료, 파일 우편함(한 번만 전달), 공용 작업 목록, 종료 합의. 구성원 쪽 기능은 `member.ts` | `team` |
+| `src/graph/` | 작업 그래프(`workflow` 도구): 검사와 모양 계산, 순서대로 실행, 재시도·수정·되살리기, 이벤트 기록과 재개, `/dag` | - |
 | `src/background/` | 백그라운드 명령, 감시 | - |
 | `src/skills/` | 스킬 찾기와 검사 | `skills` |
 | `src/ask/` | 질문 도구 | - |

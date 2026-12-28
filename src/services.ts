@@ -98,6 +98,88 @@ export interface DelegateService {
 	send(id: string, text: string): boolean;
 	/** Number of background tasks that are queued or running. */
 	pending(): number;
+	/** An agent definition that this session may use. */
+	agent(name: string): { name: string; category: string; tools: string[]; readOnly: boolean; instructions: string } | undefined;
+	agentNames(): string[];
+}
+
+export interface WorkerRequest {
+	/** Who asked for it, for example `graph:<run>:<node>` or `team:<run>:<member>`. */
+	owner: string;
+	title: string;
+	prompt: string;
+	agent?: string;
+	category?: string;
+	/** This model instead of those of the category. */
+	model?: ModelRef;
+	cwd?: string;
+	/** Tools of its own that the worker process registers. */
+	tools?: readonly string[];
+	env?: Readonly<Record<string, string>>;
+	/** Keep the process when a turn is finished. */
+	stays?: boolean;
+}
+
+export interface WorkerRecord {
+	id: string;
+	owner: string;
+	title: string;
+	state: "queued" | "running" | "completed" | "failed" | "cancelled";
+	/** Last answer. */
+	text: string;
+	error: string | undefined;
+	prompt: string;
+	cwd: string;
+	agent: string | undefined;
+	category: string;
+	model: ModelRef | undefined;
+	/** Model that produced the last answer. */
+	answered: ModelRef | undefined;
+	tools: string[];
+	env: Readonly<Record<string, string>>;
+	stays: boolean;
+	/** Counts how often the worker was set to work. */
+	epoch: number;
+	turns: number;
+	toolCalls: number;
+	createdAt: string;
+	updatedAt: string;
+	startedAt?: string;
+	lastActivityAt?: string;
+	/** What it does right now: a tool name or the start of its last words. */
+	activity?: string | undefined;
+	sessionFile?: string | undefined;
+	sessionId?: string | undefined;
+}
+
+export interface WorkerChange {
+	kind: "state" | "activity";
+	worker: WorkerRecord;
+}
+
+/** Service name: "workers". Helpers in processes of their own, with a saved session each. */
+export interface WorkersService {
+	/** Puts a worker in line. Throws when the agent, the model or the folder cannot be used. */
+	start(request: WorkerRequest): WorkerRecord;
+	get(id: string): WorkerRecord | undefined;
+	/** Steers a running worker, or continues a finished one with its conversation. Throws when neither is possible. */
+	send(id: string, text: string): "steer" | "revive" | "queued";
+	cancel(id: string, reason?: string): boolean;
+	/** Ends the process for good. */
+	release(id: string): void;
+	/** Takes up a worker whose process was cut off. `never_started`: there is nothing to continue, start a new one. */
+	resume(id: string): "running" | "ended" | "never_started";
+	/** Gives a finished worker its process back without saying anything. False when there is no session to open. */
+	reopen(id: string): boolean;
+	/** Stops the processes of an owner prefix and leaves the records as they are, for `resume`. */
+	suspend(owner: string): void;
+	onChange(listener: (change: WorkerChange) => void): () => void;
+}
+
+/** Service name: "team". */
+export interface TeamService {
+	/** Sends a message or a shutdown step to a member. Undefined when this session leads no team. */
+	send(to: string, message: unknown, options: { teamRunId?: string; summary?: string }): Promise<{ text: string; details: unknown; failed: boolean } | undefined>;
 }
 
 export interface MemoryNote {

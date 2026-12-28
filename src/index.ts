@@ -1,6 +1,6 @@
 import type { Api } from "./contract.ts";
-import { features, publishedServices } from "./features.ts";
-import { kibitzerRole } from "./core/launch.ts";
+import { features, publishedServices, workerFeatures } from "./features.ts";
+import { kibitzerRole, workerRole } from "./core/launch.ts";
 import { setupWorker } from "./kibitzer/worker.ts";
 import { composeSettings, publishedApi, setupFeatures } from "./shared.ts";
 
@@ -10,6 +10,10 @@ export default function setup(api: Api): void {
 		const { schema, defaults } = composeSettings(features);
 		api.settings.define(schema, defaults);
 		setupWorker(api);
+		return;
+	}
+	if (process.env[workerRole]) {
+		setupFeatures(api, workerFeatures, features);
 		return;
 	}
 	const started = performance.now();
