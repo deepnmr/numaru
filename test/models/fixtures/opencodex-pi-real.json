@@ -1,0 +1,73 @@
+{
+	"providers": {
+		"opencodex": {
+			"baseUrl": "http://127.0.0.1:10100/v1",
+			"api": "openai-completions",
+			"apiKey": "opencodex-loopback",
+			"compat": {
+				"sendSessionAffinityHeaders": true,
+				"supportsDeveloperRole": false
+			},
+			"models": [
+				{
+					"id": "anthropic/claude-haiku-5-5",
+					"name": "claude-haiku-5-5 (anthropic)",
+					"input": [
+						"text",
+						"image"
+					],
+					"reasoning": true,
+					"thinkingLevelMap": {
+						"off": null,
+						"minimal": null,
+						"low": "low",
+						"medium": "medium",
+						"high": "high",
+						"xhigh": "xhigh",
+						"max": "max"
+					},
+					"contextWindow": 1000000,
+					"maxTokens": 128000
+				},
+				{
+					"id": "anthropic/claude-mythos-5-2",
+					"name": "claude-mythos-5-2 (anthropic)",
+					"input": [
+						"text",
+						"image"
+					],
+					"reasoning": true,
+					"thinkingLevelMap": {
+						"off": null,
+						"minimal": null,
+						"low": "low",
+						"medium": "medium",
+						"high": "high",
+						"xhigh": "xhigh",
+						"max": "max"
+					}
+				},
+				{
+					"id": "gpt-6.1-sol",
+					"name": "gpt-6.1-sol (native)",
+					"input": [
+						"text",
+						"image"
+					],
+					"reasoning": true,
+					"thinkingLevelMap": {
+						"off": null,
+						"minimal": null,
+						"low": "low",
+						"medium": "medium",
+						"high": "high",
+						"xhigh": "xhigh",
+						"max": "max"
+					},
+					"contextWindow": 500000,
+					"maxTokens": 128000
+				}
+			]
+		}
+	}
+}

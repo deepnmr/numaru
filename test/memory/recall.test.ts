@@ -1,0 +1,73 @@
+import { afterEach, expect, test } from "bun:test";
+import { memory } from "../../src/memory/index.ts";
+import type { MemoryService } from "../../src/services.ts";
+import { createFake, type Fake } from "../support/fake-api.ts";
+
+let fake: Fake;
+afterEach(() => fake?.dispose());
+
+async function promptFor(prompt: string): Promise<string> {
+  const results = await fake.fire("before_agent_start", {
+    systemPrompt: "BASE",
+    prompt,
+  });
+  return (
+    results.findLast((result) => result?.systemPrompt !== undefined)
+      ?.systemPrompt ?? "BASE"
+  );
+}
+
+test("automatic recall names at most three best matches in rank order without bodies", async () => {
+  fake = createFake(memory);
+  const service = fake.shared.service<MemoryService>("memory");
+  service.save({
+    name: "body-only",
+    description: "Extra",
+    body: "orbit secretbodymarker",
+  });
+  service.save({
+    name: "description-hit",
+    description: "Orbit",
+    body: "secretbodymarker",
+  });
+  service.save({
+    name: "orbit-title",
+    description: "Title",
+    body: "secretbodymarker",
+  });
+  service.save({
+    name: "orbit-best",
+    description: "Orbit best",
+    body: "secretbodymarker",
+  });
+  const prompt = await promptFor("orbit");
+  const block = prompt
+    .split("Possibly relevant to this request:\n")[1]!
+    .split("\n")
+    .slice(0, 3);
+  expect(block).toEqual([
+    "orbit-best - Orbit best",
+    "orbit-title - Title",
+    "description-hit - Orbit",
+  ]);
+  expect(prompt).not.toContain("secretbodymarker");
+  expect(prompt.length).toBeLessThan(2050);
+});
+
+test("no matches, no user text and recall disabled leave the listing unchanged", async () => {
+  fake = createFake(memory);
+  fake.shared
+    .service<MemoryService>("memory")
+    .save({ name: "orbit-note", description: "Orbit", body: "bodymarker" });
+  const baseline = await fake.systemPrompt();
+  expect(await promptFor("unrelated")).toBe(baseline);
+  expect(await promptFor("")).toBe(baseline);
+  expect(await promptFor("orbit")).toContain(
+    "Possibly relevant to this request:",
+  );
+  fake.setSettings("memory", { recall: false });
+  expect(await promptFor("orbit")).toBe(baseline);
+  // A matching request must not contaminate a later unmatched turn.
+  fake.setSettings("memory", { recall: true });
+  expect(await promptFor("unrelated")).toBe(baseline);
+});

@@ -1,0 +1,183 @@
+// The services numaru's features offer each other and, through `api.use("numaru")`, the layers above.
+// A feature provides its service with `shared.provide(<name>, service)` during setup.
+import type { ChildResult, ModelRef, OpenedSession } from "./contract.ts";
+
+/** Why a model could not answer. Only these reasons move a request on to the next model. */
+export type BlockReason = "server_error" | "rate_limit" | "auth" | "connection";
+
+/** Service name: "models". */
+export interface ModelsService {
+	/** Model list of a category, in the order to try. Unknown category: the list of `default`. Empty when nothing is configured. */
+	chain(category: string): ModelRef[];
+	/** Names of the configured categories. */
+	categories(): string[];
+	/** The reason when an error text of a failed child means "this model is blocked", else undefined. */
+	blockReason(error: string): BlockReason | undefined;
+	/** True when a result answered by another model than the requested one must count as a failure. */
+	strict(): boolean;
+	/** Problems of the model configuration: unknown models, empty lists. Each names the settings key. */
+	problems(known: readonly ModelRef[]): { key: string; message: string }[];
+}
+
+export interface TodoItem {
+	id: string;
+	text: string;
+	phase: string;
+	state: "open" | "doing" | "done" | "dropped";
+}
+
+/** Service name: "todo". */
+export interface TodoService {
+	list(): TodoItem[];
+	/** Items that are neither done nor dropped. */
+	open(): TodoItem[];
+	/** Replaces the list. Each phase holds item texts. */
+	init(phases: readonly { phase: string; items: readonly string[] }[]): TodoItem[];
+	append(items: readonly string[], phase?: string): TodoItem[];
+	/** Sets the state of the item with this id or exact text. Throws when it does not exist. */
+	set(idOrText: string, state: TodoItem["state"]): TodoItem;
+}
+
+export interface Goal {
+	objective: string;
+	state: "active" | "complete" | "blocked";
+	reason: string | undefined;
+	createdAt: string;
+}
+
+/** Service name: "goal". */
+export interface GoalService {
+	current(): Goal | undefined;
+	/** Throws when a goal is already active. */
+	set(objective: string): Goal;
+	/** `blocked` needs a reason. `complete` throws while todo items are open. */
+	update(state: "complete" | "blocked", reason?: string): Goal;
+}
+
+export interface TaskRequest {
+	prompt: string;
+	/** Name of an agent definition. Default: the general worker. */
+	agent?: string;
+	/** Model category. Default: the agent's own category. */
+	category?: string;
+	title?: string;
+	/** Run in a new git worktree of the session's repository. */
+	isolated?: boolean;
+}
+
+export interface TaskAttempt {
+	model: ModelRef;
+	/** Undefined for the attempt that answered. */
+	reason: BlockReason | "unavailable" | undefined;
+	error: string | undefined;
+}
+
+export interface TaskOutcome {
+	id: string;
+	title: string;
+	state: ChildResult["state"];
+	text: string;
+	error: string | undefined;
+	/** First model of the chain. */
+	requested: ModelRef | undefined;
+	/** Model that produced the text. */
+	answered: ModelRef | undefined;
+	fallback: boolean;
+	attempts: TaskAttempt[];
+	worktree: { path: string; branch: string } | undefined;
+}
+
+/** Service name: "delegate". */
+export interface DelegateService {
+	/** Runs the requests with at most the configured number at once. Outcomes come back in request order. */
+	run(requests: readonly TaskRequest[], signal?: AbortSignal): Promise<TaskOutcome[]>;
+	/** Starts one request in the background and returns its id at once. The session is woken once when it ends. */
+	start(request: TaskRequest): string;
+	status(id: string): { id: string; title: string; state: TaskOutcome["state"] | "queued" | "running"; text: string } | undefined;
+	cancel(id: string): boolean;
+	send(id: string, text: string): boolean;
+	/** Number of background tasks that are queued or running. */
+	pending(): number;
+}
+
+export interface MemoryNote {
+	name: string;
+	description: string;
+	scope: "global" | "project";
+	path: string;
+	updatedAt: string;
+}
+
+/** Service name: "memory". */
+export interface MemoryService {
+	save(note: { name: string; description: string; body: string; scope?: "global" | "project" }): MemoryNote;
+	read(name: string): { note: MemoryNote; body: string } | undefined;
+	list(): MemoryNote[];
+	/** Notes ranked by how many query words they hold; best first. */
+	search(query: string, limit?: number): { note: MemoryNote; score: number; excerpt: string }[];
+	remove(name: string): boolean;
+}
+
+/** Service name: "guard". */
+export interface GuardService {
+	/**
+	 * Judges a shell command by the engine's `bash` permission rules.
+	 * `allow` only when an allow rule provably covers the whole command; unparseable syntax gets the strictest verdict.
+	 */
+	shellVerdict(command: string): { action: "allow" | "ask" | "deny"; reason: string };
+	/** Masks private keys and token-shaped strings. Returns the masked text and how many were masked. */
+	redact(text: string): { text: string; masked: number };
+	/** True when the text holds something `redact` would mask. */
+	holdsSecret(text: string): boolean;
+}
+
+/** Service name: "waiting". Features that have work in flight register a counter here. */
+export interface WaitingService {
+	/** Registers a counter of things the session is waiting for (running tasks, commands, watches). */
+	register(name: string, count: () => number): void;
+	/** Sum of all counters, and the counters that are not zero. */
+	pending(): { total: number; by: Record<string, number> };
+}
+
+/** Service name: "features". Which features are set up in this process. */
+export interface FeaturesService {
+	active(): string[];
+	/** Features turned off by the `disabled` setting. */
+	off(): string[];
+	/** Entries of `disabled` that name no feature, or one that cannot be turned off. */
+	problems(): { key: string; message: string }[];
+}
+
+/** Service name: "sessions". */
+export interface SessionsService {
+	/** Opens another `nmr` process. The parent is woken once when it claims done, closes, fails or is lost. */
+	open(spec: { name: string; cwd: string; prompt: string; model?: ModelRef }): Promise<OpenedSession>;
+	list(): OpenedSession[];
+	result(name: string): string | undefined;
+}
+
+/** Service name: "sessionModel". */
+export interface SessionModelService {
+	current(): ModelRef | undefined;
+	list(): ModelRef[];
+	/** Rejects and keeps the current model when the model is unknown. */
+	set(model: ModelRef): Promise<void>;
+}
+
+export interface SkillInfo {
+	name: string;
+	description: string;
+	/** Path of the skill's SKILL.md. */
+	path: string;
+	source: "bundled" | "user" | "project";
+}
+
+/** Service name: "skills". */
+export interface SkillsService {
+	/** Skills visible to a session in `cwd`, after precedence (project over user over bundled). */
+	list(cwd: string): SkillInfo[];
+	/** Text of a skill without its front matter, or undefined when there is no such skill. */
+	body(name: string, cwd: string): string | undefined;
+	/** Skill folders that were not loaded, with the reason. */
+	problems(cwd: string): { path: string; message: string }[];
+}

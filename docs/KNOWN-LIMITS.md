@@ -1,0 +1,91 @@
+# Known limits
+
+State of numaru 0.1.1, tested with mitdol 0.1.2 on 2026-12-27. 한국어: [KNOWN-LIMITS.ko.md](KNOWN-LIMITS.ko.md).
+
+## In short
+
+numaru's permission rules reduce accidents. They are not a wall. A program you allow runs with all the rights of
+your user account. If a project, a web page or a tool may be hostile, run numaru in a virtual machine or
+under a separate account that holds no secrets.
+
+## Open security findings
+
+Of 281 findings from one AI review, 66 remain open. One later finding brings the total to 67: 1 serious, 17 medium, 49 low.
+No person or outside company has audited numaru.
+
+**Serious (1)**
+
+1. Rules that keep secret files away from the model apply to the file tools and to paths visible in a shell command.
+   A program you allow can still open such files by itself, and its output can reach the model.
+
+**Medium (17)**
+
+Permissions and settings
+
+2. A shell command can change numaru's own permission settings without a question. Direct edits with the file tools do ask.
+3. Protection of numaru's and the engine's settings folder does not cover programs you allow to run.
+4. The "read a file before changing it" check can miss a file when a path is written in an unusual way.
+5. Merging a sub-agent's work asks once for the whole merge. It does not check each file against your write rules or show the full change.
+
+Text the model may trust too much
+
+6. A goal set by the model stays in later turns. Text from a file or page that got into it can keep steering the work.
+7. The same holds for descriptions of saved notes, also in later sessions and other projects.
+
+Browser
+
+8. With ego lite, text typed into a page is briefly visible to other programs of your computer. Do not let numaru type passwords there.
+9. With ego lite, a page that changes at the wrong moment can make a click or text land on another element.
+10. With ego lite, pages of your internal network can be opened without a question.
+11. With playwright, internal addresses are checked, but a hostile site may get around the check.
+
+Background work
+
+12. and 13. (two findings, one cause) Records of background commands are private files, but another program of the same
+    account could alter them and make numaru stop the wrong process.
+14. Git steps of sub-agents block the session for up to 30 seconds each, and very large changes fail.
+
+Installation and screen control
+
+15. The installer checks that files are undamaged. It does not prove who made the bundle. Install only from the official sources.
+16. On macOS another program of the same account may be able to use the screen helper and the rights you gave it.
+17. On macOS such a program could also replace the helper together with its checksums.
+
+Screen control is off by default. If you never turn it on and never give the helper macOS permissions, 16 and 17 do not apply.
+
+Session history
+
+18. If masking a secret-like filename makes it match another filename, you may open a different conversation in your workspace or within the scope you approved.
+
+## Verification scope
+
+| Scope | Result |
+|---|---|
+| 178 checks run with mitdol 0.1.2 | 177 passed, 1 failed, 0 inconclusive |
+| Not run for this release | 63 of 241. Earlier results do not count as passes. |
+
+Y77 failed the original persistence requirement: by design, app permissions are requested again after a restart.
+Y34 and Y38 await human confirmation. The other checks not run, and why, are listed in `docs/CHECKLIST.md` of the source repository; that file is not part of the installed package.
+
+## Platforms
+
+| System | State |
+|---|---|
+| macOS, Apple Silicon | Installed, started and removed in a test account folder. The tests ran here. |
+| macOS, Intel | Not tested. There is no ready-made screen helper. |
+| Linux | Screen control was tested in Ubuntu 24.04 containers with an earlier engine. Installing and using numaru as a whole was not tested. GNOME and KDE were not tested. Wayland cannot take pictures or type. |
+| Windows | Not supported yet: the start program is a Unix shell script. Only the screen helper was tested, on Windows Server 2022. |
+
+## Other limits
+
+Session history identifies a workspace by path alone. A recorded path that differs from the current directory's physical absolute path requires `crossWorkspace: true` and user approval. If a real directory replaces a former link at the same path, or another project reuses that path, the record cannot distinguish the old directory from the new one.
+
+- If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
+- `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.
+- An installed copy cannot be moved to another folder or account.
+- An image request may be answered by another model than you asked for. The result names both.
+- The macOS screen helper is not signed by a registered developer. After each helper update, macOS asks for its permissions again.
+
+## Reporting a security problem
+
+Use "Report a vulnerability" on the Security page of the GitHub repository. Do not put details in a public issue.

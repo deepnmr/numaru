@@ -1,0 +1,58 @@
+import { expect, test } from "bun:test";
+import { createServer } from "node:http";
+import { admin } from "../../src/admin/index.ts";
+import { createFake } from "../support/fake-api.ts";
+import { newer } from "../../src/admin/update-notice.ts";
+
+test("proper semver precedence including prerelease and reserved old version", () => {
+  for (const version of ["0.0.1", "0.1.0", "0.1.0-alpha", "0.0.9"])
+    expect(newer(version, "0.1.0")).toBe(false);
+  expect(newer("0.1.1", "0.1.0")).toBe(true);
+  expect(newer("1.0.0-beta.10", "1.0.0-beta.2")).toBe(true);
+  expect(newer("1.0.0", "1.0.0-rc.1")).toBe(true);
+  expect(newer("1.0.0+build", "1.0.0")).toBe(false);
+});
+
+test("higher version notifies once daily; equal/lower never notify or install", async () => {
+  for (const version of ["9.9.9", "0.1.0", "0.0.1"]) {
+    let requests = 0;
+    const server = createServer((_req, res) => {
+      requests++;
+      res.end(JSON.stringify({ version }));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("address");
+    const fake = createFake(admin);
+    fake.hasUI = true;
+    fake.setSettings("admin", { registry: `http://127.0.0.1:${address.port}` });
+    const done = Promise.withResolvers<void>();
+    const emit = fake.api.emit;
+    fake.api.emit = (name, data) => {
+      emit(name, data);
+      if (name === "update_checked") done.resolve();
+    };
+    try {
+      await fake.fire("session_start", { reason: "startup" });
+      await done.promise;
+      expect(fake.notes).toHaveLength(version === "9.9.9" ? 1 : 0);
+      if (version === "9.9.9") {
+        const message = fake.notes[0]?.message ?? "";
+        const npx = message.indexOf("npx numaru@latest");
+        const bundle = message.indexOf("nmr upgrade --from <bundle.tgz>");
+        expect(npx).toBeGreaterThan(-1);
+        expect(bundle).toBeGreaterThan(npx);
+      }
+      await fake.fire("session_start", { reason: "reload" });
+      expect(requests).toBe(1);
+      expect(fake.children).toHaveLength(0);
+      expect(fake.jobs).toHaveLength(0);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fake.dispose();
+    }
+  }
+});

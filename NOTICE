@@ -1,0 +1,28 @@
+numaru - notices
+
+1. Engine
+numaru runs on the mitdol engine and uses only its public layer API. mitdol is a fork of the pi coding agent
+(MIT License, Copyright (c) 2026 Earendil Inc.). The npm package and any bundle that includes the engine carry the
+engine archive unchanged, with its own LICENSE and NOTICE and the license files of the packages inside it.
+
+2. Projects studied for behaviour (no code or prompt text was taken)
+numaru was written from scratch. Before writing it, the authors read what these projects do:
+- omo (the "oh my" agent harness family)
+- kbsi, including the structure of its desktop control engine. That repository states SUL-1.0 at its root and MIT
+  in the packages concerned; because the statements differ, no code, comment or test was copied or translated.
+numaru's text was compared by program with those trees: no run of 8 identical lines and no identical prose sentence
+of 40 or more characters was found. Such a comparison finds copies; it cannot prove the absence of every similarity.
+The names belong to their owners. numaru is not affiliated with or endorsed by those projects.
+
+3. Libraries
+- playwright-core (Apache-2.0, Microsoft): not shipped. "nmr browser install" downloads it into numaru's own folder.
+- typescript, typescript-language-server, @types/bun (Apache-2.0 / MIT): development and test only, not shipped.
+
+4. Programs numaru calls when they are installed (not shipped with numaru)
+- ast-grep, language servers, opencodex (ocx), ego lite, and a Chromium-family browser. Each has its own license.
+
+5. Prebuilt program
+screen-macos-arm64 in the npm package is built from native/screen-helper/macos in this repository. It uses only
+frameworks that are part of macOS.
+
+numaru ships no fonts, images or model weights of its own. The skills and agent definitions were written for numaru.

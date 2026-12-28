@@ -1,0 +1,82 @@
+# numaru
+
+numaru is a work layer for a terminal coding agent. It runs on the mitdol engine, and you start it with `nmr`.
+It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
+browser tools, and default permission rules.
+
+This is an early release (0.1.2). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
+
+## What you need
+
+- macOS on Apple Silicon. Other systems: see [platforms](docs/KNOWN-LIMITS.md#platforms).
+- Node.js 22.19 or newer.
+- An account or an API key of a model provider, or a local model server. numaru does not include a model.
+
+## Install
+
+```sh
+npx numaru@latest
+export PATH="$HOME/.numaru/bin:$PATH"
+```
+
+The first command installs numaru and its engine below `~/.numaru`. It does not edit your shell profile;
+add the second line to it yourself if you want `nmr` in every terminal.
+
+## Start
+
+```sh
+cd your-project
+nmr
+```
+
+1. The first time in a folder, `nmr` asks whether you trust it. Trust only projects whose settings and extensions may run.
+2. Connect a model: type `/login`, or set the API key variable of your provider before you start `nmr`.
+   If you run opencodex on this computer, `nmr models sync` imports its model list instead.
+3. Choose a model: type `/model`.
+4. Ask for work. `/plan`, `/work` and `/verify` split bigger jobs into steps.
+
+Without a connected model `nmr` opens, but it cannot answer. The line "Model export command is unavailable" only
+means that opencodex is not installed; you can ignore it.
+
+```sh nmr-doc-test
+"$NMR" --version
+"$NMR" doctor
+```
+
+`nmr doctor` checks the installation. WARN means something optional is missing.
+
+## ULW and YOLO
+
+Seven portable workflows ship with numaru: `/ulw`, `/ultrawork`, `/ulw-plan`, `/ulw-execute`,
+`/ulw-loop`, `/ulw-research` and `/mass-ulw`, each followed by a request. These adapt the local
+upstream procedures to numaru tools; they do not include its team/DAG runtime or loop SDK.
+Progress files support resuming work, not guaranteed unattended or exactly-once execution.
+
+Start with `nmr --yolo` to opt into per-process convenience approvals for plan execution,
+task merges, permission-checked process input and monitor restoration. The default is off;
+the mode displays a warning and is not saved. Engine ask/deny rules, project trust, private-file
+protection, redaction and external-action approvals remain in force. It is not a sandbox or a
+blanket permission bypass. Restart without `--yolo` to turn it off.
+
+## Stop, turn off, remove
+
+- Leave a session: type `/quit`. Continue it later with `nmr --continue`.
+- Turn off single features: list them in `disabled` in the [settings](docs/CONFIG.md).
+- Remove the program and keep your sessions, settings and notes: see [removing numaru](docs/INSTALL.md#remove).
+
+## Requests numaru makes by itself
+
+- Once a day, a session with a screen asks `https://registry.npmjs.org/numaru/latest` whether a new version exists.
+  The registry sees your IP address and the program name. Nothing is installed. Turn it off with
+  `{"admin":{"updateCheck":false}}` in `~/.numaru/agent/layer-data/numaru/settings.json`.
+- The engine refreshes its list of models from `pi.dev`, and may download its search programs (`fd`, `rg`) from
+  GitHub when they are missing. Start with `nmr --offline` to stop the engine's own start-up requests.
+- Your prompts, and the files and command output the agent reads, go to the model provider you connect.
+
+## More
+
+[Installing and maintaining](docs/INSTALL.md) · [Settings](docs/CONFIG.md) · [Tools and commands](docs/SURFACE.md) ·
+[Browser](docs/BROWSER-ATTACH.md) · [Structure](docs/ARCHITECTURE.md) · [Building on numaru](docs/UPPER-LAYER.md)
+
+License: MIT, see [LICENSE](LICENSE). Third-party parts: see [NOTICE](NOTICE).

@@ -1,0 +1,45 @@
+# 구조 (ARCHITECTURE)
+
+numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 진입 파일(`src/index.ts`)을 읽고 설정 함수에 층 API 객체(`api`)를 넘긴다. numaru 는 엔진에서 아무것도 가져오지(import) 않는다.
+
+## 흐름
+
+1. `src/index.ts` 가 `src/features.ts` 의 기능 목록을 순서대로 준비한다(`setupFeatures`).
+2. 기능 하나는 `FeatureModule` 이다: 이름, 설정 구역(스키마와 기본값), 준비 함수. 준비 함수는 `api` 에 도구·명령·훅을 등록하고, 다른 기능이 쓸 서비스를 `shared.provide` 로 내놓는다.
+3. 설정 `disabled` 에 적힌 기능은 준비하지 않는다. 그 기능의 도구·명령·훅·지시문은 없다.
+4. 지시문에 붙는 글은 기능이 `shared.promptSection` 으로 낸 구역을 차례마다 다시 만들어 붙인다. 상태는 대화 글이 아니라 세션 기록(`context.session.entries`)에서 읽는다.
+5. `publishedServices` 에 적힌 서비스는 위층이 `api.use("numaru")` 로 받는다.
+
+## 규칙
+
+- 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 둘이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수를 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
+- 다른 기능의 서비스는 쓸 때 `shared.hasService` 로 있는지 본다(그 기능이 꺼져 있을 수 있다).
+- numaru 가 쓰는 파일은 `src/core/private-files.ts` 로 쓴다(파일 0600, 폴더 0700, 임시 파일 뒤 이름 바꾸기).
+- 명령을 실행하는 도구는 시작 전에 `guard` 서비스의 셸 판정을 받는다. 파일을 쓰는 층 도구는 만들지 않는다(엔진의 쓰기 권한 판정을 받을 방법이 없기 때문이다).
+
+## 폴더
+
+| 폴더 | 맡은 일 | 내놓는 서비스 |
+|---|---|---|
+| `src/core/` | 비공개 파일 쓰기, 비밀 무늬, 기다림 수 세기 | `waiting`, `features` |
+| `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기 | `models` |
+| `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
+| `src/memory/` | 기억 도구, 지시문의 기억 목록, 관련 기억 알림 | `memory` |
+| `src/guard/` | 기본 권한 묶음, 셸 판정, 도구 결과의 비밀 가리기, 읽은 뒤 고치기 | `guard` |
+| `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기 | - |
+| `src/web/` | 웹 검색과 주소 가져오기(내부 주소 차단, 남의 글 표시) | - |
+| `src/delegate/` | 하위 에이전트 맡기기, 동시 수 제한, 대체, worktree 분리와 합치기, 결과 기록 | `delegate` |
+| `src/background/` | 백그라운드 명령, 감시 | - |
+| `src/skills/` | 스킬 찾기와 검사 | `skills` |
+| `src/ask/` | 질문 도구 | - |
+| `src/instructions/` | numaru 지시문, 프로젝트 규칙 파일 | - |
+| `src/flow/` | 계획 파일, /plan /work /verify, 증거 장부, /reflect | - |
+| `src/aside/` | 곁대화(/aside): 도구 없는 별도 실행으로 묻고 답을 받음 | - |
+| `src/goal/` | 목표 도구, 이어 가기, /goal, /handoff | `goal` |
+| `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
+| `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |
+| `src/browser/` | 브라우저 조작과 화면 찍기, HTML 을 그림으로 | - |
+| `src/screen/` | 화면 조작의 공통 부분(도구, 안전 판정, 도우미와의 통신). 운영체제별 도우미는 `native/screen-helper/<os>/` 에 있다 | - |
+| `src/image/` | 그림 만들기와 고치기 | - |
+
+저장소의 그 밖의 폴더: `agents/`(묶음 에이전트 정의), `skills/`(묶음 스킬), `bin/`(실행 파일 틀), `native/`(화면 조작 도우미 소스), `scripts/`(검사, 묶기, 실제 엔진 시험), `test/`(단위 시험), `docs/`.

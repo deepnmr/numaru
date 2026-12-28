@@ -1,0 +1,121 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { FeatureModule } from "../contract.ts";
+import { holdsSecret, redactSecrets } from "../core/secrets.ts";
+import type { GuardService } from "../services.ts";
+import { yolo } from "../core/yolo.ts";
+import { readBeforeEdit, target } from "./read-before-edit.ts";
+import { fileVerdict, mentionsPrivatePath } from "./shell-rules.ts";
+
+interface Settings {
+  readBeforeEdit: boolean;
+  redact: boolean;
+  extraPatterns: string[];
+}
+
+export interface GuardWithDiagnostics extends GuardService {
+  problems(): { key: string; message: string }[];
+}
+
+export const guard: FeatureModule = {
+  name: "guard",
+  settings: {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        redact: { type: "boolean" },
+        readBeforeEdit: { type: "boolean" },
+        extraPatterns: {
+          type: "array",
+          maxItems: 64,
+          items: { type: "string", minLength: 1, maxLength: 1024 },
+        },
+      },
+    },
+    defaults: { redact: true, extraPatterns: [], readBeforeEdit: true },
+  },
+  setup(api, shared) {
+    api.registerFlag("yolo", {
+      type: "boolean",
+      default: false,
+      description: "Skip numaru plan, task-merge, process-input and monitor-restore confirmations for this process; engine permissions and safety guards still apply.",
+    });
+    api.on("session_start", (_event, context) => {
+      if (!yolo(api)) return;
+      context.ui.setStatus("yolo", "YOLO: convenience approvals on");
+      context.ui.notify(
+        "YOLO enabled for this process: plan execution, task merges, permission-checked process input and monitor restoration skip extra confirmation. Engine ask/deny rules, project trust, private-file protection and external-action approvals still apply. Not a sandbox.",
+        "warning",
+      );
+    });
+    const path = join(shared.agentDir(), "engine.json");
+    const settings = () => shared.settings<Settings>("guard");
+    const service: GuardWithDiagnostics = {
+      shellVerdict: (command) => fileVerdict(path, command),
+      redact: (text) => redactSecrets(text, settings().extraPatterns),
+      holdsSecret: (text) => holdsSecret(text, settings().extraPatterns),
+      problems: () =>
+        settings().extraPatterns.flatMap((source, i) => {
+          try {
+            new RegExp(source, "g");
+            return [];
+          } catch {
+            return [
+              {
+                key: "guard.extraPatterns[" + i + "]",
+                message: "Invalid regular expression",
+              },
+            ];
+          }
+        }),
+    };
+    shared.provide("guard", service);
+    api.on("tool_call", async ({ toolName, input }, context) => {
+      if (!["edit", "write"].includes(toolName) || typeof input.path !== "string") return;
+      try {
+        const protectedPaths = [path, api.settings.path()].map(file => target(context.cwd, file, true));
+        const original = input.path;
+        const candidates = [original];
+        if (toolName === "edit") {
+          const decoded = original.startsWith("file://") ? fileURLToPath(original) : original;
+          candidates.push(decoded.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " "));
+        }
+        if (!candidates.some(file => protectedPaths.includes(target(context.cwd, file, true)))) return;
+      } catch {
+        return { block: true, reason: "Cannot resolve the settings path safely." };
+      }
+      if (!context.ui.hasUI || !(await context.ui.confirm(
+        "Change safety settings",
+        "Allow this tool to change user permissions or layer settings?",
+      ))) return { block: true, reason: "Changing safety settings requires user approval." };
+    });
+    api.on("tool_call", ({ toolName, input }) => {
+      if ((toolName === "bash" || toolName === "powershell") &&
+          typeof input.command === "string" && mentionsPrivatePath(input.command))
+        return { block: true, reason: "Private file path (deny)" };
+      return undefined;
+    });
+    readBeforeEdit(api, () => settings().readBeforeEdit);
+    api.on("tool_result", (event) => {
+      const { redact, extraPatterns } = settings();
+      if (!redact) return undefined;
+      let total = 0;
+      const content = event.content.map((part) => {
+        if (part.type !== "text") return part;
+        const { text, masked } = redactSecrets(part.text, extraPatterns);
+        total += masked;
+        return { ...part, text };
+      });
+      if (!total) return undefined;
+      const last = content.findLast((part) => part.type === "text");
+      if (last)
+        last.text +=
+          (last.text.endsWith("\n") ? "" : "\n") +
+          "[numaru: masked " +
+          total +
+          " secret-shaped value(s)]";
+      return { content };
+    });
+  },
+};

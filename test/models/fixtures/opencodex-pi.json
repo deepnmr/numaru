@@ -1,0 +1,10 @@
+{
+	"providers": {
+		"opencodex": {
+			"baseUrl": "http://127.0.0.1:1455/v1",
+			"apiKey": "opencodex-local",
+			"api": "openai-responses",
+			"models": [{ "id": "example-model", "name": "Example model", "reasoning": true, "input": ["text"], "contextWindow": 128000, "maxTokens": 16000 }]
+		}
+	}
+}

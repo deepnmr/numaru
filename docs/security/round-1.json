@@ -1,0 +1,3409 @@
+{
+  "model": "opencodex/anthropic/claude-opus-5-6",
+  "pieceCount": 164,
+  "counts": {
+    "MEDIUM": 112,
+    "LOW": 155,
+    "HIGH": 14
+  },
+  "pieces": [
+    {
+      "id": "bin__nmr#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "scripts__install__archive.mjs#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "scripts__install__engine.mjs#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "scripts__install__install.mjs#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "scripts__install__install.mjs#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__admin__cli.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__admin__doctor.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__admin__doctor.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__admin__doctor.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__admin__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__admin__models.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__admin__update-notice.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__aside__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__aside__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__ask__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__ask__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__background__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__background__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__background__index.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__background__index.ts#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__background__process.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__browser__backend.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__browser__cli.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__browser__dom.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__browser__ego.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__browser__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__browser__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 7
+    },
+    {
+      "id": "src__browser__index.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__browser__playwright.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 6
+    },
+    {
+      "id": "src__browser__playwright.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__browser__resolve.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__codetools__client.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__codetools__client.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__codetools__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__codetools__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__codetools__index.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__codetools__index.ts#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__codetools__index.ts#5",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__contract.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__contract.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__contract.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__core__private-files.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__core__secrets.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 6
+    },
+    {
+      "id": "src__core__waiting.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__delegate__agents.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__delegate__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__delegate__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__delegate__index.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__delegate__index.ts#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__delegate__worktree.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 6
+    },
+    {
+      "id": "src__features.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__flow__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__flow__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__flow__index.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__flow__plan.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__goal__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__goal__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__guard__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__guard__preset.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 6
+    },
+    {
+      "id": "src__guard__read-before-edit.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__guard__shell-rules.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__guard__shell-rules.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__image__client.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__image__client.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__image__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__instructions__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__memory__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__memory__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__models__apply.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__models__fallback.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__models__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__models__parse.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__models__sync.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__services.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__services.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__shared.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__shared.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__skills__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__todo__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__todo__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__upper__history.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__upper__history.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__upper__history.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__upper__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__upper__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__web__address.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__web__client.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__web__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__web__index.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__web__search.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__web__text.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__macos__Capture.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__macos__Capture.swift#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__macos__Channel.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__macos__InputLock.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__macos__Session.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__macos__Session.swift#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "native__screen-helper__macos__main.swift#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__macos__main.swift#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__captures.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__cli.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__index.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "src__screen__platform__launchd.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__platform__launchd.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__platform__macos.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__platform__macos.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__policy.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 4
+    },
+    {
+      "id": "src__screen__policy.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__runtime.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__runtime.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 5
+    },
+    {
+      "id": "src__screen__runtime.ts#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__runtime.ts#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__screen__schema.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__transport.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__screen__transport.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__screen__wire.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__wire.ts#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#5",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#6",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__linux__main.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__main.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__protocol.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__session.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__session.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__wayland.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#5",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#6",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__platform__linux.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#10",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#11",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#12",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#2",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#3",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#4",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 3
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#5",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#6",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#7",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#8",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#9",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 2
+    },
+    {
+      "id": "src__screen__platform__windows.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 1
+    },
+    {
+      "id": "src__screen__audit.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    },
+    {
+      "id": "src__screen__backend.ts#1",
+      "answeredBy": "opencodex/anthropic/claude-opus-5-6",
+      "stopReason": "stop",
+      "valid": true,
+      "findings": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "scripts__install__archive.mjs#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__archive.mjs#1:1",
+      "note": "fixed per repair-platform.json, entry scripts__install__archive.mjs#1:1"
+    },
+    {
+      "id": "scripts__install__archive.mjs#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__archive.mjs#1:2",
+      "note": "fixed per repair-platform.json, entry scripts__install__archive.mjs#1:2"
+    },
+    {
+      "id": "scripts__install__archive.mjs#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding scripts__install__archive.mjs#1:3",
+      "note": "open per repair-platform.json, entry scripts__install__archive.mjs#1:3"
+    },
+    {
+      "id": "scripts__install__engine.mjs#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding scripts__install__engine.mjs#1:1",
+      "note": "8ecd199: Explicit local engine bundle is executable trust input; archive extraction is private and rejects links, but no publisher authenticity anchor exists."
+    },
+    {
+      "id": "scripts__install__engine.mjs#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__engine.mjs#1:2",
+      "note": "fixed per repair-platform.json, entry scripts__install__engine.mjs#1:2"
+    },
+    {
+      "id": "scripts__install__install.mjs#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__install.mjs#1:1",
+      "note": "fixed per repair-platform.json, entry scripts__install__install.mjs#1:1"
+    },
+    {
+      "id": "scripts__install__install.mjs#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__install.mjs#1:2",
+      "note": "fixed per repair-platform.json, entry scripts__install__install.mjs#1:2"
+    },
+    {
+      "id": "scripts__install__install.mjs#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__install.mjs#1:3",
+      "note": "fixed per repair-platform.json, entry scripts__install__install.mjs#1:3"
+    },
+    {
+      "id": "scripts__install__install.mjs#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__install.mjs#1:4",
+      "note": "fixed per repair-platform.json, entry scripts__install__install.mjs#1:4"
+    },
+    {
+      "id": "scripts__install__install.mjs#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding scripts__install__install.mjs#1:5",
+      "note": "fixed per repair-platform.json, entry scripts__install__install.mjs#1:5"
+    },
+    {
+      "id": "src__admin__cli.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__admin__cli.ts#1:1",
+      "note": "closed per repair-platform.json, entry src__admin__cli.ts#1:1"
+    },
+    {
+      "id": "src__admin__cli.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__admin__cli.ts#1:2",
+      "note": "open per repair-platform.json, entry src__admin__cli.ts#1:2"
+    },
+    {
+      "id": "src__admin__doctor.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__doctor.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__admin__doctor.ts#1:1"
+    },
+    {
+      "id": "src__admin__doctor.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__doctor.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__admin__doctor.ts#1:2"
+    },
+    {
+      "id": "src__admin__doctor.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__admin__doctor.ts#1:3",
+      "note": "open per repair-platform.json, entry src__admin__doctor.ts#1:3"
+    },
+    {
+      "id": "src__admin__models.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__models.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__admin__models.ts#1:1"
+    },
+    {
+      "id": "src__admin__models.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__models.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__admin__models.ts#1:2"
+    },
+    {
+      "id": "src__admin__models.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__models.ts#1:3",
+      "note": "fixed per repair-platform.json, entry src__admin__models.ts#1:3"
+    },
+    {
+      "id": "src__admin__models.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__models.ts#1:4",
+      "note": "fixed per repair-platform.json, entry src__admin__models.ts#1:4"
+    },
+    {
+      "id": "src__admin__update-notice.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__update-notice.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__admin__update-notice.ts#1:1"
+    },
+    {
+      "id": "src__admin__update-notice.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__admin__update-notice.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__admin__update-notice.ts#1:2"
+    },
+    {
+      "id": "src__aside__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__aside__index.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__aside__index.ts#1:1"
+    },
+    {
+      "id": "src__aside__index.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__aside__index.ts#1:2",
+      "note": "fixed per repair-tools.json, entry src__aside__index.ts#1:2"
+    },
+    {
+      "id": "src__aside__index.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__aside__index.ts#1:3",
+      "note": "fixed per repair-tools.json, entry src__aside__index.ts#1:3"
+    },
+    {
+      "id": "src__aside__index.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__aside__index.ts#1:4",
+      "note": "open per repair-tools.json, entry src__aside__index.ts#1:4"
+    },
+    {
+      "id": "src__ask__index.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__ask__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__ask__index.ts#1:1"
+    },
+    {
+      "id": "src__background__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#1:1"
+    },
+    {
+      "id": "src__background__index.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__background__index.ts#1:2",
+      "note": "open per repair-tools.json, entry src__background__index.ts#1:2"
+    },
+    {
+      "id": "src__background__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#2:1",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#2:1"
+    },
+    {
+      "id": "src__background__index.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#2:2",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#2:2"
+    },
+    {
+      "id": "src__background__index.ts#2:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#2:3",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#2:3"
+    },
+    {
+      "id": "src__background__index.ts#2:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#2:4",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#2:4"
+    },
+    {
+      "id": "src__background__index.ts#2:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#2:5",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#2:5"
+    },
+    {
+      "id": "src__background__index.ts#3:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#3:1",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#3:1"
+    },
+    {
+      "id": "src__background__index.ts#3:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#3:2",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#3:2"
+    },
+    {
+      "id": "src__background__index.ts#3:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__background__index.ts#3:3",
+      "note": "open per repair-tools.json, entry src__background__index.ts#3:3"
+    },
+    {
+      "id": "src__background__index.ts#3:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__background__index.ts#3:4",
+      "note": "open per repair-tools.json, entry src__background__index.ts#3:4"
+    },
+    {
+      "id": "src__background__index.ts#4:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#4:1",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#4:1"
+    },
+    {
+      "id": "src__background__index.ts#4:2",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__background__index.ts#4:2",
+      "note": "Private 0600/0700 launch receipts separate from session plus pid===pgid verification prevent session-only forgery; same-user writer can still alter private receipt. No authenticated OS ownership proof exists in public API."
+    },
+    {
+      "id": "src__background__index.ts#4:3",
+      "severity": "LOW",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__background__index.ts#4:3",
+      "note": "closed per repair-tools.json, entry src__background__index.ts#4:3"
+    },
+    {
+      "id": "src__background__index.ts#4:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__index.ts#4:4",
+      "note": "fixed per repair-tools.json, entry src__background__index.ts#4:4"
+    },
+    {
+      "id": "src__background__process.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__background__process.ts#1:1",
+      "note": "Private 0600/0700 launch receipts separate from session plus pid===pgid verification prevent session-only forgery; same-user writer can still alter private receipt. No authenticated OS ownership proof exists in public API."
+    },
+    {
+      "id": "src__background__process.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__background__process.ts#1:2",
+      "note": "fixed per repair-tools.json, entry src__background__process.ts#1:2"
+    },
+    {
+      "id": "src__browser__cli.ts#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__cli.ts#1:1",
+      "note": "open per repair-browser.json, entry src__browser__cli.ts#1:1"
+    },
+    {
+      "id": "src__browser__dom.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__dom.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__browser__dom.ts#1:1"
+    },
+    {
+      "id": "src__browser__dom.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__dom.ts#1:2",
+      "note": "fixed per repair-browser.json, entry src__browser__dom.ts#1:2"
+    },
+    {
+      "id": "src__browser__dom.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__dom.ts#1:3",
+      "note": "fixed per repair-browser.json, entry src__browser__dom.ts#1:3"
+    },
+    {
+      "id": "src__browser__dom.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__dom.ts#1:4",
+      "note": "open per repair-browser.json, entry src__browser__dom.ts#1:4"
+    },
+    {
+      "id": "src__browser__dom.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__dom.ts#1:5",
+      "note": "fixed per repair-browser.json, entry src__browser__dom.ts#1:5"
+    },
+    {
+      "id": "src__browser__ego.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__ego.ts#1:1",
+      "note": "External limitation: only nodejs -e is documented in the authorized local ego integration. No documented stdin or script-file interface is available; no unsupported transport or real profile was used. Secrets in argv remain unresolved."
+    },
+    {
+      "id": "src__browser__ego.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__ego.ts#1:2",
+      "note": "fixed per repair-browser.json, entry src__browser__ego.ts#1:2"
+    },
+    {
+      "id": "src__browser__ego.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__ego.ts#1:3",
+      "note": "Partial repair: documented page.evaluate rechecks extracted semantics before actions and after consent; fake executable tests pass. External limitation: no documented stable handle or atomic evaluate-and-action API; positional identity remains unproven."
+    },
+    {
+      "id": "src__browser__ego.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__ego.ts#1:4",
+      "note": "open per repair-browser.json, entry src__browser__ego.ts#1:4"
+    },
+    {
+      "id": "src__browser__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#1:1"
+    },
+    {
+      "id": "src__browser__index.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#1:2",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#1:2"
+    },
+    {
+      "id": "src__browser__index.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__index.ts#1:3",
+      "note": "open per repair-browser.json, entry src__browser__index.ts#1:3"
+    },
+    {
+      "id": "src__browser__index.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__index.ts#1:4",
+      "note": "open per repair-browser.json, entry src__browser__index.ts#1:4"
+    },
+    {
+      "id": "src__browser__index.ts#2:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#2:1",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#2:1"
+    },
+    {
+      "id": "src__browser__index.ts#2:2",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#2:2",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#2:2"
+    },
+    {
+      "id": "src__browser__index.ts#2:3",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#2:3",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#2:3"
+    },
+    {
+      "id": "src__browser__index.ts#2:4",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__index.ts#2:4",
+      "note": "Partial repair: Playwright per-request policy checks schemes, file confinement, resolved addresses, and asks for private-network destinations while retaining loopback previews. External limitation: DNS resolution is not pinned to browser connections and ego offers no documented request interception; complete network policy remains unresolved."
+    },
+    {
+      "id": "src__browser__index.ts#2:5",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#2:5",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#2:5"
+    },
+    {
+      "id": "src__browser__index.ts#2:6",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__index.ts#2:6",
+      "note": "open per repair-browser.json, entry src__browser__index.ts#2:6"
+    },
+    {
+      "id": "src__browser__index.ts#2:7",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__index.ts#2:7",
+      "note": "fixed per repair-browser.json, entry src__browser__index.ts#2:7"
+    },
+    {
+      "id": "src__browser__playwright.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__playwright.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__browser__playwright.ts#1:1"
+    },
+    {
+      "id": "src__browser__playwright.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__playwright.ts#1:2",
+      "note": "Partial repair: backend denies unsupported schemes, disallows direct file opening without injected policy, and applies policy to page resource requests with service workers blocked. Local previews and approved workspace files pass. DNS pinning is not supplied by the documented browser request interface; complete rebinding protection remains an external limit."
+    },
+    {
+      "id": "src__browser__playwright.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__playwright.ts#1:3",
+      "note": "fixed per repair-browser.json, entry src__browser__playwright.ts#1:3"
+    },
+    {
+      "id": "src__browser__playwright.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__playwright.ts#1:4",
+      "note": "open per repair-browser.json, entry src__browser__playwright.ts#1:4"
+    },
+    {
+      "id": "src__browser__playwright.ts#1:5",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__playwright.ts#1:5",
+      "note": "open per repair-browser.json, entry src__browser__playwright.ts#1:5"
+    },
+    {
+      "id": "src__browser__playwright.ts#1:6",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__playwright.ts#1:6",
+      "note": "fixed per repair-browser.json, entry src__browser__playwright.ts#1:6"
+    },
+    {
+      "id": "src__browser__resolve.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__browser__resolve.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__browser__resolve.ts#1:1"
+    },
+    {
+      "id": "src__browser__resolve.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__browser__resolve.ts#1:2",
+      "note": "open per repair-browser.json, entry src__browser__resolve.ts#1:2"
+    },
+    {
+      "id": "src__codetools__client.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#1:1"
+    },
+    {
+      "id": "src__codetools__client.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#1:2"
+    },
+    {
+      "id": "src__codetools__client.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#1:3",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#1:3"
+    },
+    {
+      "id": "src__codetools__client.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#1:4",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#1:4"
+    },
+    {
+      "id": "src__codetools__client.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#1:5",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#1:5"
+    },
+    {
+      "id": "src__codetools__client.ts#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__client.ts#2:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__client.ts#2:1"
+    },
+    {
+      "id": "src__codetools__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#1:1"
+    },
+    {
+      "id": "src__codetools__index.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#1:2"
+    },
+    {
+      "id": "src__codetools__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#2:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#2:1"
+    },
+    {
+      "id": "src__codetools__index.ts#2:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__codetools__index.ts#2:2",
+      "note": "open per repair-platform.json, entry src__codetools__index.ts#2:2"
+    },
+    {
+      "id": "src__codetools__index.ts#3:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#3:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#3:1"
+    },
+    {
+      "id": "src__codetools__index.ts#3:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#3:2",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#3:2"
+    },
+    {
+      "id": "src__codetools__index.ts#3:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__codetools__index.ts#3:3",
+      "note": "open per repair-platform.json, entry src__codetools__index.ts#3:3"
+    },
+    {
+      "id": "src__codetools__index.ts#4:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__codetools__index.ts#4:1",
+      "note": "open per repair-platform.json, entry src__codetools__index.ts#4:1"
+    },
+    {
+      "id": "src__codetools__index.ts#5:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#5:1",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#5:1"
+    },
+    {
+      "id": "src__codetools__index.ts#5:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__codetools__index.ts#5:2",
+      "note": "fixed per repair-platform.json, entry src__codetools__index.ts#5:2"
+    },
+    {
+      "id": "src__core__private-files.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__private-files.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__core__private-files.ts#1:1"
+    },
+    {
+      "id": "src__core__private-files.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__private-files.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__core__private-files.ts#1:2"
+    },
+    {
+      "id": "src__core__private-files.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__core__private-files.ts#1:3",
+      "note": "open per repair-state.json, entry src__core__private-files.ts#1:3"
+    },
+    {
+      "id": "src__core__secrets.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__secrets.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__core__secrets.ts#1:1"
+    },
+    {
+      "id": "src__core__secrets.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__secrets.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__core__secrets.ts#1:2"
+    },
+    {
+      "id": "src__core__secrets.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__secrets.ts#1:3",
+      "note": "fixed per repair-state.json, entry src__core__secrets.ts#1:3"
+    },
+    {
+      "id": "src__core__secrets.ts#1:4",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__secrets.ts#1:4",
+      "note": "fixed per repair-state.json, entry src__core__secrets.ts#1:4"
+    },
+    {
+      "id": "src__core__secrets.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__core__secrets.ts#1:5",
+      "note": "fixed per repair-state.json, entry src__core__secrets.ts#1:5"
+    },
+    {
+      "id": "src__core__secrets.ts#1:6",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__core__secrets.ts#1:6",
+      "note": "open per repair-state.json, entry src__core__secrets.ts#1:6"
+    },
+    {
+      "id": "src__delegate__agents.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__agents.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__delegate__agents.ts#1:1"
+    },
+    {
+      "id": "src__delegate__agents.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__agents.ts#1:2",
+      "note": "fixed per repair-tools.json, entry src__delegate__agents.ts#1:2"
+    },
+    {
+      "id": "src__delegate__agents.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__agents.ts#1:3",
+      "note": "fixed per repair-tools.json, entry src__delegate__agents.ts#1:3"
+    },
+    {
+      "id": "src__delegate__agents.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__agents.ts#1:4",
+      "note": "fixed per repair-tools.json, entry src__delegate__agents.ts#1:4"
+    },
+    {
+      "id": "src__delegate__agents.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__agents.ts#1:5",
+      "note": "fixed per repair-tools.json, entry src__delegate__agents.ts#1:5"
+    },
+    {
+      "id": "src__delegate__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__index.ts#2:1",
+      "note": "fixed per repair-tools.json, entry src__delegate__index.ts#2:1"
+    },
+    {
+      "id": "src__delegate__index.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__index.ts#2:2",
+      "note": "fixed per repair-tools.json, entry src__delegate__index.ts#2:2"
+    },
+    {
+      "id": "src__delegate__index.ts#3:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__index.ts#3:1",
+      "note": "fixed per repair-tools.json, entry src__delegate__index.ts#3:1"
+    },
+    {
+      "id": "src__delegate__index.ts#3:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__delegate__index.ts#3:2",
+      "note": "open per repair-tools.json, entry src__delegate__index.ts#3:2"
+    },
+    {
+      "id": "src__delegate__index.ts#4:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__delegate__index.ts#4:1",
+      "note": "Explicit UI confirmation or user CLI --approve-task-merge=true now required. Public GuardService has no path-write permission API; per-path enforcement and full diff approval remain open."
+    },
+    {
+      "id": "src__delegate__index.ts#4:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__index.ts#4:2",
+      "note": "fixed per repair-tools.json, entry src__delegate__index.ts#4:2"
+    },
+    {
+      "id": "src__delegate__index.ts#4:3",
+      "severity": "LOW",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__delegate__index.ts#4:3",
+      "note": "closed per repair-tools.json, entry src__delegate__index.ts#4:3"
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__worktree.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__delegate__worktree.ts#1:1"
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__worktree.ts#1:2",
+      "note": "fixed per repair-tools.json, entry src__delegate__worktree.ts#1:2"
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__worktree.ts#1:3",
+      "note": "fixed per repair-tools.json, entry src__delegate__worktree.ts#1:3"
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:4",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__delegate__worktree.ts#1:4",
+      "note": "Git has 30 second timeout and explicit 16 MiB limit, but remains synchronous; async API conversion and streamed large patches are not implemented."
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__worktree.ts#1:5",
+      "note": "fixed per repair-tools.json, entry src__delegate__worktree.ts#1:5"
+    },
+    {
+      "id": "src__delegate__worktree.ts#1:6",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__delegate__worktree.ts#1:6",
+      "note": "fixed per repair-tools.json, entry src__delegate__worktree.ts#1:6"
+    },
+    {
+      "id": "src__flow__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#1:1"
+    },
+    {
+      "id": "src__flow__index.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#1:2",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#1:2"
+    },
+    {
+      "id": "src__flow__index.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__flow__index.ts#1:3",
+      "note": "open per repair-tools.json, entry src__flow__index.ts#1:3"
+    },
+    {
+      "id": "src__flow__index.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__flow__index.ts#1:4",
+      "note": "open per repair-tools.json, entry src__flow__index.ts#1:4"
+    },
+    {
+      "id": "src__flow__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#2:1",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#2:1"
+    },
+    {
+      "id": "src__flow__index.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#2:2",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#2:2"
+    },
+    {
+      "id": "src__flow__index.ts#3:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#3:1",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#3:1"
+    },
+    {
+      "id": "src__flow__index.ts#3:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__flow__index.ts#3:2",
+      "note": "open per repair-tools.json, entry src__flow__index.ts#3:2"
+    },
+    {
+      "id": "src__flow__index.ts#3:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__index.ts#3:3",
+      "note": "fixed per repair-tools.json, entry src__flow__index.ts#3:3"
+    },
+    {
+      "id": "src__flow__plan.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__plan.ts#1:1",
+      "note": "fixed per repair-tools.json, entry src__flow__plan.ts#1:1"
+    },
+    {
+      "id": "src__flow__plan.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__flow__plan.ts#1:2",
+      "note": "open per repair-tools.json, entry src__flow__plan.ts#1:2"
+    },
+    {
+      "id": "src__flow__plan.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__plan.ts#1:3",
+      "note": "fixed per repair-tools.json, entry src__flow__plan.ts#1:3"
+    },
+    {
+      "id": "src__flow__plan.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__plan.ts#1:4",
+      "note": "fixed per repair-tools.json, entry src__flow__plan.ts#1:4"
+    },
+    {
+      "id": "src__flow__plan.ts#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__flow__plan.ts#1:5",
+      "note": "fixed per repair-tools.json, entry src__flow__plan.ts#1:5"
+    },
+    {
+      "id": "src__goal__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__goal__index.ts#1:1",
+      "note": "Objective now escaped JSON data with authority warning. User explicitly preserves ordinary goal_set without confirmation; semantic instruction risks remain."
+    },
+    {
+      "id": "src__goal__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__goal__index.ts#2:1",
+      "note": "fixed per repair-state.json, entry src__goal__index.ts#2:1"
+    },
+    {
+      "id": "src__goal__index.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__goal__index.ts#2:2",
+      "note": "fixed per repair-state.json, entry src__goal__index.ts#2:2"
+    },
+    {
+      "id": "src__goal__index.ts#2:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__goal__index.ts#2:3",
+      "note": "open per repair-state.json, entry src__goal__index.ts#2:3"
+    },
+    {
+      "id": "src__guard__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__index.ts#1:1",
+      "note": "Direct settings writes require UI approval; shell aliases and external local processes remain outside this layer policy. No filesystem sandbox contract exposed. ee1e756에서 직접 설정 쓰기 승인을 복구하고 9af3796에서 경로 별칭도 확인한다. 셸로 직접 쓰면 승인이 없으므로 엔진 격리 대기."
+    },
+    {
+      "id": "src__guard__index.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__index.ts#1:2",
+      "note": "open per repair-state.json, entry src__guard__index.ts#1:2"
+    },
+    {
+      "id": "src__guard__index.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__index.ts#1:3",
+      "note": "open per repair-state.json, entry src__guard__index.ts#1:3"
+    },
+    {
+      "id": "src__guard__preset.ts#1:1",
+      "severity": "HIGH",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__preset.ts#1:1",
+      "note": "일부 해결, 한계 남음. cf2934a: 파일 도구 6종과 셸에 보이는 비밀 경로 거부. 일반 명령 유지. 허용된 프로그램 내부의 파일 접근 격리는 엔진 요청 9번. logs/preset81-before.log: 단위 2건·실제 엔진 1건 실패. logs/preset81-after.log: 94건·실제 엔진 2건 통과. 허용된 명령의 내부 파일 접근과 셸의 설정 직접 쓰기는 엔진 격리 대기. 밑돌 0.1.1 이후 엔진에서 구현한다."
+    },
+    {
+      "id": "src__guard__preset.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__preset.ts#1:2",
+      "note": "Private path write/edit rules added and direct user settings writes require confirmation. Engine agent-directory protection against arbitrary approved shell programs remains outside layer filesystem controls. ee1e756과 9af3796의 승인은 파일 도구에 한정한다. 셸 설정 쓰기는 엔진 격리 대기."
+    },
+    {
+      "id": "src__guard__preset.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__guard__preset.ts#1:3",
+      "note": "fixed per repair-state.json, entry src__guard__preset.ts#1:3"
+    },
+    {
+      "id": "src__guard__preset.ts#1:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__preset.ts#1:4",
+      "note": "open per repair-state.json, entry src__guard__preset.ts#1:4"
+    },
+    {
+      "id": "src__guard__preset.ts#1:5",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__preset.ts#1:5",
+      "note": "open per repair-state.json, entry src__guard__preset.ts#1:5"
+    },
+    {
+      "id": "src__guard__preset.ts#1:6",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__preset.ts#1:6",
+      "note": "open per repair-state.json, entry src__guard__preset.ts#1:6"
+    },
+    {
+      "id": "src__guard__read-before-edit.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__read-before-edit.ts#1:1",
+      "note": "Engine path resolver/exclusive-create primitive is not exposed in current local public contract. Denying every missing path breaks mandated new-file writes; requires engine API decision. ee1e756·9af3796에서 설정 경로 확인을 보완했다. 일반 파일의 배타적 생성 보장과 엔진 경로 해석 전체의 일치는 미확인."
+    },
+    {
+      "id": "src__guard__read-before-edit.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__read-before-edit.ts#1:2",
+      "note": "open per repair-state.json, entry src__guard__read-before-edit.ts#1:2"
+    },
+    {
+      "id": "src__guard__shell-rules.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__guard__shell-rules.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__guard__shell-rules.ts#1:1"
+    },
+    {
+      "id": "src__guard__shell-rules.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__guard__shell-rules.ts#1:2",
+      "note": "open per repair-state.json, entry src__guard__shell-rules.ts#1:2"
+    },
+    {
+      "id": "src__guard__shell-rules.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__guard__shell-rules.ts#2:1",
+      "note": "closed per repair-state.json, entry src__guard__shell-rules.ts#2:1"
+    },
+    {
+      "id": "src__image__client.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__image__client.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__image__client.ts#1:1"
+    },
+    {
+      "id": "src__image__client.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__image__client.ts#1:2",
+      "note": "open per repair-browser.json, entry src__image__client.ts#1:2"
+    },
+    {
+      "id": "src__image__client.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__image__client.ts#1:3",
+      "note": "fixed per repair-browser.json, entry src__image__client.ts#1:3"
+    },
+    {
+      "id": "src__image__client.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__image__client.ts#1:4",
+      "note": "fixed per repair-browser.json, entry src__image__client.ts#1:4"
+    },
+    {
+      "id": "src__image__client.ts#1:5",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__image__client.ts#1:5",
+      "note": "open per repair-browser.json, entry src__image__client.ts#1:5"
+    },
+    {
+      "id": "src__image__client.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__image__client.ts#2:1",
+      "note": "closed per repair-browser.json, entry src__image__client.ts#2:1"
+    },
+    {
+      "id": "src__image__client.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__image__client.ts#2:2",
+      "note": "fixed per repair-browser.json, entry src__image__client.ts#2:2"
+    },
+    {
+      "id": "src__image__client.ts#2:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__image__client.ts#2:3",
+      "note": "open per repair-browser.json, entry src__image__client.ts#2:3"
+    },
+    {
+      "id": "src__instructions__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__instructions__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__instructions__index.ts#1:1"
+    },
+    {
+      "id": "src__instructions__index.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__instructions__index.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__instructions__index.ts#1:2"
+    },
+    {
+      "id": "src__instructions__index.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__instructions__index.ts#1:3",
+      "note": "fixed per repair-state.json, entry src__instructions__index.ts#1:3"
+    },
+    {
+      "id": "src__instructions__index.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__instructions__index.ts#1:4",
+      "note": "fixed per repair-state.json, entry src__instructions__index.ts#1:4"
+    },
+    {
+      "id": "src__memory__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__memory__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__memory__index.ts#1:1"
+    },
+    {
+      "id": "src__memory__index.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__memory__index.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__memory__index.ts#1:2"
+    },
+    {
+      "id": "src__memory__index.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__memory__index.ts#1:3",
+      "note": "fixed per repair-state.json, entry src__memory__index.ts#1:3"
+    },
+    {
+      "id": "src__memory__index.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__memory__index.ts#1:4",
+      "note": "fixed per repair-state.json, entry src__memory__index.ts#1:4"
+    },
+    {
+      "id": "src__memory__index.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__memory__index.ts#2:1",
+      "note": "Descriptions now JSON-escaped inline data with untrusted-data warning; ordinary text output compatible. User preserves ordinary save behavior; semantic instruction risks remain."
+    },
+    {
+      "id": "src__memory__index.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__memory__index.ts#2:2",
+      "note": "fixed per repair-state.json, entry src__memory__index.ts#2:2"
+    },
+    {
+      "id": "src__memory__index.ts#2:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__memory__index.ts#2:3",
+      "note": "open per repair-state.json, entry src__memory__index.ts#2:3"
+    },
+    {
+      "id": "src__models__fallback.ts#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__models__fallback.ts#1:1",
+      "note": "open per repair-platform.json, entry src__models__fallback.ts#1:1"
+    },
+    {
+      "id": "src__models__fallback.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__fallback.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__models__fallback.ts#1:2"
+    },
+    {
+      "id": "src__models__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__index.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__models__index.ts#1:1"
+    },
+    {
+      "id": "src__models__sync.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__sync.ts#1:1",
+      "note": "fixed per repair-platform.json, entry src__models__sync.ts#1:1"
+    },
+    {
+      "id": "src__models__sync.ts#1:2",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__sync.ts#1:2",
+      "note": "fixed per repair-platform.json, entry src__models__sync.ts#1:2"
+    },
+    {
+      "id": "src__models__sync.ts#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__sync.ts#1:3",
+      "note": "fixed per repair-platform.json, entry src__models__sync.ts#1:3"
+    },
+    {
+      "id": "src__models__sync.ts#1:4",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__models__sync.ts#1:4",
+      "note": "fixed per repair-platform.json, entry src__models__sync.ts#1:4"
+    },
+    {
+      "id": "src__services.ts#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__services.ts#2:1",
+      "note": "fixed per repair-state.json, entry src__services.ts#2:1"
+    },
+    {
+      "id": "src__shared.ts#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__shared.ts#1:1",
+      "note": "open per repair-state.json, entry src__shared.ts#1:1"
+    },
+    {
+      "id": "src__skills__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__skills__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__skills__index.ts#1:1"
+    },
+    {
+      "id": "src__skills__index.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__skills__index.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__skills__index.ts#1:2"
+    },
+    {
+      "id": "src__skills__index.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__skills__index.ts#1:3",
+      "note": "fixed per repair-state.json, entry src__skills__index.ts#1:3"
+    },
+    {
+      "id": "src__todo__index.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__todo__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__todo__index.ts#1:1"
+    },
+    {
+      "id": "src__todo__index.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__todo__index.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__todo__index.ts#1:2"
+    },
+    {
+      "id": "src__todo__index.ts#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__todo__index.ts#2:1",
+      "note": "fixed per repair-state.json, entry src__todo__index.ts#2:1"
+    },
+    {
+      "id": "src__upper__history.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__history.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__upper__history.ts#1:1"
+    },
+    {
+      "id": "src__upper__history.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__history.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__upper__history.ts#1:2"
+    },
+    {
+      "id": "src__upper__history.ts#1:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__upper__history.ts#1:3",
+      "note": "open per repair-state.json, entry src__upper__history.ts#1:3"
+    },
+    {
+      "id": "src__upper__history.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__history.ts#2:1",
+      "note": "fixed per repair-state.json, entry src__upper__history.ts#2:1"
+    },
+    {
+      "id": "src__upper__history.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__history.ts#2:2",
+      "note": "fixed per repair-state.json, entry src__upper__history.ts#2:2"
+    },
+    {
+      "id": "src__upper__history.ts#2:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__upper__history.ts#2:3",
+      "note": "open per repair-state.json, entry src__upper__history.ts#2:3"
+    },
+    {
+      "id": "src__upper__history.ts#2:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__history.ts#2:4",
+      "note": "fixed per repair-state.json, entry src__upper__history.ts#2:4"
+    },
+    {
+      "id": "src__upper__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__index.ts#1:1",
+      "note": "fixed per repair-state.json, entry src__upper__index.ts#1:1"
+    },
+    {
+      "id": "src__upper__index.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__upper__index.ts#1:2",
+      "note": "fixed per repair-state.json, entry src__upper__index.ts#1:2"
+    },
+    {
+      "id": "src__web__address.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__web__address.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__web__address.ts#1:1"
+    },
+    {
+      "id": "src__web__client.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__web__client.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__web__client.ts#1:1"
+    },
+    {
+      "id": "src__web__client.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__web__client.ts#1:2",
+      "note": "open per repair-browser.json, entry src__web__client.ts#1:2"
+    },
+    {
+      "id": "src__web__index.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "closed",
+      "recordedStatus": "closed",
+      "title": "Finding src__web__index.ts#1:1",
+      "note": "closed per repair-browser.json, entry src__web__index.ts#1:1"
+    },
+    {
+      "id": "src__web__search.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__web__search.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__web__search.ts#1:1"
+    },
+    {
+      "id": "src__web__text.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__web__text.ts#1:1",
+      "note": "fixed per repair-browser.json, entry src__web__text.ts#1:1"
+    },
+    {
+      "id": "src__web__text.ts#1:2",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__web__text.ts#1:2",
+      "note": "open per repair-browser.json, entry src__web__text.ts#1:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#1:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#1:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#1:2",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#1:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#1:3",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#1:3"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#1:4",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#1:4"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#1:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#1:5",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#1:5"
+    },
+    {
+      "id": "native__screen-helper__macos__Accessibility.swift#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Accessibility.swift#2:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Accessibility.swift#2:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Action.swift#1:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Action.swift#1:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Action.swift#2:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Action.swift#2:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Action.swift#2:2",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Action.swift#2:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#2:3",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Action.swift#2:3",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Action.swift#2:3"
+    },
+    {
+      "id": "native__screen-helper__macos__Action.swift#2:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Action.swift#2:4",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Action.swift#2:4"
+    },
+    {
+      "id": "native__screen-helper__macos__Capture.swift#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Capture.swift#1:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Capture.swift#1:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Capture.swift#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Capture.swift#1:2",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Capture.swift#1:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Capture.swift#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Capture.swift#2:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Capture.swift#2:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Channel.swift#1:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding native__screen-helper__macos__Channel.swift#1:1",
+      "note": "No independent signed host identity or trusted helper UI in this unit. UID, PID, path, HMAC and same-user limits documented. Same-user independent Node session remains possible."
+    },
+    {
+      "id": "native__screen-helper__macos__InputLock.swift#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__InputLock.swift#1:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__InputLock.swift#1:1"
+    },
+    {
+      "id": "native__screen-helper__macos__InputLock.swift#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__InputLock.swift#1:2",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__InputLock.swift#1:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Session.swift#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Session.swift#2:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Session.swift#2:1"
+    },
+    {
+      "id": "native__screen-helper__macos__Session.swift#2:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Session.swift#2:2",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Session.swift#2:2"
+    },
+    {
+      "id": "native__screen-helper__macos__Session.swift#2:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__Session.swift#2:3",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__Session.swift#2:3"
+    },
+    {
+      "id": "native__screen-helper__macos__main.swift#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__macos__main.swift#1:1",
+      "note": "fixed per repair-mac61.json, entry native__screen-helper__macos__main.swift#1:1"
+    },
+    {
+      "id": "src__screen__captures.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__captures.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__captures.ts#1:1"
+    },
+    {
+      "id": "src__screen__captures.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__captures.ts#1:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__captures.ts#1:2"
+    },
+    {
+      "id": "src__screen__index.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__index.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__index.ts#1:1"
+    },
+    {
+      "id": "src__screen__index.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__index.ts#1:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__index.ts#1:2"
+    },
+    {
+      "id": "src__screen__index.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__index.ts#1:3",
+      "note": "fixed per repair-mac61.json, entry src__screen__index.ts#1:3"
+    },
+    {
+      "id": "src__screen__platform__macos.ts#1:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__platform__macos.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__platform__macos.ts#1:1"
+    },
+    {
+      "id": "src__screen__platform__macos.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__platform__macos.ts#1:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__platform__macos.ts#1:2"
+    },
+    {
+      "id": "src__screen__platform__macos.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__screen__platform__macos.ts#2:1",
+      "note": "No non-user-writable certificate or CDHash anchor available under the ad-hoc distribution model. Same-UID replacement of all trust inputs remains possible; documented."
+    },
+    {
+      "id": "src__screen__platform__macos.ts#2:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__platform__macos.ts#2:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__platform__macos.ts#2:2"
+    },
+    {
+      "id": "src__screen__policy.ts#1:1",
+      "severity": "HIGH",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#1:1"
+    },
+    {
+      "id": "src__screen__policy.ts#1:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#1:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#1:2"
+    },
+    {
+      "id": "src__screen__policy.ts#1:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#1:3",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#1:3"
+    },
+    {
+      "id": "src__screen__policy.ts#1:4",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#1:4",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#1:4"
+    },
+    {
+      "id": "src__screen__policy.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#2:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#2:1"
+    },
+    {
+      "id": "src__screen__policy.ts#2:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__policy.ts#2:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__policy.ts#2:2"
+    },
+    {
+      "id": "src__screen__runtime.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#1:1"
+    },
+    {
+      "id": "src__screen__runtime.ts#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#1:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#1:2"
+    },
+    {
+      "id": "src__screen__runtime.ts#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#2:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#2:1"
+    },
+    {
+      "id": "src__screen__runtime.ts#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#2:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#2:2"
+    },
+    {
+      "id": "src__screen__runtime.ts#2:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#2:3",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#2:3"
+    },
+    {
+      "id": "src__screen__runtime.ts#2:4",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "inapplicable",
+      "title": "Finding src__screen__runtime.ts#2:4",
+      "note": "inapplicable per repair-mac61.json, entry src__screen__runtime.ts#2:4"
+    },
+    {
+      "id": "src__screen__runtime.ts#2:5",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#2:5",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#2:5"
+    },
+    {
+      "id": "src__screen__runtime.ts#3:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#3:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#3:1"
+    },
+    {
+      "id": "src__screen__runtime.ts#3:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#3:2",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#3:2"
+    },
+    {
+      "id": "src__screen__runtime.ts#4:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__runtime.ts#4:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__runtime.ts#4:1"
+    },
+    {
+      "id": "src__screen__transport.ts#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__transport.ts#1:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__transport.ts#1:1"
+    },
+    {
+      "id": "src__screen__transport.ts#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__transport.ts#2:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__transport.ts#2:1"
+    },
+    {
+      "id": "src__screen__wire.ts#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding src__screen__wire.ts#2:1",
+      "note": "fixed per repair-mac61.json, entry src__screen__wire.ts#2:1"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#1:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#1:1"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#1:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#1:2"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#2:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#2:1"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#2:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#2:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#2:2"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#2:3",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#2:3",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#2:3"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#3:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#3:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#3:1"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#3:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#3:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#3:2"
+    },
+    {
+      "id": "native__screen-helper__linux__at.py#4:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__at.py#4:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__at.py#4:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#2:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#2:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#3:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#3:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#3:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#4:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#4:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#4:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#4:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#4:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#4:2"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#5:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#5:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#5:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#6:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#6:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#6:1"
+    },
+    {
+      "id": "native__screen-helper__linux__control.py#6:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__control.py#6:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__control.py#6:2"
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__identity.py#1:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__identity.py#1:1"
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#1:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__identity.py#1:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__identity.py#1:2"
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#2:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__identity.py#2:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__identity.py#2:1"
+    },
+    {
+      "id": "native__screen-helper__linux__identity.py#2:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__identity.py#2:2",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__identity.py#2:2"
+    },
+    {
+      "id": "native__screen-helper__linux__main.py#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__main.py#1:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__main.py#1:1"
+    },
+    {
+      "id": "native__screen-helper__linux__protocol.py#1:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__protocol.py#1:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__protocol.py#1:1"
+    },
+    {
+      "id": "native__screen-helper__linux__session.py#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding native__screen-helper__linux__session.py#1:1",
+      "note": "open per repair-linux62.json, entry native__screen-helper__linux__session.py#1:1"
+    },
+    {
+      "id": "native__screen-helper__linux__x11.py#3:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__linux__x11.py#3:1",
+      "note": "fixed per repair-linux62.json, entry native__screen-helper__linux__x11.py#3:1"
+    },
+    {
+      "id": "src__screen__platform__linux.ts#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__screen__platform__linux.ts#1:1",
+      "note": "open per repair-linux62.json, entry src__screen__platform__linux.ts#1:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#2:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#2:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#2:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#4:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#4:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#4:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#4:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#4:2",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#4:2"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#4:3",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding native__screen-helper__windows__helper.ps1#4:3",
+      "note": "open per repair-win63.json, entry native__screen-helper__windows__helper.ps1#4:3"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#5:1",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#5:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#5:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#7:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#7:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#7:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#8:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#8:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#8:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#8:2",
+      "severity": "LOW",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#8:2",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#8:2"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#9:1",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#9:1",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#9:1"
+    },
+    {
+      "id": "native__screen-helper__windows__helper.ps1#9:2",
+      "severity": "MEDIUM",
+      "status": "fixed",
+      "recordedStatus": "fixed",
+      "title": "Finding native__screen-helper__windows__helper.ps1#9:2",
+      "note": "fixed per repair-win63.json, entry native__screen-helper__windows__helper.ps1#9:2"
+    },
+    {
+      "id": "src__screen__platform__windows.ts#1:1",
+      "severity": "LOW",
+      "status": "open",
+      "recordedStatus": "open",
+      "title": "Finding src__screen__platform__windows.ts#1:1",
+      "note": "open per repair-win63.json, entry src__screen__platform__windows.ts#1:1"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+import type { FeatureModule } from "../contract.ts";
+import { isRecord } from "../core/private-files.ts";
+import { doctor, renderChecks } from "./doctor.ts";
+import { startUpdateCheck } from "./update-notice.ts";
+
+export const admin: FeatureModule = {
+  name: "admin",
+  settings: {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        updateCheck: { type: "boolean" },
+        registry: { type: "string", minLength: 1, maxLength: 2048 },
+      },
+    },
+    defaults: { updateCheck: true, registry: "https://registry.npmjs.org" },
+  },
+  setup(api, shared) {
+    let totals = { answers: 0, input: 0, output: 0 };
+    const restore = () => {
+      totals = { answers: 0, input: 0, output: 0 };
+      for (const entry of api.context().session.entries.list("numaru:usage")) {
+        if (!isRecord(entry.data)) continue;
+        const data = entry.data;
+        if (typeof data.input === "number" && typeof data.output === "number") {
+          totals.answers++;
+          totals.input += data.input;
+          totals.output += data.output;
+        }
+      }
+    };
+    api.on("session_start", (_event, context) => {
+      restore();
+      startUpdateCheck(api, shared, context);
+    });
+    api.on("message_end", (event, context) => {
+      if (event.message.role !== "assistant" || !event.message.usage) return;
+      const { input, output } = event.message.usage;
+      totals.answers++;
+      totals.input += input;
+      totals.output += output;
+      context.session.entries.append("numaru:usage", { input, output });
+    });
+    api.registerCommand("usage", {
+      description: "Show this session's answers and token usage.",
+      run(_args, context) {
+        context.ui.notify(
+          `${totals.answers} answers; input ${totals.input} tokens; output ${totals.output} tokens`,
+        );
+      },
+    });
+    api.registerCommand("doctor", {
+      description: "Check the installation and configuration.",
+      async run(_args, context) {
+        const { features } = await import("../features.ts");
+        const checks = doctor({
+          root: shared.configRoot(),
+          modules: features,
+          engine: (args) =>
+            args[0] === "--version"
+              ? `${api.engine.displayName} ${api.engine.version}`
+              : JSON.stringify({
+                  layers: [
+                    {
+                      name: api.layer.name,
+                      state: api.diagnostics().length ? "refused" : "mounted",
+                    },
+                  ],
+                }),
+        });
+        context.ui.notify(
+          renderChecks(checks),
+          checks.some((check) => check.status === "FAIL") ? "error" : "info",
+        );
+      },
+    });
+  },
+};

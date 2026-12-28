@@ -1,0 +1,21 @@
+#!/bin/sh
+# numaru-launcher-v1
+NODE=@NODE@
+ROOT=@ROOT@
+ENTRY=@ENTRY@
+case "${1-}" in
+  doctor|models|upgrade|rollback|setup|browser|screen) exec "$NODE" "$ENTRY" "$@" ;;
+  --version|-v|--help|-h|update|mcp|auth|install|remove|uninstall|list|config|layers|layer|capabilities|wake|--list-models) exec "$ROOT/libexec/nmr" "$@" ;;
+esac
+# The precise configurable age is checked by the admin command. A fresh stamp
+# avoids starting Node on the ordinary hot path.
+STAMP="$ROOT/agent/.models-sync.json"
+GATE="$ROOT/agent/.models-sync-next"
+NOW=$(date +%s)
+NEXT=0
+if [ -f "$GATE" ]; then read -r NEXT < "$GATE"; fi
+case "$NEXT" in *[!0-9]*|'') NEXT=0 ;; esac
+if [ ! -f "$ROOT/agent/models.json" ] || [ ! -f "$STAMP" ] || [ "$ROOT/agent/layer-data/numaru/settings.json" -nt "$GATE" ] || [ "$NOW" -ge "$NEXT" ]; then
+  "$NODE" "$ENTRY" models sync --auto
+fi
+exec "$ROOT/libexec/nmr" "$@"

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs before every commit: private-data scan, type check, lint. Never skip it.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+node scripts/scan-private.mjs
+bun check --no-script
+bun lint --no-script
