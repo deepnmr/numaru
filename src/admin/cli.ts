@@ -118,6 +118,7 @@ export async function main(
         break;
       }
       case "browser":
+      case "thread":
       case "screen": {
         let mod: unknown;
         try {

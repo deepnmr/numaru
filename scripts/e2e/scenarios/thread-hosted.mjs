@@ -1,0 +1,75 @@
+// A session without a terminal on the real engine: made by another session, outlives it, works by the skill it was given,
+// can be renamed and stopped, answers through a chat what it asks, copies a conversation, and ends when it has nothing to do.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { check, equal } from "../lib.mjs";
+import { rpc } from "./plan-work-verify.mjs";
+import { call, threadCommand, until } from "./thread-talks.mjs";
+
+export default async function scenario(world) {
+  world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
+  world.extraEnv = { NUMARU_THREAD_IDLE_MS: "4000" };
+  const skill = join(world.agentDir(), "skills", "night-shift");
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: night-shift\ndescription: Works at night.\n---\n\nSKILL-BODY-MARKER\n");
+  world.script([
+    { match: "^make it", toolCalls: [call("thread", { op: "create", name: "helper", skills: ["night-shift"] })] },
+    { match: "^copy it", toolCalls: [call("thread", { op: "create", name: "copy", fork_from: "helper" })] },
+    { match: "^rename it", toolCalls: [call("thread", { op: "rename", thread: "helper", name: "night helper" })] },
+    { match: "^think", toolCalls: [call("thread", { op: "set_reasoning", thread: "helper", level: "max" })] },
+    { match: "^stop it", toolCalls: [call("thread", { op: "interrupt", thread: "night helper" })] },
+    { match: "THREAD_MESSAGE.*WORK", text: "HELPER-WORKED" },
+    { match: "THREAD_MESSAGE.*LONG", toolCalls: [call("bash", { command: "sleep 60" })] },
+    { match: "THREAD_MESSAGE.*ASK", toolCalls: [call("ask", { questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue", description: "calm" }] }] })] },
+    { onTool: "thread|ask|bash", text: "result $RESULT" },
+    { text: "ok" },
+  ]);
+  const maker = await rpc(world);
+  const say = async (message) => {
+    const from = maker.events.length;
+    await maker.send("prompt", { message });
+    await maker.wait((event) => event.type === "agent_settled", from);
+    return JSON.stringify(maker.events.slice(from));
+  };
+  const helper = (name = "helper") => threadCommand(world, "list").threads.find((row) => row.name === name);
+  try {
+    const made = await say("make it");
+    check(made.includes("requested_skills"), `the session was made: ${made.slice(-1500)}`);
+    const { thread_id: id, surface, controls } = helper();
+    equal(surface, "hosted", "it has no terminal");
+    check(controls.includes("rename") && controls.includes("set_reasoning"), "it can be changed from outside");
+    equal(threadCommand(world, "send", "helper", "WORK").delivery.kind, "started", "it starts on its first message");
+    await until("it works", () => threadCommand(world, "read", id).items.some(({ content }) => content === "HELPER-WORKED"));
+    check(world.modelLog().some((row) => row.kind === "system" && row.systemPrompt.includes("SKILL-BODY-MARKER")), "it follows the skill");
+    check((await say("make it")).includes("name_conflict"), "a name is taken once");
+    check((await say("think")).includes("thinking_level_unsupported"), "the model has its say about the level");
+    check((await say("copy it")).includes("copy"), "a copy starts");
+    check(threadCommand(world, "read", "copy").items.some(({ content }) => content === "HELPER-WORKED"), "with the conversation so far");
+    await say("rename it");
+    await until("the new name shows", () => helper("night helper"));
+
+    threadCommand(world, "send", id, "LONG");
+    await until("it is busy", () => helper("night helper").state === "mid_turn");
+    await say("stop it");
+    await until("it was stopped", () => helper("night helper").state === "idle");
+
+    // What it asks can be answered from a chat.
+    const { binding } = threadCommand(world, "bind", id, "--platform", "custom", "--account", "bot", "--chat", "c1");
+    threadCommand(world, "send", id, "ASK");
+    const [question] = await until("it asks", () => helper("night helper").waiting);
+    equal(question.kind, "select", "the form of the question is known");
+    const { reply_token } = threadCommand(world, "report", id, "question", question.title, "--request-id", question.request_id, "--request-kind", question.kind);
+    equal(threadCommand(world, "answer", "--binding", binding.binding_id, "--token", reply_token, "green").error.code, "invalid_arguments", "only an option is an answer");
+    equal(threadCommand(world, "answer", "--binding", binding.binding_id, "--token", reply_token, "blue").kind, "ok", "the answer arrives");
+    await until("it goes on with the answer", () => threadCommand(world, "read", id).items.some(({ content }) => content.includes("Which colour?: Blue")));
+    equal(threadCommand(world, "answer", "--binding", binding.binding_id, "--token", reply_token, "red").error.code, "already_answered", "once");
+
+    // It outlives its maker and ends by itself.
+    await maker.close();
+    check(helper("night helper") !== undefined, "the maker is gone, the session is not");
+    await until("the idle sessions end", () => threadCommand(world, "list").threads.length === 0);
+    equal(threadCommand(world, "send", id, "later").delivery.kind, "queued_offline", "and can still be written to");
+  } finally {
+    if (maker.child.exitCode === null) await maker.close();
+  }
+}

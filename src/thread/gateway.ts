@@ -1,0 +1,302 @@
+// Everything a session can do with another one. The tools, `nmr thread` and the layers above numaru all go through here and
+// differ only in who is calling.
+import { closest, inScope, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
+import { number, text, type Row, type Store } from "./db.ts";
+import { Refused, request, type Address, type Control, type Info } from "./endpoint.ts";
+import { fail, Refusal, type Failure, type Outcome } from "./errors.ts";
+import { startHosted, type HostedRequest } from "./hosting.ts";
+import * as limits from "./limits.ts";
+import { enqueue, once, settleSend, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
+import { gone } from "./process.ts";
+import { createRelay, type HandOver } from "./relay.ts";
+import { findSaved, readFacts, readTranscript, type Item } from "./sessions.ts";
+
+export const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export interface Caller {
+  /** session:<id> or cli:<uid>. */
+  principal: string;
+  /** Id of the calling session, when it is one. */
+  session?: string | undefined;
+  /** Name shown to the receiver. */
+  actor: string;
+  cwd: string;
+  turn?: string | undefined;
+  cause?: string | undefined;
+}
+export interface Entry extends Place {
+  created_at: string | null;
+  file: string | null;
+  address?: Address;
+  info?: Info;
+  note?: string;
+}
+export interface ThreadRow {
+  thread_id: string;
+  name: string | null;
+  status: "live" | "resumable";
+  cwd: string;
+  created_at: string | null;
+  updated_at: string | null;
+  surface?: Info["surface"];
+  state?: Info["phase"];
+  turn_id?: string;
+  model?: string | null;
+  controls: Control[];
+  waiting?: Info["waiting"];
+  error_note?: string;
+}
+const row = (entry: Entry): ThreadRow => ({
+  thread_id: entry.thread_id,
+  name: entry.name ?? entry.title,
+  status: entry.status,
+  cwd: entry.cwd,
+  created_at: entry.created_at,
+  updated_at: entry.updated_at,
+  ...(entry.info ? { surface: entry.info.surface, state: entry.info.phase, turn_id: entry.info.turn_id, model: entry.info.model } : {}),
+  controls: entry.info?.controls ?? ["send", "read"],
+  ...(entry.info?.waiting.length ? { waiting: entry.info.waiting } : {}),
+  ...(entry.note ? { error_note: entry.note } : {}),
+});
+
+export interface Target {
+  thread: string;
+  all_scope?: boolean | undefined;
+}
+export interface SendInput extends Target {
+  message: string;
+  delivery?: Mode | undefined;
+  expected_turn_id?: string | undefined;
+  idempotency_key?: string | undefined;
+}
+
+export function createGateway({ agentDir, store, caller }: { agentDir: string; store: Store; caller: () => Caller }) {
+  async function entryOf(record: Row): Promise<Entry> {
+    const file = text(record.file);
+    const facts = file === null ? undefined : readFacts(file);
+    const address = { socket: String(record.socket), secret: String(record.secret) };
+    const base: Entry = {
+      thread_id: String(record.id),
+      name: facts?.name ?? text(record.name),
+      title: facts?.opening ?? null,
+      cwd: text(record.cwd) ?? "",
+      created_at: facts?.created_at ?? (record.opened_at === null ? null : new Date(Number(record.opened_at)).toISOString()),
+      updated_at: facts?.updated_at ?? null,
+      file,
+      status: "resumable",
+    };
+    try {
+      const info = await request<Info>(address, "info");
+      if (info.thread_id !== base.thread_id) throw new Error("Another session answers there.");
+      return { ...base, name: info.name ?? base.name, cwd: info.cwd, file: info.file, status: "live", address, info };
+    } catch (error) {
+      const pid = number(record.pid);
+      const dead = pid !== null && (await gone({ pid, started: text(record.started) }));
+      // A crash leaves its row behind. It is shown for a day, as long as messages wait, and then forgotten.
+      if (dead && Number(record.opened_at) < store.now() - limits.messageLifeMs)
+        await store.write((tx) => tx.run("UPDATE sessions SET socket = NULL, secret = NULL WHERE id = ? AND holder IS ?", base.thread_id, record.holder!));
+      return { ...base, note: dead ? "The process of this session ended without closing it." : `Not answering: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+  const open = async (): Promise<Entry[]> => Promise.all((await store.read((tx) => tx.all("SELECT * FROM sessions WHERE socket IS NOT NULL"))).map(entryOf));
+  async function openById(id: string): Promise<Entry | undefined> {
+    const record = await store.read((tx) => tx.one("SELECT * FROM sessions WHERE id = ? AND socket IS NOT NULL", id));
+    return record && entryOf(record);
+  }
+  const scopeOf = (all?: boolean): Scope => ({ cwd: caller().cwd, all: all === true });
+
+  /** A session by address, running or only saved. An id is looked up directly; asking every session is for names. */
+  async function find({ thread, all_scope }: Target): Promise<Entry> {
+    const { session } = caller();
+    if (thread === "self" && session === undefined) throw new Refusal("caller_context_missing", "Only a session can call itself self.");
+    const address = thread === "self" ? session! : thread;
+    const scope = scopeOf(all_scope || address === session);
+    const direct = await openById(address);
+    const running = direct ? [direct] : await open();
+    let found = resolve(running, address, scope);
+    if (found.kind === "error" && !direct) {
+      // A saved session with this very id wins over another one that merely carries it as a name.
+      const known = new Set(running.map((entry) => entry.thread_id));
+      const saved = findSaved(agentDir, address, scope.all ? undefined : workspaceFolders(scope.cwd), found.error.code !== "not_found")
+        .filter(({ id }) => !known.has(id))
+        .map((facts): Entry => ({ ...facts, thread_id: facts.id, title: facts.opening, status: "resumable" }));
+      if (saved.length > 0) found = resolve(saved, address, scope);
+    }
+    if (found.kind === "error") throw new Failed(found);
+    return found.place;
+  }
+  /** A running session that accepts this control, ready to be asked. */
+  async function running(target: Target, control: Control): Promise<Entry & { address: Address; info: Info }> {
+    const entry = await find(target);
+    if (!entry.address || !entry.info) throw new Refusal("not_resumable", `Session ${entry.thread_id} is not open${entry.note ? `: ${entry.note}` : "."}`);
+    if (!entry.info.controls.includes(control))
+      throw new Refusal("unsupported", `A session in a terminal does not accept ${control} from outside.`, { controls: entry.info.controls }, "Ask the user to do it in that terminal (/name for the name, shift+tab for the thinking level).");
+    return entry as Entry & { address: Address; info: Info };
+  }
+  const ask = async <T>({ address, thread_id }: Entry & { address: Address }, type: string, data: Record<string, unknown> = {}): Promise<T> => {
+    try {
+      return await request<T>(address, type, data, limits.requestMs);
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      throw new Refusal("host_unavailable", `Session ${thread_id} did not answer: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  async function deliver(send: SendRequest, entry: Entry): Promise<Sent> {
+    if (send.mode === "steer" && !entry.address) return fail("turn_conflict", "The session is not open, so it has no turn to steer.");
+    const written = await enqueue(store, send);
+    if ("settled" in written) return written.settled;
+    let reached = entry.address !== undefined;
+    if (entry.address)
+      try {
+        await request(entry.address, "wake", { deliveries: [written.fresh] }, limits.requestMs);
+      } catch {
+        // The message is safe in the store; the session finds it by itself or at its next start.
+        reached = false;
+      }
+    return settleSend(store, send, written.fresh, !reached);
+  }
+  const relay = createRelay(store, {
+    async hand(session, answer): Promise<HandOver> {
+      const entry = await openById(session);
+      if (!entry?.address) throw new Error(entry?.note ?? "It is not open.");
+      return request<HandOver>(entry.address, "answer", answer, limits.requestMs);
+    },
+    send: async (send) => deliver(send, await find({ thread: send.target, all_scope: true })),
+  });
+
+  async function sendTo(entry: Entry, input: SendInput): Promise<Sent> {
+    const mode = input.delivery ?? "auto";
+    if (input.message.trim() === "") return fail("invalid_arguments", "The message is empty.");
+    if (Buffer.byteLength(input.message) > limits.backlogBytes) return fail("message_too_large", `A message may have at most ${limits.backlogBytes} bytes.`);
+    if (mode === "steer" && !/^\d{1,15}$/.test(input.expected_turn_id ?? "")) return fail("invalid_arguments", "Steering needs expected_turn_id: the turn_id that thread op list shows for the session.");
+    const { principal, session, actor, turn, cause } = caller();
+    const origin: Origin = session === undefined ? { platform: "cli", account: actor, chat: "@cli", thread: "@chat", message: "-" } : { session };
+    return deliver(
+      {
+        sender: { principal, node: session ?? principal, actor, origin, turn, cause },
+        target: entry.thread_id,
+        body: input.message,
+        mode,
+        expected_turn: mode === "steer" ? Number(input.expected_turn_id) : undefined,
+        key: input.idempotency_key ?? `call:${crypto.randomUUID()}`,
+      },
+      entry,
+    );
+  }
+  const sessionId = async (address: string | undefined, all?: boolean): Promise<string> => {
+    const { session } = caller();
+    if (session !== undefined && (address === undefined || address === "self" || address === session)) return session;
+    if (address === undefined) throw new Refusal("caller_context_missing", "Name the session.");
+    return (await find({ thread: address, all_scope: all })).thread_id;
+  };
+
+  return {
+    store,
+    relay,
+    sessionId,
+    async list(all?: boolean): Promise<Outcome<{ threads: ThreadRow[]; scope: "workspace" | "all" }>> {
+      const entries = inScope(await open(), scopeOf(all));
+      entries.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || a.thread_id.localeCompare(b.thread_id));
+      return { kind: "ok", threads: entries.map(row), scope: all ? "all" : "workspace" };
+    },
+    async read(input: Target & { cursor?: string | undefined; max_bytes?: number | undefined }): Promise<
+      Outcome<{ thread_id: string; name: string | null; items: Item[]; truncated: boolean; next_cursor?: string; source: "live" | "saved"; error_note?: string }>
+    > {
+      const entry = await find(input);
+      const part = entry.file === null ? { kind: "ok" as const, items: [], truncated: false } : await readTranscript(entry.file, input);
+      if (part.kind === "error") return part;
+      return { ...part, thread_id: entry.thread_id, name: entry.name ?? entry.title, source: entry.info ? "live" : "saved", ...(entry.note ? { error_note: entry.note } : {}) };
+    },
+    send: async (input: SendInput): Promise<Sent> => sendTo(await find(input), input),
+    async handoff(input: SendInput & { match?: "exact" | "fuzzy" | undefined }): Promise<Outcome<{ thread: ThreadRow; resolved_by: "exact" | "fuzzy" } & Omit<Extract<Sent, { kind: "ok" }>, "kind">>> {
+      let entry: Entry;
+      if (input.match === "fuzzy") {
+        const found = closest(inScope(await open(), scopeOf(input.all_scope)).filter((place) => place.thread_id !== caller().session), input.thread);
+        if (found.kind === "error") return found;
+        entry = found.place;
+      } else entry = await find(input);
+      const sent = await sendTo(entry, input);
+      return sent.kind === "ok" ? { ...sent, thread: row(entry), resolved_by: input.match ?? "exact" } : sent;
+    },
+    async interrupt(input: Target & { turn_id?: string | undefined }): Promise<Outcome<{ thread_id: string; interrupted: boolean; turn_id?: string }>> {
+      const entry = await running(input, "interrupt");
+      if (input.turn_id !== undefined && entry.info.phase !== "idle" && entry.info.turn_id !== input.turn_id) return fail("turn_conflict", "The session is already in another turn.", { turn_id: entry.info.turn_id });
+      const { interrupted } = await ask<{ interrupted: boolean }>(entry, "interrupt");
+      return { kind: "ok", thread_id: entry.thread_id, interrupted, ...(interrupted ? { turn_id: entry.info.turn_id } : {}) };
+    },
+    rename: (input: Target & { name: string; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; name: string }>(store, caller().principal, "rename", input.idempotency_key, input, async () => {
+        const name = input.name.trim();
+        if (name === "") return fail("invalid_arguments", "The new name is empty.");
+        const entry = await running(input, "rename");
+        const others = inScope(await open(), scopeOf(input.all_scope)).filter((place) => place.thread_id !== entry.thread_id);
+        const taken = resolve(others, name, { cwd: "", all: true });
+        if (taken.kind === "ok" || taken.error.code === "ambiguous_target") return fail("name_conflict", `Another session is already called "${name}".`);
+        await ask(entry, "rename", { name });
+        return { kind: "ok", thread_id: entry.thread_id, name };
+      }),
+    setModel: (input: Target & { model: string; provider?: string | undefined; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; model: { provider: string; id: string } }>(store, caller().principal, "set_model", input.idempotency_key, input, async () => {
+        const wanted = input.model.trim().toLowerCase();
+        if (wanted === "") return fail("invalid_arguments", "The model is empty.");
+        const entry = await running(input, "set_model");
+        const all = await ask<{ provider: string; id: string }[]>(entry, "models");
+        const known = all.filter(({ provider }) => input.provider === undefined || provider.toLowerCase() === input.provider.trim().toLowerCase());
+        const full = ({ provider, id }: { provider: string; id: string }) => `${provider}/${id}`;
+        const hits = [
+          known.filter((model) => full(model).toLowerCase() === wanted),
+          known.filter((model) => model.id.toLowerCase() === wanted),
+          known.filter((model) => model.id.toLowerCase().includes(wanted)),
+        ].find((found) => found.length > 0);
+        if (!hits) return fail("model_not_found", `The session has no model that matches "${input.model}".`, { available: all.slice(0, 20).map(full) }, "Use one of the available models.");
+        if (hits.length > 1) return fail("model_ambiguous", `${hits.length} models match "${input.model}".`, { candidates: hits.slice(0, 10).map(full) }, "Give the model as provider/id.");
+        const [model] = hits as [{ provider: string; id: string }];
+        await ask(entry, "set_model", model);
+        return { kind: "ok", thread_id: entry.thread_id, model: { provider: model.provider, id: model.id } };
+      }),
+    setReasoning: (input: Target & { level: string; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; level: string }>(store, caller().principal, "set_reasoning", input.idempotency_key, input, async () => {
+        const entry = await running(input, "set_reasoning");
+        const supported = await ask<string[]>(entry, "levels");
+        if (!supported.includes(input.level)) return fail("thinking_level_unsupported", `The model of this session cannot think at level ${input.level}.`, { supported }, "Choose a supported level.");
+        await ask(entry, "set_reasoning", { level: input.level });
+        return { kind: "ok", thread_id: entry.thread_id, level: input.level };
+      }),
+    create: (input: { name?: string | undefined; cwd?: string | undefined; fork_from?: string | undefined; skills?: readonly string[] | undefined; idempotency_key?: string | undefined }, start: Omit<HostedRequest, "cwd" | "name" | "fork" | "skills">) =>
+      once<{ thread: ThreadRow; requested_skills?: string[] }>(store, caller().principal, "create", input.idempotency_key, input, async () => {
+        if (process.platform === "win32") return fail("unsupported", "Sessions cannot reach each other on Windows yet.");
+        const { name } = input;
+        const skills = [...new Set(input.skills ?? [])];
+        const wrong = skills.filter((skill) => !/^[a-z0-9][a-z0-9-]{0,63}$/.test(skill));
+        if (wrong.length > 0) return fail("invalid_arguments", `These are not names of skills: ${wrong.join(", ")}.`, { invalid: wrong });
+        if (name !== undefined) {
+          const taken = resolve(await open(), name, { cwd: "", all: true });
+          if (taken.kind === "ok" || taken.error.code === "ambiguous_target") return fail("name_conflict", `A session is already called "${name}".`, undefined, "Use that session by its thread_id, or choose another name.");
+          if (taken.error.code === "invalid_arguments") return taken;
+        }
+        const fork = input.fork_from === undefined ? undefined : await find({ thread: input.fork_from, all_scope: true });
+        if (fork && !fork.file) return fail("not_resumable", "That session has nothing saved yet to continue from.");
+        const id = await startHosted({ ...start, cwd: input.cwd ?? caller().cwd, name: name?.trim(), fork: fork?.file ?? undefined, skills }, async (thread) => (await openById(thread))?.info !== undefined);
+        const entry = await openById(id);
+        if (!entry?.info) return fail("host_unavailable", "The new session closed right after its start.");
+        return { kind: "ok", thread: row(entry), ...(skills.length > 0 ? { requested_skills: skills } : {}) };
+      }),
+    /** Tells a running session to look into the store. False when it cannot be reached. */
+    async wake(id: string): Promise<boolean> {
+      const entry = await openById(id);
+      if (!entry?.address) return false;
+      return request(entry.address, "wake", {}).then(
+        () => true,
+        () => false,
+      );
+    },
+  };
+}
+export type Gateway = ReturnType<typeof createGateway>;
+
+/** Carries a failure that was already put into words. */
+class Failed extends Refusal {
+  constructor({ error }: Failure) {
+    super(error.code, error.message, error.details, error.next_action);
+  }
+}

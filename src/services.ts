@@ -259,6 +259,82 @@ export interface SessionsService {
 	result(name: string): string | undefined;
 }
 
+export type ThreadOutcome<T> = ({ kind: "ok" } & T) | { kind: "error"; error: { code: string; message: string; next_action: string; details?: Record<string, unknown> } };
+/** The person behind a chat message, as the connecting program vouches for them. */
+export interface ThreadAuthor {
+	platform_user_id: string;
+	display: string;
+	user_id?: string;
+}
+interface ThreadScope {
+	/** Sessions of every workspace instead of only the present one. */
+	all_scope?: boolean | undefined;
+}
+interface ThreadKey {
+	/** A repeated call with the same key gets the first result. */
+	idempotency_key?: string | undefined;
+}
+
+/**
+ * Service name: "threads". The user's other sessions, and chats bound to a session. Nothing is thrown for a refusal:
+ * every call answers with data. The fields are those of `nmr thread ... --json`.
+ */
+export interface ThreadsService {
+	list(input?: ThreadScope): Promise<ThreadOutcome<{ threads: object[] }>>;
+	read(input: ThreadScope & { thread: string; max_bytes?: number | undefined; cursor?: string | undefined }): Promise<ThreadOutcome<{ thread_id: string; items: { seq: number; role: string; content: string }[]; truncated: boolean; next_cursor?: string }>>;
+	/** With `binding_id` the text comes from the bound chat and `idempotency_key` is the id of the chat's event. */
+	send(
+		input: ThreadScope &
+			ThreadKey & {
+				thread?: string | undefined;
+				text: string;
+				mode?: "auto" | "steer" | "follow_up" | undefined;
+				expected_turn_id?: string | undefined;
+				binding_id?: string | undefined;
+				author?: ThreadAuthor | undefined;
+			},
+	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean }>>;
+	bind(
+		input: ThreadScope &
+			ThreadKey & {
+				session: string;
+				platform: string;
+				account_id: string;
+				chat_id: string;
+				thread_id?: string | undefined;
+				root_message_id?: string | undefined;
+				progress_message_id?: string | undefined;
+				direction?: { inbound: boolean; outbound: boolean } | undefined;
+				inbound_mode?: string | undefined;
+				outbound_events?: readonly string[] | undefined;
+				policy_id?: string | undefined;
+				/** null: until it is unbound. */
+				ttl_seconds?: number | null | undefined;
+			},
+	): Promise<ThreadOutcome<{ binding: { binding_id: string; revision: number }; deduplicated: boolean }>>;
+	unbind(input: ThreadKey & { binding_id: string; expected_revision: number }): Promise<ThreadOutcome<{ already_closed: boolean; in_flight: string[] }>>;
+	rebind(input: ThreadScope & ThreadKey & { binding_id: string; expected_revision: number; session: string }): Promise<ThreadOutcome<{ closed: string[] }>>;
+	bindings(
+		input?: ThreadScope & {
+			session?: string | undefined;
+			platform?: string | undefined;
+			account_id?: string | undefined;
+			chat_id?: string | undefined;
+			thread_id?: string | undefined;
+			status?: string | undefined;
+			cursor?: string | undefined;
+			limit?: number | undefined;
+		},
+	): Promise<ThreadOutcome<{ bindings: { binding_id: string; revision: number }[]; next_cursor: string | null }>>;
+	report(
+		input: ThreadScope & ThreadKey & { session: string; kind: string; text: string; binding_id?: string | undefined; request_id?: string | undefined; request_kind?: string | undefined },
+	): Promise<ThreadOutcome<{ binding_id: string; cursor: number | null; reply_token: string | null; armed: boolean }>>;
+	outbox(input: { binding_id: string; after_cursor?: number | undefined; limit?: number | undefined }): Promise<ThreadOutcome<{ rows: { cursor: number; event: string; text: string; reply_token: string | null }[]; next_cursor: number; acked_cursor: number }>>;
+	/** Call it after the row was posted: what is acknowledged is not handed out again. */
+	ack(input: { binding_id: string; cursor: number; provider_message_id?: string | undefined }): Promise<ThreadOutcome<{ acked_cursor: number; changed: boolean }>>;
+	answer(input: { binding_id: string; reply_token: string; answer: string; author?: ThreadAuthor | undefined }): Promise<ThreadOutcome<{ cursor: number; session_durable_id: string }>>;
+}
+
 /** Service name: "sessionModel". */
 export interface SessionModelService {
 	current(): ModelRef | undefined;

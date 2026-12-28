@@ -1,0 +1,90 @@
+// Two sessions on the real engine that talk: started from idle, queued behind a turn, kept for a closed session and
+// delivered once at its next start, read by the other side, and no reply in a circle.
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { check, cleanEnv, equal, repoRoot } from "../lib.mjs";
+import { rpc } from "./plan-work-verify.mjs";
+
+export const call = (name, args) => ({ name, arguments: args });
+/** `nmr thread` without an installation. */
+export function threadCommand(world, ...args) {
+  const code = `import { main } from ${JSON.stringify(join(repoRoot, "src/admin/cli.ts"))}; await main(process.argv.slice(1), ${JSON.stringify(join(world.home, ".numaru"))});`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code, "--", "thread", ...args, "--json"], { cwd: world.work, env: cleanEnv(world.home), encoding: "utf8" });
+  check(run.stdout.trim().split("\n").length === 1, `one JSON line: ${run.stdout}${run.stderr}`);
+  equal(run.stderr, "", "nothing on stderr");
+  return { status: run.status, ...JSON.parse(run.stdout.startsWith("[") ? `{"threads":${run.stdout}}` : run.stdout) };
+}
+export const custom = (client, words) =>
+  client.events.filter((event) => event.type === "message_end" && event.message?.role === "custom" && JSON.stringify(event.message).includes(words));
+export async function until(what, done) {
+  for (let at = 0; at < 300; at++) {
+    const value = await done();
+    if (value) return value;
+    await new Promise((next) => setTimeout(next, 100));
+  }
+  throw new Error(`check failed: ${what} did not happen`);
+}
+
+export default async function scenario(world) {
+  world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
+  world.script([
+    { match: "^tell (\\S+) (.+)$", times: 9, toolCalls: [call("thread", { op: "send", thread: "$1", message: "$2" })] },
+    { match: "^be busy", toolCalls: [call("bash", { command: "sleep 3" })] },
+    { match: "THREAD_MESSAGE.*REPLY-PLEASE", times: 1, toolCalls: [call("thread", { op: "send", thread: "alpha", message: "CIRCLE" })] },
+    { onTool: "thread", text: "result $RESULT" },
+    { onTool: "bash", text: "no longer busy" },
+    { match: "THREAD_MESSAGE.*(ONE|TWO|THREE)", text: "HEARD-$1" },
+    { text: "ok" },
+  ]);
+  const alpha = await rpc(world, ["--name", "alpha"]);
+  let beta = await rpc(world, ["--name", "beta"]);
+  try {
+    await alpha.send("prompt", { message: "hello" });
+    await beta.send("prompt", { message: "hello" });
+    const listed = await until("both sessions listed with their names", () => {
+      const { threads } = threadCommand(world, "list");
+      return threads.length === 2 && threads.every(({ state, name }) => state === "idle" && ["alpha", "beta"].includes(name)) && threads;
+    });
+    const betaId = listed.find(({ name }) => name === "beta").thread_id;
+
+    await alpha.send("prompt", { message: "tell beta ONE" });
+    await until("beta answers", () => JSON.stringify(beta.events).includes("HEARD-ONE"));
+    const [first] = custom(beta, "THREAD_MESSAGE");
+    check(first.message.content.includes("source=agent actor=alpha"), `the header names the sender: ${first.message.content}`);
+    const read = threadCommand(world, "read", "beta");
+    check(read.items.some(({ role, content }) => role === "assistant" && content === "HEARD-ONE"), "the answer can be read");
+
+    // Behind a running turn, and once.
+    await beta.send("prompt", { message: "be busy" });
+    await beta.wait((event) => event.type === "tool_execution_start");
+    equal(threadCommand(world, "send", "beta", "TWO").delivery.kind, "queued", "waits for the turn");
+    equal(custom(beta, "TWO").length, 0, "not in the middle of it");
+    await until("beta takes the second", () => JSON.stringify(beta.events).includes("HEARD-TWO"));
+    equal(custom(beta, "TWO").length, 1, "delivered once");
+
+    // A reply to the sender is refused; the sender reads instead.
+    await alpha.send("prompt", { message: "tell beta REPLY-PLEASE" });
+    await until("the circle is refused", () => JSON.stringify(beta.events).includes("loop_detected"));
+    equal(custom(alpha, "CIRCLE").length, 0, "nothing came back");
+
+    // A session that was killed gets its message at the next start.
+    beta.child.kill("SIGKILL");
+    await new Promise((done) => beta.child.once("close", done));
+    const offline = threadCommand(world, "send", "beta", "THREE", "--idempotency-key", "k3");
+    equal(offline.delivery.kind, "queued_offline", "kept for the next start");
+    equal(threadCommand(world, "send", "beta", "THREE", "--idempotency-key", "k3").deduplicated, true, "the same key sends nothing new");
+    beta = await rpc(world, ["--session", betaId]);
+    await until("beta hears it after the restart", () => JSON.stringify(beta.events).includes("HEARD-THREE"));
+    await new Promise((done) => setTimeout(done, 1500));
+    equal(custom(beta, "THREE").length, 1, "once");
+    equal(custom(beta, "ONE").length, 0, "old messages are not delivered again");
+
+    const missing = threadCommand(world, "send", "nobody", "x");
+    equal([missing.status, missing.error.code], [1, "not_found"], "unknown session");
+    equal(threadCommand(world, "send", "beta").status, 2, "wrong usage");
+  } finally {
+    await alpha.close();
+    await beta.close();
+  }
+  equal(threadCommand(world, "list").threads, [], "closed sessions are gone from the list");
+}

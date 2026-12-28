@@ -1,0 +1,209 @@
+// nmr thread: the same operations from a shell, a script or a program that connects a chat.
+// Exit codes: 0 done, 1 refused (see error.code), 2 wrong usage, 3 no session answered where one was needed, 4 not possible
+// on this system, 5 an error of numaru itself.
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import type { ThreadAuthor, ThreadOutcome } from "../services.ts";
+import { createClient } from "./client.ts";
+import { openStore } from "./db.ts";
+import { fail } from "./errors.ts";
+
+const usage = `Usage:
+  nmr thread list [--all-scope]
+  nmr thread send <session> <text> [--mode auto|steer|follow_up] [--expected-turn <n>]
+  nmr thread send --binding <id> [<session>] <text> [--mode auto|follow_up] [--author-id <id> --author-name <name> [--author-user-id <id>]]
+  nmr thread read <session> [--max-bytes <n>] [--cursor <c>]
+  nmr thread bind <session> --platform <p> --account <id> --chat <id> [--thread <id>] [--root-message <id>] [--progress-message <id>]
+                  [--direction in|out|both] [--inbound-mode auto|follow_up] [--events <a,b>] [--policy <id>] [--ttl <seconds>|none]
+  nmr thread unbind <binding> --revision <n>
+  nmr thread rebind <binding> <session> --revision <n>
+  nmr thread bindings [--session <s>] [--platform <p>] [--account <id>] [--chat <id>] [--thread <id>] [--status <s>] [--cursor <c>] [--limit <n>]
+  nmr thread report <session> <milestone|report|question|completion> <text> [--binding <id>] [--request-id <id>] [--request-kind <kind>]
+  nmr thread answer --binding <id> --token <reply token> <text> [--author-id <id> --author-name <name> [--author-user-id <id>]]
+  nmr thread outbox <binding> [--after <cursor>] [--limit <n>] [--ack]
+  nmr thread ack <binding> <cursor> [--provider-message-id <id>]
+Every command takes --json. Commands that name a session take --all-scope; those that change something take --idempotency-key <key>.`;
+
+class Usage extends Error {}
+type Values = Record<string, string | boolean | undefined>;
+const text = { type: "string" } as const;
+const flag = { type: "boolean" } as const;
+const named = { "all-scope": flag };
+const keyed = { "idempotency-key": text };
+const author = { "author-id": text, "author-name": text, "author-user-id": text };
+const place = { platform: text, account: text, chat: text, thread: text };
+const commands: Record<string, { options: ParseArgsOptionsConfig; words: [number, number]; needs?: string[] }> = {
+  list: { options: named, words: [0, 0] },
+  send: { options: { ...named, ...keyed, ...author, mode: text, "expected-turn": text, binding: text }, words: [1, 2] },
+  read: { options: { ...named, "max-bytes": text, cursor: text }, words: [1, 1] },
+  bind: {
+    options: { ...named, ...keyed, ...place, "root-message": text, "progress-message": text, direction: text, "inbound-mode": text, events: text, policy: text, ttl: text },
+    words: [1, 1],
+    needs: ["platform", "account", "chat"],
+  },
+  unbind: { options: { ...keyed, revision: text }, words: [1, 1], needs: ["revision"] },
+  rebind: { options: { ...named, ...keyed, revision: text }, words: [2, 2], needs: ["revision"] },
+  bindings: { options: { ...named, ...place, session: text, status: text, cursor: text, limit: text }, words: [0, 0] },
+  report: { options: { ...named, ...keyed, binding: text, "request-id": text, "request-kind": text }, words: [3, 3] },
+  answer: { options: { ...author, binding: text, token: text }, words: [1, 1], needs: ["binding", "token"] },
+  outbox: { options: { after: text, limit: text, ack: flag }, words: [1, 1] },
+  ack: { options: { "provider-message-id": text }, words: [2, 2] },
+};
+
+function numberOf(name: string, value: string | boolean | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) throw new Usage(`${name} must be a whole number.`);
+  return Number(value);
+}
+function pick(name: string, value: string | boolean | undefined, allowed: readonly string[]): string | undefined {
+  if (value !== undefined && !allowed.includes(String(value))) throw new Usage(`${name} must be one of: ${allowed.join(", ")}.`);
+  return value as string | undefined;
+}
+function authorOf(values: Values): ThreadAuthor | undefined {
+  const { "author-id": id, "author-name": display, "author-user-id": user } = values as Record<string, string | undefined>;
+  if (id === undefined && display === undefined && user === undefined) return undefined;
+  if (id === undefined || display === undefined) throw new Usage("--author-id and --author-name belong together.");
+  return { platform_user_id: id, display, ...(user === undefined ? {} : { user_id: user }) };
+}
+/** Leaves out what was not given, so that defaults apply. */
+const given = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+
+function prepare(args: string[]): (threads: ReturnType<typeof createClient>) => Promise<ThreadOutcome<object>> {
+  const [name = "", ...rest] = args;
+  const command = commands[name];
+  if (!command) throw new Usage(name ? `Unknown command: ${name}` : "Name a command.");
+  let parsed: { values: Values; positionals: string[] };
+  try {
+    parsed = parseArgs({ args: rest, options: { json: flag, ...command.options }, allowPositionals: true }) as typeof parsed;
+  } catch (error) {
+    throw new Usage(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals: words } = parsed;
+  if (words.length < command.words[0] || words.length > command.words[1]) throw new Usage(`Wrong number of arguments for ${name}.`);
+  for (const need of command.needs ?? []) if (values[need] === undefined) throw new Usage(`${name} needs --${need}.`);
+  const value = values as Record<string, string | undefined>;
+  const all_scope = values["all-scope"] === true;
+  const idempotency_key = value["idempotency-key"];
+  const chat = { platform: value.platform, account_id: value.account, chat_id: value.chat, thread_id: value.thread };
+  const revision = () => numberOf("--revision", value.revision)!;
+  switch (name) {
+    case "list":
+      return (threads) => threads.list({ all_scope });
+    case "read":
+      return (threads) => threads.read(given({ thread: words[0]!, all_scope, max_bytes: numberOf("--max-bytes", value["max-bytes"]), cursor: value.cursor }));
+    case "send": {
+      const bound = value.binding !== undefined;
+      const body = words.at(-1)!;
+      const who = authorOf(values);
+      const mode = pick("--mode", value.mode, bound ? ["auto", "follow_up"] : ["auto", "steer", "follow_up"]) as "auto" | undefined;
+      if (body.trim() === "") throw new Usage("The text is empty.");
+      if (bound ? value["expected-turn"] !== undefined : words.length < 2) throw new Usage(bound ? "A message through a binding never steers." : "send needs a session and a text.");
+      if (!bound && who) throw new Usage("--author-* needs --binding.");
+      const turn = numberOf("--expected-turn", value["expected-turn"]);
+      return (threads) =>
+        threads.send(
+          given({ thread: words.length > 1 ? words[0] : undefined, text: body, mode, expected_turn_id: turn === undefined ? undefined : String(turn), binding_id: value.binding, author: who, all_scope, idempotency_key }),
+        );
+    }
+    case "bind": {
+      const way = pick("--direction", value.direction, ["in", "out", "both"]) ?? "both";
+      return (threads) =>
+        threads.bind(
+          given({
+            ...chat,
+            platform: value.platform!,
+            account_id: value.account!,
+            chat_id: value.chat!,
+            session: words[0]!,
+            root_message_id: value["root-message"],
+            progress_message_id: value["progress-message"],
+            direction: { inbound: way !== "out", outbound: way !== "in" },
+            inbound_mode: value["inbound-mode"],
+            outbound_events: value.events?.split(",").map((event) => event.trim()),
+            policy_id: value.policy,
+            ttl_seconds: value.ttl === "none" ? null : numberOf("--ttl", value.ttl),
+            all_scope,
+            idempotency_key,
+          }),
+        );
+    }
+    case "unbind": {
+      const expected_revision = revision();
+      return (threads) => threads.unbind(given({ binding_id: words[0]!, expected_revision, idempotency_key }));
+    }
+    case "rebind": {
+      const expected_revision = revision();
+      return (threads) => threads.rebind(given({ binding_id: words[0]!, session: words[1]!, expected_revision, all_scope, idempotency_key }));
+    }
+    case "bindings": {
+      const limit = numberOf("--limit", value.limit);
+      return (threads) => threads.bindings(given({ ...chat, session: value.session, status: value.status, cursor: value.cursor, limit, all_scope }));
+    }
+    case "report":
+      return (threads) =>
+        threads.report(given({ session: words[0]!, kind: words[1]!, text: words[2]!, binding_id: value.binding, request_id: value["request-id"], request_kind: value["request-kind"], all_scope, idempotency_key }));
+    case "answer": {
+      const who = authorOf(values);
+      return (threads) => threads.answer(given({ binding_id: value.binding!, reply_token: value.token!, answer: words[0]!, author: who }));
+    }
+    case "outbox": {
+      const after_cursor = numberOf("--after", value.after);
+      const limit = numberOf("--limit", value.limit);
+      return async (threads) => {
+        const read = await threads.outbox(given({ binding_id: words[0]!, after_cursor, limit }));
+        if (read.kind === "error" || values.ack !== true || read.rows.length === 0) return read;
+        const acked = await threads.ack({ binding_id: words[0]!, cursor: read.next_cursor });
+        return acked.kind === "error" ? acked : { ...read, acked: true };
+      };
+    }
+    default: {
+      const cursor = numberOf("The cursor", words[1])!;
+      return (threads) => threads.ack(given({ binding_id: words[0]!, cursor, provider_message_id: value["provider-message-id"] }));
+    }
+  }
+}
+
+function show(name: string, result: Record<string, unknown>): string {
+  const rows = (key: string) => result[key] as Record<string, unknown>[];
+  if (name === "list") return rows("threads").map((row) => [row.thread_id, row.state ?? "closed", row.name ?? "-", row.cwd, row.error_note].filter(Boolean).join("  ")).join("\n") || "No open sessions here.";
+  if (name === "read") return rows("items").map((item) => `${String(item.role)}: ${String(item.content)}`).join("\n\n");
+  if (name === "send") {
+    const delivery = result.delivery as { kind: string };
+    const said: Record<string, string> = { started: "The session has started on it.", steered: "It has entered the running turn.", queued: "It waits for the end of the running turn.", queued_offline: "The session is closed and gets it at its next start." };
+    return `${said[delivery.kind] ?? delivery.kind} (${String(result.delivery_id)})`;
+  }
+  if (name === "bindings") return rows("bindings").map((row) => [row.binding_id, `r${String(row.revision)}`, row.status, row.platform, row.chat_id, row.thread_id, row.session_durable_id].join("  ")).join("\n") || "No bindings.";
+  if (name === "outbox") return rows("rows").map((row) => `${String(row.cursor)}  ${String(row.event)}  ${String(row.text)}`).join("\n") || "Nothing waits.";
+  const { kind: _kind, ...rest } = result;
+  return JSON.stringify(rest, null, 2);
+}
+
+export async function main(args: string[], root: string): Promise<void> {
+  const json = args.includes("--json");
+  const finish = (result: ThreadOutcome<object>, code: number) => {
+    if (json) console.log(JSON.stringify(args[0] === "list" && result.kind === "ok" ? (result as unknown as { threads: unknown }).threads : result));
+    else if (result.kind === "error") console.error(`${result.error.code}: ${result.error.message}\n${result.error.next_action}`);
+    else console.log(show(args[0]!, result as Record<string, unknown> & { kind: "ok" }));
+    process.exitCode = code;
+  };
+  if (args.length === 0 || args[0] === "help" || args.includes("--help")) return console.log(usage);
+  let run: ReturnType<typeof prepare>;
+  try {
+    run = prepare(args);
+  } catch (error) {
+    if (!(error instanceof Usage)) throw error;
+    if (!json) console.error(usage);
+    return finish(fail("invalid_arguments", error.message), 2);
+  }
+  if (process.platform === "win32") return finish(fail("unsupported", "Sessions cannot reach each other on Windows yet."), 4);
+  const agentDir = join(root, "agent");
+  const store = openStore(agentDir);
+  try {
+    const result = await run(createClient({ agentDir, cwd: () => process.cwd(), uid: process.getuid?.() ?? 0, user: userInfo().username, store }));
+    const code = result.kind === "ok" ? 0 : result.error.code === "host_unavailable" ? 3 : result.error.code === "internal_error" ? 5 : 1;
+    finish(result, code);
+  } finally {
+    store.close();
+  }
+}

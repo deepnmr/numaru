@@ -81,6 +81,7 @@ Y34 and Y38 await human confirmation. The other checks not run, and why, are lis
 Session history identifies a workspace by path alone. A recorded path that differs from the current directory's physical absolute path requires `crossWorkspace: true` and user approval. If a real directory replaces a former link at the same path, or another project reuses that path, the record cannot distinguish the old directory from the new one.
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
+- Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A message arrives although you are typing; your text stays. A message that steers a turn you interrupt may be lost until the session is opened again.
 - `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.
 - An installed copy cannot be moved to another folder or account.
 - An image request may be answered by another model than you asked for. The result names both.

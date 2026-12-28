@@ -1,6 +1,6 @@
 # 위층에서 쓰는 numaru
 
-2단 층은 manifest에 `requires: { "numaru": ">=2026.12.28-1" }`(버전은 `년.월.일-그날의 몇 번째`)을 적고 setup에서
+2단 층은 manifest에 `requires: { "numaru": ">=2026.12.28-3" }`(버전은 `년.월.일-그날의 몇 번째`)을 적고 setup에서
 `api.use("numaru")`를 호출한다. `apiVersion`은 numaru 층 버전이다.
 기능을 설정의 `disabled`로 끄면 해당 공개 멤버도 없으므로 먼저 존재를 확인한다.
 
@@ -9,6 +9,7 @@
 - `memory.save/read/list/search/remove`: 기억을 저장하고 찾거나 지운다. 저장과 삭제는 기억 저장소(git)의 커밋이 된다. `search` 는 자동으로 모은 사실과 사람 기록도 찾고, 그 이름은 `notes/facts/2026-12` 같은 경로이며 `read` 로 읽는다. `documents` 는 그 전부를 본문과 함께 준다.
 - `skills.list/body/problems`: 사용할 스킬과 본문, 설정 문제를 읽는다.
 - `sessions.open/list/result`: 별도 작업 세션을 열고 상태와 결과를 읽는다.
+- `threads.list/read/send/bind/unbind/rebind/bindings/report/outbox/ack/answer`: 사용자의 다른 세션에 글을 보내고 읽으며, 세션을 채팅에 묶는다. `nmr thread ... --json` 과 같은 값을 주고 거절도 값으로 온다(`{kind:"error", error:{code, message, next_action}}`). 메신저를 잇는 층은 바깥 글을 `send({binding_id, text, idempotency_key: <이벤트 번호>, author})` 로 넣고, `agent/gateway/outbox.marker` 가 바뀌면 `outbox` 를 읽어 올린 뒤 `ack` 하고, 질문의 답은 `answer` 로 돌려준다. 올린 뒤 `ack` 전에 죽으면 같은 줄을 다시 받으므로 `(binding_id, cursor)` 를 기록해 두 번 올리지 않는다.
 - `sessionModel.current/list/set`: 현재 모델, 사용 가능한 모델을 조회하고 변경한다. 없는 모델은 오류이며 기존 모델은 유지된다.
 - `delegate.run/start/status/cancel/send/pending`: 작업을 맡기고 결과를 모으거나 백그라운드 작업을 추적한다.
 - `goal.current/set/update`: 현재 목표를 읽고 등록하거나 완료·막힘 상태로 바꾼다.

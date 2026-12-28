@@ -25,6 +25,7 @@ import { goal } from "./goal/index.ts";
 import { ulw } from "./ulw/index.ts";
 import { kibitzer } from "./kibitzer/index.ts";
 import { herdr } from "./herdr/index.ts";
+import { thread } from "./thread/index.ts";
 import { upper } from "./upper/index.ts";
 import { admin } from "./admin/index.ts";
 
@@ -54,6 +55,7 @@ export const features: readonly FeatureModule[] = [
 	ulw,
 	kibitzer,
 	herdr,
+	thread,
 	upper,
 	admin,
 ];
@@ -74,6 +76,7 @@ export const publishedServices: readonly string[] = [
 	"workers",
 	"team",
 	"goal",
+	"threads",
 	"sessions",
 	"sessionModel",
 ];

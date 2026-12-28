@@ -198,7 +198,11 @@ export interface HookResults {
 }
 
 export interface HookEvents {
-	message_end: { type: "message_end"; message: { role: string; usage?: { input: number; output: number } } };
+	message_start: { type: "message_start"; message: { role: string; customType?: string; details?: unknown } };
+	message_end: { type: "message_end"; message: { role: string; content?: unknown; usage?: { input: number; output: number } } };
+	session_info_changed: { type: "session_info_changed"; name: string | undefined };
+	session_before_compact: { type: "session_before_compact" };
+	session_compact_failed: { type: "session_compact_failed" };
 	session_start: { type: "session_start"; reason: "startup" | "reload" | "new" | "resume" | "fork" };
 	session_shutdown: { type: "session_shutdown"; reason?: "quit" | "reload" | "new" | "resume" | "fork" };
 	resources_discover: { type: "resources_discover"; cwd: string; reason: "startup" | "reload" };

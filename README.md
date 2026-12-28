@@ -1,10 +1,10 @@
 # numaru
 
 numaru is a work layer for a terminal coding agent. It runs on the mitdol engine, and you start it with `nmr`.
-It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, code tools, web and
+It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, web and
 browser tools, and default permission rules.
 
-This is an early release (2026.12.28-2: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-3: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -109,6 +109,31 @@ Look and steer: `/memory`, `/people`, `/search`, `/facts`, `/sleeptime` (state a
 Turn parts off with `{"memory":{"facts":{"enabled":false},"reflection":{"enabled":false},"dream":{"enabled":false}}}`. The
 limits are in the [settings](docs/CONFIG.md) under `memory`. Memory needs git. Notes of earlier versions are taken over;
 the old files stay. A run without a screen records nothing unless the project already has a memory.
+
+## Sessions that talk to each other
+
+The agent can work with your other open sessions through its `thread` tool. You only say it, for example "ask the session
+called docs whether it is done" or "open a second session for the tests and tell it to start".
+
+- **Read and write.** It sees which sessions are open, reads what was said there, and sends messages. An idle session starts on a
+  message at once; a busy one takes it when its turn ends; a closed one gets it at its next start, within a day.
+- **Sessions without a terminal.** A session the agent opens this way runs on when yours ends, closes after 15 idle minutes,
+  and can be continued with `nmr --session <id>`. It does not inherit `--yolo`. A question it asks is taken back after ten minutes.
+- **Chats.** A session can be bound to a chat thread. numaru contains no connection to a chat platform; a program of yours
+  carries the texts with `nmr thread`.
+
+Give a session a name with `/name`, so that it can be found. By default the agent stays with sessions of the same project
+folder. The name and thinking level of a session in a terminal can only be changed in that terminal. The same from a shell:
+
+```sh
+nmr thread list
+nmr thread send docs "The API has changed, see CHANGES.md"
+nmr thread read docs
+```
+
+`nmr thread --help` shows the rest; `--json` is for scripts. **Any program of your user account can write to your sessions this
+way, also to one that runs with `--yolo`.** Every message names its sender, and fixed limits stop circles and floods. Turn it
+off by adding `"thread"` to `disabled` in the [settings](docs/CONFIG.md).
 
 ## Kibitzer
 

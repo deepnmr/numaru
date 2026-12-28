@@ -4,7 +4,7 @@ NODE=@NODE@
 ROOT=@ROOT@
 ENTRY=@ENTRY@
 case "${1-}" in
-  doctor|models|upgrade|rollback|setup|browser|screen) exec "$NODE" "$ENTRY" "$@" ;;
+  doctor|models|upgrade|rollback|setup|browser|screen|thread) exec "$NODE" "$ENTRY" "$@" ;;
   --version|-v|--help|-h|update|mcp|auth|install|remove|uninstall|list|config|layers|layer|capabilities|wake|--list-models) exec "$ROOT/libexec/nmr" "$@" ;;
 esac
 # The precise configurable age is checked by the admin command. A fresh stamp
