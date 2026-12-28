@@ -16,6 +16,8 @@
 | `models.sync.maxAgeHours` | number | `12` | minimum 0 |  |
 | `models.sync.command` | string | `"ocx"` | minLength 1 |  |
 | `models.sync.approvedHosts` | array of string | `null` |  |  |
+| `profile.active` | string | `""` | maxLength 300 | Model for new sessions without a screen: auto, daily-normal, daily-heavy, geeky-normal, geeky-heavy, an own profile, or provider/model. Empty leaves the model alone |
+| `profile.profiles` | object (free keys) | `{}` |  | Own profiles: {name: {title, models: ["provider/model:level", ...]}}; the name of a built-in one replaces it |
 | `todo.continue` | boolean | `true` |  |  |
 | `todo.maxNudges` | integer | `3` | minimum 1; maximum 20 |  |
 | `todo.maxAutoTurns` | integer | `100` | minimum 1; maximum 1000 |  |
@@ -71,10 +73,16 @@
 | `codetools.timeoutMs` | integer | `10000` | minimum 1; maximum 120000 |  |
 | `codetools.diagnosticsWaitMs` | integer | `2000` | minimum 1; maximum 30000 |  |
 | `codetools.maxChars` | integer | `4000` | minimum 100; maximum 100000 |  |
+| `format.mode` | string | `"best-effort"` | one of off, best-effort, required | Format a file after an edit with the formatter the project has set up; required reports a missing one as an error |
+| `format.languages` | object (free keys) | `{}` |  | false leaves a language out: typescript, python, or the ending of the file |
+| `format.maxFileBytes` | integer | `1048576` | minimum 1; maximum 104857600 | Larger files are left alone |
+| `format.timeoutMs` | integer | `3000` | minimum 1; maximum 30000 | Time limit of one run |
+| `comments.prompt` | string | `""` | maxLength 8000 | Own text instead of the built-in advice; {{comments}} stands for the comments that were found |
 | `web.timeoutSeconds` | number | `15` | minimum 0.01; maximum 120 |  |
 | `web.maxBytes` | integer | `1048576` | minimum 1; maximum 10485760 |  |
 | `web.search.endpoint` | string | `"https://html.duckduckgo.com/html/"` | minLength 1; maxLength 4096 |  |
 | `web.search.format` | string | `"ddg-html"` | one of ddg-html, searxng-json |  |
+| `xsearch.model` | string | `"grok-4.20-0309-non-reasoning"` | minLength 1; maxLength 200 | Model of xAI that carries out x_search. The tool exists only while xAI is connected |
 | `browser.engine` | string | `"auto"` | one of auto, ego, playwright |  |
 | `browser.executablePath` | string | `""` | maxLength 4096 |  |
 | `browser.confirmPatterns` | array of string | `[]` | maxItems 100 |  |
@@ -101,6 +109,18 @@
 | `kibitzer.toolBudget` | integer | `8` | minimum 1; maximum 64 | Read-only tool calls in one wake |
 | `kibitzer.queryExpansion` | boolean | `false` |  | Let it add related words to its own note searches |
 | `kibitzer.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
+| `panel.enabled` | boolean | `false` |  | Show the panel above the editor; --side-panel does it for one run |
+| `panel.width` | string | `"26%"` |  | Width of one column of the panel, in percent of the screen (10% to 50%) or in characters; held between 32 and 80 |
+| `panel.minColumns` | integer | `120` | minimum 60; maximum 400 | A narrower screen gets one column over its whole width |
+| `panel.usagePollSeconds` | integer | `150` | minimum 60; maximum 3600 | Time between two looks at the subscription, for all sessions together |
+| `panel.sections.session` | boolean | `true` |  |  |
+| `panel.sections.goal` | boolean | `true` |  |  |
+| `panel.sections.context` | boolean | `true` |  |  |
+| `panel.sections.usage` | boolean | `false` |  | Reads the stored login of Claude or ChatGPT and asks the vendor how much of the subscription is used |
+| `panel.sections.agents` | boolean | `true` |  |  |
+| `panel.sections.tools` | boolean | `true` |  |  |
+| `panel.sections.files` | boolean | `true` |  |  |
+| `panel.sections.memory` | boolean | `true` |  |  |
 | `upper.wakeSources` | array of string | `["message"]` | maxItems 32 |  |
 | `upper.sessionRoots` | array of string | `[]` | maxItems 64 |  |
 | `admin.updateCheck` | boolean | `true` |  |  |

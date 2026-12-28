@@ -183,6 +183,16 @@ export interface Diagnostic {
 	message: string;
 }
 
+/** Token counts and cost of one answer. Prompt tokens read from the cache are not part of `input`. */
+export interface Usage {
+	input: number;
+	output: number;
+	cacheRead?: number;
+	cacheWrite?: number;
+	totalTokens?: number;
+	cost?: { total: number };
+}
+
 /** Results the hooks numaru uses may return. Every field is optional; returning nothing changes nothing. */
 export interface HookResults {
 	before_agent_start: {
@@ -199,7 +209,7 @@ export interface HookResults {
 
 export interface HookEvents {
 	message_start: { type: "message_start"; message: { role: string; customType?: string; details?: unknown } };
-	message_end: { type: "message_end"; message: { role: string; content?: unknown; usage?: { input: number; output: number } } };
+	message_end: { type: "message_end"; message: { role: string; content?: unknown; usage?: Usage } };
 	session_info_changed: { type: "session_info_changed"; name: string | undefined };
 	session_before_compact: { type: "session_before_compact" };
 	session_compact_failed: { type: "session_compact_failed" };
@@ -218,6 +228,7 @@ export interface HookEvents {
 	ui_prompt_start: { type: "ui_prompt_start" };
 	ui_prompt_end: { type: "ui_prompt_end" };
 	agent_settled: { type: "agent_settled"; aborted: boolean };
+	turn_start: { type: "turn_start" };
 	turn_end: { type: "turn_end" };
 	model_fallback: { type: "model_fallback"; from: ModelRef; to: ModelRef; reason: string; message: string };
 	input: { type: "input"; text: string; source?: string; streamingBehavior?: "steer" | "followUp" };

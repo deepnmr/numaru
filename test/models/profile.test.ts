@@ -1,0 +1,89 @@
+import { afterEach, expect, test } from "bun:test";
+import type { ModelRef } from "../../src/contract.ts";
+import { createProfile, namesModel, parseRung, resolveProfile } from "../../src/models/profile.ts";
+import { createFake, type Fake } from "../support/fake-api.ts";
+
+let fake: Fake | undefined;
+afterEach(() => fake?.dispose());
+const ref = (text: string): ModelRef => ({ provider: text.slice(0, text.indexOf("/")), id: text.slice(text.indexOf("/") + 1) });
+const pick = (active: string, known: string[], profiles = {}) => {
+  const found = resolveProfile(active, profiles, known.map(ref));
+  return found.found ? `${found.choices[0]!.model.provider}/${found.choices[0]!.model.id}` : found.reason;
+};
+
+test("a line of a profile names a provider, a model and a level", () => {
+  expect(parseRung("a/b/c:high")).toEqual({ providers: ["a"], model: "b/c", level: "high" });
+  expect(parseRung("m:free")).toEqual({ providers: [], model: "m:free", level: undefined });
+});
+
+test("the first connected model wins, in the order of the providers", () => {
+  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-5", "github-copilot/claude-opus-5.5"])).toBe("github-copilot/claude-opus-5.5");
+  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-5", "zai/glm-5.3"])).toBe("opencodex/anthropic/claude-opus-5-5");
+  expect(pick("daily-normal", ["zai/glm-5.3", "openai/gpt-6.1-sol"])).toBe("zai/glm-5.3");
+  expect(pick("daily-normal", ["anthropic/claude-opus-5-5-20260101"])).toBe("anthropic/claude-opus-5-5-20260101");
+});
+
+test("a gateway that republishes a model is never picked for a built-in profile", () => {
+  expect(pick("daily-normal", ["openrouter/anthropic/claude-opus-5-5"])).toContain("none of its models is connected");
+});
+
+test("auto takes the first profile with a connected model", () => {
+  expect(pick("auto", ["openai-codex/gpt-6.1-sol"])).toBe("openai-codex/gpt-6.1-sol");
+  expect(pick("auto", ["x/y"])).toContain('profile "daily-normal"');
+});
+
+test("own profiles add to the built-in ones or replace them; a slash names one model", () => {
+  const profiles = { office: { models: ["a/one", "two:low"] }, "daily-heavy": { models: [] } };
+  expect(pick("office", ["b/two"], profiles)).toBe("b/two");
+  expect(pick("office", ["b/one"], profiles)).toContain("a/one, two");
+  expect(pick("daily-heavy", ["anthropic/claude-fable-5-1"], profiles)).toContain("lists no models");
+  expect(pick("a/one", ["b/one", "a/one"])).toBe("a/one");
+  expect(pick("nothing", [])).toContain("is not defined; there are: auto, daily-normal");
+  expect(pick("constructor", [])).toContain("is not defined");
+});
+
+const world = (argv: string[] = [], active = "office") => {
+  fake = createFake(createProfile(() => ["node", "nmr", ...argv]));
+  fake.models = [ref("fake/main"), ref("b/two")];
+  fake.setSettings("profile", { active, profiles: { office: { title: "Office", models: ["a/one", "b/two:high"] } } });
+  return fake;
+};
+
+test("a new session without a screen starts with the profile", async () => {
+  const { model, notes } = await (async () => {
+    await world().fire("session_start", { reason: "startup" });
+    return fake!;
+  })();
+  expect(model).toEqual(ref("b/two"));
+  expect(notes[0]!.message).toContain("Office: b/two (not connected: a/one)");
+  expect(notes[0]!.message).toContain("level high");
+});
+
+test("a chosen model, a terminal, an older conversation and an empty setting stay as they are", async () => {
+  for (const [argv, change, reason] of [
+    [["--model", "x/y"], {}, "startup"],
+    [["--provider=x"], {}, "startup"],
+    [[], { mode: "tui" }, "startup"],
+    [[], {}, "resume"],
+  ] as const) {
+    Object.assign(world([...argv]), change);
+    await fake!.fire("session_start", { reason });
+    expect(fake!.model).toEqual(ref("fake/main"));
+    fake!.dispose();
+  }
+  await world([], "").fire("session_start", { reason: "startup" });
+  expect(fake!.model).toEqual(ref("fake/main"));
+  expect(namesModel(["node", "nmr", "--", "--model"])).toBe(false);
+});
+
+test("the command lists the profiles and uses one in a terminal too", async () => {
+  world([], "").mode = "tui";
+  await fake!.run("profile");
+  expect(fake!.notes[0]!.message).toContain("office (Office): b/two");
+  expect(fake!.notes[0]!.message).toContain("daily-normal (Daily · Normal): nothing connected");
+  await fake!.run("profile", "office");
+  expect(fake!.model).toEqual(ref("b/two"));
+  await fake!.run("profile", "wrong");
+  expect(fake!.notes.at(-1)).toMatchObject({ type: "warning" });
+  expect(fake!.model).toEqual(ref("b/two"));
+});

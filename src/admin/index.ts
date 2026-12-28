@@ -37,11 +37,11 @@ export const admin: FeatureModule = {
     });
     api.on("message_end", (event, context) => {
       if (event.message.role !== "assistant" || !event.message.usage) return;
-      const { input, output } = event.message.usage;
+      const { input, output, cacheRead = 0, cacheWrite = 0, cost } = event.message.usage;
       totals.answers++;
       totals.input += input;
       totals.output += output;
-      context.session.entries.append("numaru:usage", { input, output });
+      context.session.entries.append("numaru:usage", { input, output, cacheRead, cacheWrite, cost: cost?.total ?? 0 });
     });
     api.registerCommand("usage", {
       description: "Show this session's answers and token usage.",

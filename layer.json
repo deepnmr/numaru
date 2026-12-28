@@ -1,10 +1,10 @@
 {
 	"name": "numaru",
-	"version": "2026.12.28-3",
+	"version": "2026.12.28-4",
 	"level": 1,
 	"engine": "^1.4.0",
 	"main": "src/index.ts",
-	"description": "Work layer: delegation, model routing, plans, goals, skills, memory, talk between sessions, code tools",
+	"description": "Work layer: delegation, model routing, plans, goals, skills, memory, talk between sessions, code tools, checks after edits, panel",
 	"product": {
 		"command": "nmr",
 		"displayName": "numaru",

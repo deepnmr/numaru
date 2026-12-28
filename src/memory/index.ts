@@ -5,7 +5,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { textResult, type Context, type FeatureModule, type ModelRef } from "../contract.ts";
 import { workerRole } from "../core/launch.ts";
 import { isRecord } from "../core/private-files.ts";
-import type { MemoryHealthService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
+import type { MemoryHealthService, MemoryStateService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
 import { registerCommands } from "./commands.ts";
 import { changeLine, changesSince, compile, isNote, sessionTrailer, softPressure, soulEdit, soulPaths, touchesSoul, type Limits } from "./compile.ts";
 import { dreamRefusal, pack, rankConversations, UsageCounter } from "./dream.ts";
@@ -342,6 +342,22 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       const request = registerCommands(api, shared, host);
       shared.provide<ReflectionService>("reflection", { request });
       shared.provide<MemoryHealthService>("memoryHealth", { checks: () => health(host) });
+      shared.provide<MemoryStateService>("memoryState", {
+        current() {
+          const own = repo();
+          if (!own.exists()) return undefined;
+          const { schedule } = tidy();
+          const { park } = schedule.state();
+          return {
+            identity: own.id,
+            streak: park.streak,
+            parkedAt: park.parkedAt,
+            nextProbeAt: schedule.nextProbe(park),
+            failure: park.last && (park.last.detail || park.last.reason),
+            factsQueued: new FactsQueue(own).pending().length,
+          };
+        },
+      });
 
       api.on("input", (event) => {
         if (event.source === "extension" || !event.text.trim()) return;

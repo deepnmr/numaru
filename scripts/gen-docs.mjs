@@ -8,6 +8,9 @@ import { composeSettings } from "../src/shared.ts";
 import { createFake } from "../test/support/fake-api.ts";
 import { repoRoot } from "./lib/run.mjs";
 
+// A tool that depends on this key must not come and go in the documents with the computer they are made on.
+delete process.env.XAI_API_KEY;
+
 function settingRows(schema, defaults, prefix = "") {
 	const rows = [];
 	for (const [key, value] of Object.entries(schema.properties ?? {})) {
@@ -69,6 +72,8 @@ export function surfaceDoc() {
 		"| 이름 | 설명 |",
 		"|---|---|",
 		...found.tools.map((tool) => `| \`${tool.name}\` | ${cell(tool.description)} |`),
+		"",
+		"xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬이 더 있다.",
 		"",
 		"## 사용자가 쓰는 명령",
 		"",

@@ -1,10 +1,10 @@
 # numaru
 
 numaru is a work layer for a terminal coding agent. It runs on the mitdol engine, and you start it with `nmr`.
-It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, web and
-browser tools, and default permission rules.
+It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
+of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.28-3: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-4: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -135,6 +135,48 @@ nmr thread read docs
 way, also to one that runs with `--yolo`.** Every message names its sender, and fixed limits stop circles and floods. Turn it
 off by adding `"thread"` to `disabled` in the [settings](docs/CONFIG.md).
 
+## After every edit
+
+Both parts are on. To turn one off, add `"format"` or `"comments"` to `disabled` in the [settings](docs/CONFIG.md).
+
+- **Formatting.** When the project folder shows which formatter it uses, a file is formatted as soon as the agent has changed it:
+  `biome.json`, a prettier configuration, `Cargo.toml` (rustfmt), `go.mod` (gofmt), or ruff. A formatter that fails or takes more
+  than three seconds changes nothing. Files that git ignores and files over 1 MiB are left alone. Prettier, and formatters
+  installed inside the project, run only when the folder is in `trustedWorkspaces`, because they can run code of the project.
+- **Comments.** New comments and docstrings in code are shown to the agent once more, with the request to keep only those a
+  reader needs. Marks for tools (`noqa`, `@ts-ignore`, ...) and `given/when/then` do not count. It costs some tokens per edit,
+  never a model call of its own. `{"comments":{"prompt":"... {{comments}}"}}` sets a text of your own.
+
+Files changed by a sub-agent of the `task` tool are not checked; those changed by graphs and teams are.
+
+## Panel
+
+`nmr --side-panel` shows above the input what the session is doing: model, time and cost, goal, context, sub-agents, the last tool
+calls, changed files, memory. On a wide screen the sections stand side by side; the panel never takes more than half of the
+screen. `/side-panel-diff` shows the change of a file, `/side-panel-show` the full goal, memory state or answer of a sub-agent.
+Keep it on with `{"panel":{"enabled":true}}`; `panel.sections` switches parts off.
+
+The section `usage` is off. When you turn it on, numaru reads the stored Claude or ChatGPT login of the engine and asks
+`api.anthropic.com` or `chatgpt.com` how much of your subscription is used, every 150 seconds for all sessions together.
+
+## Model profiles
+
+A profile is a list of models, best first; the first connected one is used. `/profile` lists them, `/profile daily-normal` uses one
+for this session, `/profile provider/model` one certain model. Built in are `daily-normal`, `daily-heavy`, `geeky-normal` and
+`geeky-heavy`. Sessions without a screen (`nmr -p`, RPC) can start with one:
+
+```json
+{ "profile": { "active": "office", "profiles": { "office": { "models": ["anthropic/claude-opus-5-5", "openai/gpt-6.1-sol"] } } } }
+```
+
+`auto` takes the first built-in profile that has a connected model. `--model` and a conversation that goes on keep their model,
+and so does a session in a terminal. Sub-agents go by `models.categories`.
+
+## Searching X
+
+With an xAI account connected (`/login`, or `XAI_API_KEY`) the agent has the tool `x_search` for posts on X. Without one the tool
+does not exist. Each call is one paid search at xAI. Your query goes to `api.x.ai`.
+
 ## Kibitzer
 
 Kibitzer is a read-only advisor that sits beside each session. It follows your prompts and the agent's tool calls, and when
@@ -166,6 +208,7 @@ Turn it off by adding `"herdr"` to `disabled` in the [settings](docs/CONFIG.md).
   `{"admin":{"updateCheck":false}}` in `~/.numaru/agent/layer-data/numaru/settings.json`.
 - The engine refreshes its list of models from `pi.dev`, and may download its search programs (`fd`, `rg`) from
   GitHub when they are missing. Start with `nmr --offline` to stop the engine's own start-up requests.
+- Only when you turn it on: the panel section `usage` asks Anthropic or OpenAI about your subscription.
 - Your prompts, and the files and command output the agent reads, go to the model provider you connect.
 
 ## More

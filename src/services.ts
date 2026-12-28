@@ -52,6 +52,8 @@ export interface GoalService {
 	set(objective: string): Goal;
 	/** `blocked` needs a reason. `complete` throws while todo items are open. */
 	update(state: "complete" | "blocked", reason?: string): Goal;
+	/** Whether going on by itself is paused, and how many turns it started since the last input. */
+	progress(): { paused: boolean; automaticTurns: number };
 }
 
 export interface TaskRequest {
@@ -211,6 +213,39 @@ export interface ReflectionService {
 /** Service name: "memoryHealth". Findings about the memory of this session for `/doctor`. */
 export interface MemoryHealthService {
 	checks(): { name: string; status: "OK" | "WARN" | "FAIL"; message: string }[];
+}
+
+export interface MemoryState {
+	/** Name of the memory this session writes to. */
+	identity: string;
+	/** Reflections that failed in a row. */
+	streak: number;
+	/** Since when automatic reflection is paused, and when it is tried again. */
+	parkedAt: string | undefined;
+	nextProbeAt: string | undefined;
+	failure: string | undefined;
+	/** Batches that wait for fact extraction. */
+	factsQueued: number;
+}
+
+/** Service name: "memoryState". Undefined while the project has no memory. */
+export interface MemoryStateService {
+	current(): MemoryState | undefined;
+}
+
+export interface KibitzerState {
+	/** Of this process. */
+	wakes: number;
+	lastWakeAt: string | undefined;
+	lastFailed: boolean;
+	/** Notes brought up in this session, and those that wait for the next request. */
+	surfaced: number;
+	waiting: number;
+}
+
+/** Service name: "kibitzerState". */
+export interface KibitzerStateService {
+	current(): KibitzerState;
 }
 
 /** Service name: "guard". */

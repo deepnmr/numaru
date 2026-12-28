@@ -1,6 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { childEnvironment } from "../core/child-environment.ts";
 
 export interface Server {
@@ -8,34 +6,6 @@ export interface Server {
   args: string[];
   extensions: string[];
 }
-export function executable(
-  command: string,
-  root: string,
-  trusted = false,
-): string | undefined {
-  for (const path of command.includes("/")
-    ? isAbsolute(command)
-      ? [command]
-      : trusted
-        ? [resolve(root, command)]
-        : []
-    : [
-        ...(process.env.PATH ?? "")
-          .split(delimiter)
-          .filter((dir) => isAbsolute(dir))
-          .map((dir) => join(dir, command)),
-        ...(trusted ? [join(root, "node_modules", ".bin", command)] : []),
-      ]) {
-    try {
-      accessSync(path, constants.X_OK);
-      if (statSync(path).isFile()) return path;
-    } catch {
-      /* Try the next search directory. */
-    }
-  }
-  return undefined;
-}
-
 export class Client {
   process: ChildProcessWithoutNullStreams;
   dead = false;

@@ -86,6 +86,7 @@ export const goal: FeatureModule = {
         save({ goal: value, paused: false });
         return value;
       },
+      progress: () => ({ paused: snapshot(api.context()).paused, automaticTurns }),
     };
     shared.provide("goal", service);
     api.registerTool({

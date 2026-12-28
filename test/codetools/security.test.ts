@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { executable } from "../../src/codetools/client.ts";
+import { executable } from "../../src/core/executable.ts";
 import { text } from "../support/fake-api.ts";
 import { dispose, fixture, pids } from "./support.ts";
 

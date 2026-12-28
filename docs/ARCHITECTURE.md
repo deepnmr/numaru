@@ -15,19 +15,20 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 - 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 둘이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수를 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
 - 다른 기능의 서비스는 쓸 때 `shared.hasService` 로 있는지 본다(그 기능이 꺼져 있을 수 있다).
 - numaru 가 쓰는 파일은 `src/core/private-files.ts` 로 쓴다(파일 0600, 폴더 0700, 임시 파일 뒤 이름 바꾸기).
-- 명령을 실행하는 도구는 시작 전에 `guard` 서비스의 셸 판정을 받는다. 파일을 쓰는 층 도구는 만들지 않는다(엔진의 쓰기 권한 판정을 받을 방법이 없기 때문이다).
+- 명령을 실행하는 도구는 시작 전에 `guard` 서비스의 셸 판정을 받는다. 파일을 쓰는 층 도구는 만들지 않는다(엔진의 쓰기 권한 판정을 받을 방법이 없기 때문이다). `src/edits/` 의 서식은 엔진이 방금 허락하고 쓴 파일만 다시 쓴다.
 
 ## 폴더
 
 | 폴더 | 맡은 일 | 내놓는 서비스 |
 |---|---|---|
 | `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작 | `waiting`, `features` |
-| `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기 | `models` |
+| `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기, 모델 프로필(`profile.ts`, 따로 끄는 기능) | `models` |
 | `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
-| `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다 | `memory`, `reflection`, `memoryHealth` |
+| `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다 | `memory`, `reflection`, `memoryHealth`, `memoryState` |
 | `src/guard/` | 기본 권한 묶음, 셸 판정, 도구 결과의 비밀 가리기, 읽은 뒤 고치기 | `guard` |
 | `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기 | - |
-| `src/web/` | 웹 검색과 주소 가져오기(내부 주소 차단, 남의 글 표시) | - |
+| `src/edits/` | 엔진의 edit·write 가 끝난 뒤 하는 일. 프로젝트가 정한 도구로 서식 맞추기(`format.ts`), 새 주석 알려 주기(`comments.ts`, 언어별 주석 찾기는 `scan.ts`). 서로 따로 끈다 | - |
+| `src/web/` | 웹 검색과 주소 가져오기(내부 주소 차단, 남의 글 표시). xAI 가 연결됐을 때만 X 검색(`x.ts`, 스킬 `x-search/`) | - |
 | `src/delegate/` | 하위 에이전트 맡기기, 동시 수 제한, 대체, worktree 분리와 합치기, 결과 기록 | `delegate` |
 | `src/workers/` | 따로 도는 도우미 프로세스(RPC 모드 `nmr`, 세션 저장): 동시 수, 모델 대체, 끝난 뒤 이어 말하기, 끊긴 뒤 이어 가기. 도우미 안에서는 `src/features.ts` 의 `workerFeatures` 만 켜진다 | `workers` |
 | `src/team/` | 팀: 구성원 시작과 종료, 파일 우편함(한 번만 전달), 공용 작업 목록, 종료 합의. 구성원 쪽 기능은 `member.ts` | `team` |
@@ -40,9 +41,10 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/aside/` | 곁대화(/aside): 도구 없는 별도 실행으로 묻고 답을 받음 | - |
 | `src/goal/` | 목표 도구, 이어 가기, /goal, /handoff | `goal` |
 | `src/ulw/` | 글 속 ulw 요청 알아보기, ulw-loop 상태(목표·기준·증거·체크포인트·최종 심사), ulw-execute 계획 기록, 끝나지 않은 일 이어 가기 | `ulw` |
-| `src/kibitzer/` | 세션마다 하나씩 상주하는 읽기 전용 조언자. 저장된 메모가 새로 관련될 때만 묻고, 필요한 메모를 한 문장으로 알림. 상주 프로세스의 도구 5개는 본체가 판정하고 답함 | - |
+| `src/kibitzer/` | 세션마다 하나씩 상주하는 읽기 전용 조언자. 저장된 메모가 새로 관련될 때만 묻고, 필요한 메모를 한 문장으로 알림. 상주 프로세스의 도구 5개는 본체가 판정하고 답함 | `kibitzerState` |
 | `src/herdr/` | herdr 창에서 돌 때 세션 상태(idle, working, blocked)를 herdr 에 알림 | - |
 | `src/thread/` | 세션끼리 주고받는 메시지(`thread`), 채팅에 묶인 세션(`thread_relay`), `nmr thread`. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼낸다(`receiver.ts`). 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |
+| `src/panel/` | 입력창 위의 패널. 이벤트에서는 표시만 하고 읽기는 뒤로 미룬다. 줄 만들기(`sections.ts`)는 화면을 모른다. git 읽기, 구독 사용량(모든 세션이 `cache/side-panel-usage.json` 을 함께 씀), 쪽을 넘기는 보기 창 | - |
 | `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
 | `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |
 | `src/browser/` | 브라우저 조작과 화면 찍기, HTML 을 그림으로 | - |

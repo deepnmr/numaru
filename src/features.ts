@@ -3,6 +3,7 @@ import { waiting } from "./core/waiting.ts";
 import { instructions } from "./instructions/index.ts";
 import { guard } from "./guard/index.ts";
 import { models } from "./models/index.ts";
+import { profile } from "./models/profile.ts";
 import { todo } from "./todo/index.ts";
 import { memory } from "./memory/index.ts";
 import { memoryJob } from "./memory/jobs.ts";
@@ -15,8 +16,11 @@ import { graph } from "./graph/index.ts";
 import { teamMember } from "./team/member.ts";
 import { flow } from "./flow/index.ts";
 import { aside } from "./aside/index.ts";
+import { format } from "./edits/format.ts";
+import { comments } from "./edits/comments.ts";
 import { codetools } from "./codetools/index.ts";
 import { web } from "./web/index.ts";
+import { xsearch } from "./web/x.ts";
 import { browser } from "./browser/index.ts";
 import { image } from "./image/index.ts";
 import { screen } from "./screen/index.ts";
@@ -26,6 +30,7 @@ import { ulw } from "./ulw/index.ts";
 import { kibitzer } from "./kibitzer/index.ts";
 import { herdr } from "./herdr/index.ts";
 import { thread } from "./thread/index.ts";
+import { panel } from "./panel/index.ts";
 import { upper } from "./upper/index.ts";
 import { admin } from "./admin/index.ts";
 
@@ -35,6 +40,7 @@ export const features: readonly FeatureModule[] = [
 	instructions,
 	guard,
 	models,
+	profile,
 	todo,
 	memory,
 	skills,
@@ -46,7 +52,10 @@ export const features: readonly FeatureModule[] = [
 	flow,
 	aside,
 	codetools,
+	format,
+	comments,
 	web,
+	xsearch,
 	browser,
 	image,
 	screen,
@@ -56,12 +65,13 @@ export const features: readonly FeatureModule[] = [
 	kibitzer,
 	herdr,
 	thread,
+	panel,
 	upper,
 	admin,
 ];
 
 /** What a worker process runs with: the tools for the work itself and the guard, nothing that leads others. */
-export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, codetools, web, teamMember];
+export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, codetools, format, comments, web, xsearch, teamMember];
 
 /** What a background job over the memory runs with: the guard and its one task. */
 export const memoryJobFeatures: readonly FeatureModule[] = [waiting, guard, memoryJob];

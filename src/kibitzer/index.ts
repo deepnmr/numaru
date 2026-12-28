@@ -6,7 +6,7 @@ import type { FeatureModule, ModelRef, Session } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-files.ts";
 import { holdsSecret, redactSecrets } from "../core/secrets.ts";
-import type { GuardService, MemoryService, ModelsService } from "../services.ts";
+import type { GuardService, KibitzerStateService, MemoryService, ModelsService } from "../services.ts";
 import { clip, createEvents } from "./events.ts";
 import { planQueries, rank, type Note } from "./rank.ts";
 import { startResident, type Resident, type StartResident, type ToolAnswer } from "./resident.ts";
@@ -73,6 +73,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       let carried = "";
       let wakes = 0;
       let failures = 0;
+      let last: { at: string; failed: boolean } | undefined;
       let retryAt = 0;
       let told = false;
       let spoke: number[] = [];
@@ -88,6 +89,10 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
         session.sendMessage({ type: entryType, text: recollection(nudges), display: true }, { deliverAs: "steer" });
         save(session);
       };
+
+      shared.provide<KibitzerStateService>("kibitzerState", {
+        current: () => ({ wakes, lastWakeAt: last?.at, lastFailed: last?.failed ?? false, surfaced: surfaced.size, waiting: pending.length }),
+      });
 
       function notes(): Note[] {
         const service = memory();
@@ -311,6 +316,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
             for (const name of offered.keys()) if (!rejected.includes(name)) offered.delete(name);
             known.clear();
           }
+          last = { at: new Date(now()).toISOString(), failed };
           trace({
             wake: wakes,
             outcome: failed ? "failed" : (current.stop ?? "done"),

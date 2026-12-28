@@ -14,7 +14,8 @@ import type { FeatureModule } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { ensurePrivateDir, writePrivateFile } from "../core/private-files.ts";
-import { Client, executable, type Server } from "./client.ts";
+import { Client, type Server } from "./client.ts";
+import { executable } from "../core/executable.ts";
 import { childEnvironment } from "../core/child-environment.ts";
 
 interface Settings {
