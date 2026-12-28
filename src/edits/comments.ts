@@ -1,5 +1,5 @@
 import type { FeatureModule, HookEvents } from "../contract.ts";
-import { changeOf } from "./changed.ts";
+import { changeOf } from "../core/changed.ts";
 import { findComments, syntaxOf, type Comment } from "./scan.ts";
 
 const mostListed = 50;

@@ -43,6 +43,7 @@ export async function createBackend(command: string): Promise<Backend> {
     `await createTaskSpace(${JSON.stringify(name)}); console.log("NUMARU_RESULT:null");`,
   );
   let serial = 0;
+  let allowed: ((url: string) => Promise<boolean>) | undefined;
   const refs = new Map<string, number>();
   const inspected = new Map<string, string>();
   const target = (ref: string) => {
@@ -53,7 +54,12 @@ export async function createBackend(command: string): Promise<Backend> {
   };
   return {
     engine: "ego",
+    setAccessPolicy(policy) {
+      allowed = policy;
+    },
     async open(url) {
+      if (allowed && !(await allowed(url)))
+        throw new Error("Browser destination refused.");
       refs.clear();
       await send(
         `await page.goto(${JSON.stringify(url)}); console.log("NUMARU_RESULT:null");`,
@@ -113,12 +119,12 @@ export async function createBackend(command: string): Promise<Backend> {
         `await page.press(${JSON.stringify(selector)}, ${JSON.stringify(key)}); console.log("NUMARU_RESULT:null");`,
       );
     },
-    async screenshot() {
+    async screenshot(fullPage) {
       const folder = mkdtempSync(join(tmpdir(), "numaru-ego-"));
       const path = join(folder, "screen.png");
       try {
         await send(
-          `await page.screenshot({ path: ${JSON.stringify(path)} }); console.log("NUMARU_RESULT:null");`,
+          `await page.screenshot({ path: ${JSON.stringify(path)}, fullPage: ${fullPage} }); console.log("NUMARU_RESULT:null");`,
         );
         return readFileSync(path);
       } finally {

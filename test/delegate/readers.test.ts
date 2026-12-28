@@ -120,6 +120,10 @@ test("background reader blocks parent editing until it ends", async () => {
         block: true,
         reason: expect.stringContaining("task_cancel"),
       });
+    const shell = (command: string) =>
+      fake.fire("tool_call", { toolName: "bash", toolCallId: "shell", input: { command } });
+    expect(await shell("git diff | head -5")).toEqual([undefined]);
+    expect(await shell("git diff > out")).toContainEqual({ block: true, reason: expect.stringContaining("Redirections") });
     done.resolve("done");
     await fake.jobs[0]?.job.result();
     expect(

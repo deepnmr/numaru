@@ -82,7 +82,9 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
 - Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed.
-- Formatting and the comment check follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
+- Formatting, the comment check and the check with the language server follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
+- A language server says when it is done with a file only if it can. When an answer does not come in time, `code_diagnostics` says "not confirmed"; the check after an edit then stays silent. Problems that an edit causes in other files are not part of that check. A TypeScript 7 compiler above the folder numaru was started in is not used.
+- Read-only helpers (`explore`, `plan`, `review`) can run shell commands that only read. The list is short on purpose, and a command that is not understood is refused.
 - The panel cannot stand beside the conversation or react to the mouse, and it does not know the cost of sub-agents. The size of the context is shown only for models listed in the model file of the engine, for example those of opencodex.
 - The working skills are instructions to a model. How well they are followed depends on the model.
 - `/frontend` leads to outside catalogs that may change or disappear. It was tried with a real model on one small page only. The brand designs describe how sites looked when their authors wrote them.

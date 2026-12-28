@@ -24,12 +24,16 @@ import type {
 } from "../services.ts";
 import { fallback } from "../models/fallback.ts";
 import { discoverAgents, readOnlyTools, renderDelegation } from "./agents.ts";
+import { onlyReads } from "./reading.ts";
 import {
   createWorktree,
   mergeWorktree,
   removeWorktree,
   restoreWorktree,
 } from "./worktree.ts";
+
+const readingRules =
+  "While a read-only helper runs, nothing can change files, and bash takes only commands that read: ls, cat, head, tail, wc, stat, grep, rg, find, diff, sort, cut, sed -n '10,20p', and git diff, log, show, status, blame, grep or ls-files, joined with |, && or ;. Redirections (except to /dev/null), variables, substitutions and other programs are refused.";
 
 interface Request extends TaskRequest {
   name?: string;
@@ -264,6 +268,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
         : undefined;
       const instructions = [
         agent.instructions,
+        agent.readOnly ? readingRules : "",
         settings().categoryInstructions[category] ?? "",
       ];
       for (const skill of request.skills ?? []) {
@@ -478,12 +483,18 @@ export function setupDelegate(api: Api, shared: Shared): void {
       ["task", "task_cancel", "task_send"].includes(event.toolName)
     )
       return;
-    if ([...active].some((task) => task.readOnly))
-      return {
-        block: true,
-        reason:
-          "A read-only helper is running. Wait for it to finish or cancel it with task_cancel before changing files or running commands.",
-      };
+    if (![...active].some((task) => task.readOnly)) return;
+    // This hook also sees the calls of the helper itself. It is what keeps a read-only helper from changing files.
+    if (
+      event.toolName === "bash" &&
+      typeof event.input.command === "string" &&
+      onlyReads(event.input.command)
+    )
+      return;
+    return {
+      block: true,
+      reason: `A read-only helper is running. If you are that helper, go on with reading commands. If you started it: Wait for it to finish or cancel it with task_cancel before changing files or running other commands. ${readingRules}`,
+    };
   });
   shared
     .service<WaitingService>("waiting")

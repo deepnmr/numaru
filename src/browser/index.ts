@@ -36,6 +36,7 @@ export const browser: FeatureModule = {
     let backend: Backend | undefined;
     let renderer: Backend | undefined;
     let loading: Promise<Backend> | undefined;
+    let startingRenderer: Promise<Backend> | undefined;
     let page: PageInfo | undefined;
     let counter = 0;
     let engine: Engine | undefined;
@@ -134,6 +135,7 @@ export const browser: FeatureModule = {
     };
     const close = async () => {
       if (loading) await loading;
+      if (startingRenderer) renderer = await startingRenderer;
       if (backend) {
         await backend.close();
         if (renderer === backend) renderer = undefined;
@@ -360,13 +362,12 @@ export const browser: FeatureModule = {
           const height = typeof args.height === "number" ? args.height : 720;
           let active = backend?.engine === "playwright" ? backend : renderer;
           if (!active) {
-            api.emit("browser_loaded", { engine: "playwright" });
-            const module = await import("./playwright.ts");
-            renderer = await module.createBackend(
-              shared.configRoot(),
-              settings(),
-            );
-            active = renderer;
+            startingRenderer ??= (async () => {
+              api.emit("browser_loaded", { engine: "playwright" });
+              const module = await import("./playwright.ts");
+              return module.createBackend(shared.configRoot(), settings());
+            })().finally(() => (startingRenderer = undefined));
+            active = renderer = await startingRenderer;
           }
           return screenshot(
             await active.render(html, folder, width, height),

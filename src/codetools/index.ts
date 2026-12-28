@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import {
-  readFileSync,
   readdirSync,
   realpathSync,
   statSync,
@@ -9,12 +8,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { FeatureModule } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { ensurePrivateDir, writePrivateFile } from "../core/private-files.ts";
-import { Client, type Server } from "./client.ts";
+import { Connection, type Position, type Range } from "./connection.ts";
+import { defaults, installs, launchFor, type Server } from "./servers.ts";
+import { afterEdit } from "./after-edit.ts";
 import { executable } from "../core/executable.ts";
 import { childEnvironment } from "../core/child-environment.ts";
 
@@ -23,23 +24,26 @@ interface Settings {
   timeoutMs: number;
   diagnosticsWaitMs: number;
   maxChars: number;
-}
-interface Position {
-  line: number;
-  character: number;
-}
-interface Range {
-  start: Position;
-  end: Position;
+  afterEdit: boolean;
 }
 interface Location {
   uri: string;
   range: Range;
 }
-interface Diagnostic {
-  range: Range;
-  severity?: number;
+interface Found {
+  file: string;
+  line: number;
+  column: number;
+  severity: string;
   message: string;
+}
+/** What the servers said about some files, and about which files they said nothing that counts. */
+export interface Findings {
+  diagnostics: Found[];
+  /** Files with only an answer for an older text; it is among the diagnostics. */
+  earlier: string[];
+  silent: string[];
+  failed: { file: string; error: Error }[];
 }
 interface Symbol {
   name: string;
@@ -56,34 +60,6 @@ interface WorkspaceEdit {
   changes?: Record<string, Edit[]>;
   documentChanges?: { textDocument?: { uri: string }; edits?: Edit[] }[];
 }
-interface Connection {
-  client: Client;
-  opened: Map<string, { text: string; version: number }>;
-  diagnostics: Map<string, Diagnostic[]>;
-  waiters: Map<string, Set<() => void>>;
-}
-const defaults: Record<string, Server> = {
-  typescript: {
-    command: "typescript-language-server",
-    args: ["--stdio"],
-    extensions: [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts"],
-  },
-  python: {
-    command: "pyright-langserver",
-    args: ["--stdio"],
-    extensions: [".py"],
-  },
-  go: { command: "gopls", args: [], extensions: [".go"] },
-  rust: { command: "rust-analyzer", args: [], extensions: [".rs"] },
-};
-const installs: Record<string, string> = {
-  "typescript-language-server":
-    "npm install -D typescript typescript-language-server",
-  "pyright-langserver": "npm install -D pyright",
-  gopls: "go install golang.org/x/tools/gopls@latest",
-  "rust-analyzer": "rustup component add rust-analyzer",
-  "ast-grep": "npm install -D @ast-grep/cli",
-};
 const string = { type: "string", minLength: 1, maxLength: 4096 };
 const position = { type: "integer", minimum: 1, maximum: 10000000 };
 const point = (p: Position) => ({ line: p.line + 1, column: p.character + 1 });
@@ -94,6 +70,27 @@ function safePath(root: string, value: string): string {
     throw new Error("Path is outside the session workspace");
   return path;
 }
+/** Folders that hold what a build or an install made. */
+const made = new Set(["node_modules", ".git", "dist", "build", "target", "vendor", ".venv", "venv", "__pycache__"]);
+/** One file for every language of a folder, nearest first. A folder too large to walk gives those found so far. */
+function samples(root: string, language: (path: string) => string | undefined): Map<string, string> {
+  const found = new Map<string, string>();
+  const pending = [root];
+  let visited = 0;
+  for (let folder = pending.shift(); folder !== undefined && visited < 10000; folder = pending.shift())
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      visited++;
+      const path = join(folder, entry.name);
+      if (entry.isDirectory() && !made.has(entry.name)) pending.push(path);
+      const key = entry.isFile() ? language(path) : undefined;
+      if (key !== undefined && !found.has(key)) found.set(key, path);
+    }
+  return found;
+}
+const severities = ["", "error", "warning", "information", "hint"];
+const respawnLimit = 2;
+const respawnRestMs = 60_000;
+const atOnce = 4;
 function files(path: string): string[] {
   const pending = [{ path, depth: 0 }];
   const result: string[] = [];
@@ -148,25 +145,35 @@ export const codetools: FeatureModule = {
                 maxItems: 100,
                 items: string,
               },
+              initialization: {
+                type: "object",
+                description: "Options for the server's initialize request",
+              },
             },
           },
         },
         timeoutMs: { type: "integer", minimum: 1, maximum: 120000 },
         diagnosticsWaitMs: { type: "integer", minimum: 1, maximum: 30000 },
         maxChars: { type: "integer", minimum: 100, maximum: 100000 },
+        afterEdit: {
+          type: "boolean",
+          description:
+            "Ask the language server after an edit in a trusted folder and add the errors to the result",
+        },
       },
     },
     defaults: {
       servers: defaults,
       timeoutMs: 10000,
-      diagnosticsWaitMs: 2000,
+      diagnosticsWaitMs: 3000,
       maxChars: 4000,
+      afterEdit: true,
     },
   },
   setup(api, shared) {
     const connections = new Map<string, Promise<Connection>>();
-    const restarts = new Set<string>();
-    const children = new Set<Client>();
+    const deaths = new Map<string, { count: number; at: number }>();
+    const children = new Set<Connection>();
     const searches = new Set<ReturnType<typeof spawn>>();
     const approvedRoots = new Set<string>();
     const searchHome = mkdtempSync(join(tmpdir(), "numaru-code-search-"));
@@ -181,72 +188,57 @@ export const codetools: FeatureModule = {
       Object.entries(settings().servers).find(([, server]) =>
         server.extensions.includes(extname(path)),
       )?.[0];
-    async function connection(lang: string, root: string): Promise<Connection> {
-      const key = `${root}\0${lang}`;
-      const previous = connections.get(key);
-      if (previous) {
+    const died = (key: string) => {
+      const before = deaths.get(key);
+      const at = Date.now();
+      deaths.set(key, {
+        count: before && at - before.at < respawnRestMs ? before.count + 1 : 1,
+        at,
+      });
+    };
+    async function connection(
+      lang: string,
+      file: string,
+      root: string,
+    ): Promise<Connection> {
+      const server = settings().servers[lang];
+      if (!server) throw new Error(`No language server configured for ${lang}`);
+      const launch = launchFor(lang, server, file, root);
+      const key = JSON.stringify([root, lang, launch.command, launch.args]);
+      for (
+        let previous = connections.get(key);
+        previous;
+        previous = connections.get(key)
+      ) {
         const existing = await previous;
         if (!existing.client.dead) return existing;
-        if (restarts.has(key))
-          throw new Error("Language server exited after restart");
-        restarts.add(key);
+        if (connections.get(key) !== previous) continue;
         connections.delete(key);
+        died(key);
       }
-      const starting = (async () => {
-        const server = settings().servers[lang];
-        if (!server)
-          throw new Error(`No language server configured for ${lang}`);
-        const command = executable(server.command, root, true);
-        if (!command)
-          throw new Error(
-            `Missing language server ${server.command}. Install: ${installs[server.command] ?? `install ${server.command} and add it to PATH`}`,
-          );
-        const client = new Client(
-          command,
-          server.args,
-          root,
-          settings().timeoutMs,
+      const past = deaths.get(key);
+      const rest = past ? past.at + respawnRestMs - Date.now() : 0;
+      if (past && past.count >= respawnLimit && rest > 0)
+        throw new Error(
+          `Language server exited after restart. It is started again on a call in ${Math.ceil(rest / 1000)} seconds or later.`,
         );
-        children.add(client);
+      const starting = (async () => {
+        const state = new Connection(launch, root, settings().timeoutMs);
+        const { client } = state;
+        children.add(state);
+        void client.closed.then(() => children.delete(state));
         api.emit("codetools_process", {
           pid: client.process.pid,
           language: lang,
           root,
         });
-        const state: Connection = {
-          client,
-          opened: new Map(),
-          diagnostics: new Map(),
-          waiters: new Map(),
-        };
-        client.onNotification = (method, params) => {
-          if (method !== "textDocument/publishDiagnostics") return;
-          const value = params as { uri: string; diagnostics: Diagnostic[] };
-          state.diagnostics.set(value.uri, value.diagnostics);
-          for (const done of state.waiters.get(value.uri) ?? []) done();
-        };
         try {
-          await client.request("initialize", {
-            processId: process.pid,
-            rootUri: pathToFileURL(root).href,
-            capabilities: {
-              textDocument: {
-                publishDiagnostics: {},
-                synchronization: {},
-                definition: { linkSupport: true },
-                rename: { prepareSupport: true },
-              },
-              workspace: { configuration: true, workspaceFolders: true },
-            },
-            workspaceFolders: [
-              { uri: pathToFileURL(root).href, name: "workspace" },
-            ],
-          });
-          client.notify("initialized", {});
+          await state.initialize(launch, root);
           return state;
         } catch (error) {
           client.kill();
           await client.closed;
+          died(key);
           throw error;
         }
       })();
@@ -265,50 +257,68 @@ export const codetools: FeatureModule = {
       const lang = language(path);
       if (!lang)
         throw new Error(`No language server configured for ${extname(path)}`);
-      const state = await connection(lang, root);
-      const uri = pathToFileURL(path).href;
-      const info = statSync(path);
-      if (!info.isFile() || info.size > 2 * 1024 * 1024)
-        throw new Error("Code tools require regular files under 2 MiB");
-      const text = readFileSync(path, "utf8");
-      const prior = state.opened.get(uri);
-      if (!prior || prior.text !== text) {
-        state.diagnostics.delete(uri);
-        const version = (prior?.version ?? 0) + 1;
-        if (prior)
-          state.client.notify("textDocument/didChange", {
-            textDocument: { uri, version },
-            contentChanges: [{ text }],
-          });
-        else
-          state.client.notify("textDocument/didOpen", {
-            textDocument: {
+      const state = await connection(lang, path, root);
+      return { state, uri: state.open(path, lang) };
+    }
+    async function diagnose(
+      paths: string[],
+      root: string,
+      signal?: AbortSignal,
+    ): Promise<Findings> {
+      const answers: Findings[] = [];
+      let next = 0;
+      const worker = async () => {
+        for (let at = next++; at < paths.length; at = next++) {
+          signal?.throwIfAborted();
+          const file = paths[at]!;
+          const answer: Findings = {
+            diagnostics: [],
+            earlier: [],
+            silent: [],
+            failed: [],
+          };
+          answers[at] = answer;
+          try {
+            const { state, uri } = await open(file, root);
+            const report = await state.diagnose(
               uri,
-              languageId:
-                lang === "typescript" && /\.jsx?$/.test(path)
-                  ? "javascript"
-                  : lang,
-              version,
-              text,
-            },
-          });
-        state.opened.set(uri, { text, version });
-        if (state.opened.size > 100) {
-          const oldest = state.opened.keys().next().value;
-          if (oldest !== undefined) {
-            state.client.notify("textDocument/didClose", {
-              textDocument: { uri: oldest },
+              settings().diagnosticsWaitMs,
+              signal,
+            );
+            if (report.state !== "confirmed") answer[report.state].push(file);
+            for (const item of report.items)
+              answer.diagnostics.push({
+                file,
+                ...point(item.range.start),
+                severity: severities[item.severity ?? 1] ?? "unknown",
+                message: item.message,
+              });
+          } catch (error) {
+            signal?.throwIfAborted();
+            answer.failed.push({
+              file,
+              error: error instanceof Error ? error : new Error(String(error)),
             });
-            state.opened.delete(oldest);
-            state.diagnostics.delete(oldest);
           }
         }
-      }
-      return { state, uri };
+      };
+      await Promise.all(Array.from({ length: atOnce }, worker));
+      return {
+        diagnostics: answers.flatMap((answer) => answer.diagnostics),
+        earlier: answers.flatMap((answer) => answer.earlier),
+        silent: answers.flatMap((answer) => answer.silent),
+        failed: answers.flatMap((answer) => answer.failed),
+      };
     }
+    afterEdit(api, {
+      settings,
+      handles: (file) => language(file) !== undefined,
+      trusted: (root) => approvedRoots.has(root) || trustedWorkspace(api, root),
+      diagnose,
+    });
     api.on("session_shutdown", async () => {
       for (const child of searches) child.kill("SIGKILL");
-      await Promise.all([...children].map((client) => client.stop()));
+      await Promise.all([...children].map((state) => state.client.stop()));
       connections.clear();
       rmSync(searchHome, { recursive: true, force: true });
     });
@@ -384,8 +394,19 @@ export const codetools: FeatureModule = {
             }
             const outputPath = (uri: string) =>
               safePath(root, fileURLToPath(uri));
+            // A place outside the workspace is only named, never read: the standard library, a dependency, a jar.
+            const place = (uri: string) => {
+              if (!uri.startsWith("file:")) return { file: uri, outside: true };
+              try {
+                return { file: outputPath(uri) };
+              } catch {
+                return { file: fileURLToPath(uri), outside: true };
+              }
+            };
+            const mark = (found: { outside?: boolean }) =>
+              found.outside ? " (outside the workspace)" : "";
             const location = (loc: Location) => ({
-              file: outputPath(loc.uri),
+              ...place(loc.uri),
               ...point(loc.range.start),
               endLine: loc.range.end.line + 1,
               endColumn: loc.range.end.character + 1,
@@ -432,24 +453,26 @@ export const codetools: FeatureModule = {
                     child.kill("SIGKILL");
                     reject(new Error("ast-grep timed out"));
                   }, settings().timeoutMs);
-                  child.stdout.on("data", (chunk: Buffer) => {
+                  child.stdout.setEncoding("utf8");
+                  child.stderr.setEncoding("utf8");
+                  child.stdout.on("data", (chunk: string) => {
                     if (
-                      Buffer.byteLength(out) + chunk.length >
+                      out.length + chunk.length >
                       4 * 1024 * 1024
                     ) {
                       child.kill("SIGKILL");
                       reject(new Error("ast-grep output exceeds limit"));
                       return;
                     }
-                    out += chunk.toString();
+                    out += chunk;
                   });
-                  child.stderr.on("data", (chunk: Buffer) => {
-                    if (Buffer.byteLength(err) + chunk.length > 65536) {
+                  child.stderr.on("data", (chunk: string) => {
+                    if (err.length + chunk.length > 65536) {
                       child.kill("SIGKILL");
                       reject(new Error("ast-grep error output exceeds limit"));
                       return;
                     }
-                    err += chunk.toString();
+                    err += chunk;
                   });
                   child.on("error", reject);
                   child.on("close", (code) => {
@@ -486,13 +509,6 @@ export const codetools: FeatureModule = {
                 )
                 .join("\n");
             } else if (name === "code_diagnostics") {
-              const diagnostics: {
-                file: string;
-                line: number;
-                column: number;
-                severity: string;
-                message: string;
-              }[] = [];
               const diagnosticFiles = files(path).filter((file) =>
                 language(file),
               );
@@ -500,42 +516,38 @@ export const codetools: FeatureModule = {
                 throw new Error(
                   "Diagnostics are limited to 100 files per call; choose a smaller path",
                 );
-              for (const file of diagnosticFiles) {
-                context.signal?.throwIfAborted();
-                const { state, uri } = await open(file, root);
-                if (!state.diagnostics.has(uri))
-                  await new Promise<void>((done) => {
-                    const listeners = state.waiters.get(uri) ?? new Set();
-                    const finish = () => {
-                      clearTimeout(timer);
-                      listeners.delete(finish);
-                      done();
-                    };
-                    const timer = setTimeout(
-                      finish,
-                      settings().diagnosticsWaitMs,
-                    );
-                    listeners.add(finish);
-                    state.waiters.set(uri, listeners);
-                  });
-                for (const diagnostic of state.diagnostics.get(uri) ?? [])
-                  diagnostics.push({
-                    file,
-                    ...point(diagnostic.range.start),
-                    severity:
-                      ["", "error", "warning", "information", "hint"][
-                        diagnostic.severity ?? 1
-                      ] ?? "unknown",
-                    message: diagnostic.message,
-                  });
-              }
-              details = { diagnostics };
-              text = diagnostics
-                .map(
+              const found = await diagnose(
+                diagnosticFiles,
+                root,
+                context.signal,
+              );
+              const [first] = found.failed;
+              if (first && found.failed.length === diagnosticFiles.length)
+                throw first.error;
+              details = {
+                ...found,
+                failed: found.failed.map(({ file, error }) => ({
+                  file,
+                  message: error.message,
+                })),
+              };
+              text = [
+                ...found.failed.map(
+                  ({ file, error }) => `${file}: not checked: ${error.message}`,
+                ),
+                ...found.silent.map(
+                  (file) =>
+                    `${file}: not confirmed: the server said nothing about this file within ${settings().diagnosticsWaitMs} ms, so it may still have problems.`,
+                ),
+                ...found.earlier.map(
+                  (file) =>
+                    `${file}: not confirmed: the server has not answered for the current text within ${settings().diagnosticsWaitMs} ms. What is listed for it comes from an earlier text.`,
+                ),
+                ...found.diagnostics.map(
                   (d) =>
                     `${d.file}:${d.line}:${d.column} ${d.severity} ${d.message}`,
-                )
-                .join("\n");
+                ),
+              ].join("\n");
             } else if (name === "code_symbols") {
               if (!args.path && !args.query)
                 throw new Error("Provide path or query");
@@ -545,7 +557,9 @@ export const codetools: FeatureModule = {
                 file: string;
                 line: number;
                 column: number;
+                outside?: boolean;
               }[] = [];
+              const failures: Error[] = [];
               const add = (list: Symbol[], uri?: string, depth = 0) => {
                 if (depth > 32) return;
                 for (const symbol of list) {
@@ -573,27 +587,32 @@ export const codetools: FeatureModule = {
                   uri,
                 );
               } else {
-                const langs = new Set(
-                  files(root)
-                    .map(language)
-                    .filter((lang): lang is string => lang !== undefined),
-                );
-                for (const lang of langs) {
-                  const state = await connection(lang, root);
-                  add(
-                    ((await state.client.request("workspace/symbol", {
-                      query: args.query,
-                    })) ?? []) as Symbol[],
-                  );
+                const perLanguage = samples(root, language);
+                for (const file of perLanguage.values()) {
+                  try {
+                    const { state } = await open(file, root);
+                    add(
+                      ((await state.client.request("workspace/symbol", {
+                        query: args.query,
+                      })) ?? []) as Symbol[],
+                    );
+                  } catch (error) {
+                    failures.push(
+                      error instanceof Error ? error : new Error(String(error)),
+                    );
+                  }
                 }
+                if (failures[0] && failures.length === perLanguage.size)
+                  throw failures[0];
               }
               details = { symbols };
-              text = symbols
-                .map(
+              text = [
+                ...failures.map((error) => `Not searched: ${error.message}`),
+                ...symbols.map(
                   (s) =>
-                    `${s.name} kind=${s.kind} ${s.file}:${s.line}:${s.column}`,
-                )
-                .join("\n");
+                    `${s.name} kind=${s.kind} ${s.file}:${s.line}:${s.column}${mark(s)}`,
+                ),
+              ].join("\n");
             } else {
               if (
                 !Number.isInteger(args.line) ||
@@ -681,7 +700,7 @@ export const codetools: FeatureModule = {
                   );
                 details = { locations };
                 text = locations
-                  .map((loc) => `${loc.file}:${loc.line}:${loc.column}`)
+                  .map((loc) => `${loc.file}:${loc.line}:${loc.column}${mark(loc)}`)
                   .join("\n");
               }
             }

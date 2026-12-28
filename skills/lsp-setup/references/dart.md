@@ -33,7 +33,7 @@ The user puts this into `~/.numaru/agent/layer-data/numaru/settings.json` (the a
 } } }
 ```
 
-All three fields are required and no other field is accepted. numaru sends no initialization options; the server works well on its defaults and reads `pubspec.yaml` and `analysis_options.yaml` of the project itself. If the entry already ran in this session, start a new session after changing it.
+All three fields are required; `initialization` is the only other one. The server works well on its defaults and reads `pubspec.yaml` and `analysis_options.yaml` of the project itself. If the entry already ran in this session, start a new session after changing it.
 
 ## Other servers
 

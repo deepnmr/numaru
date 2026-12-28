@@ -4,6 +4,29 @@ import { createFake } from "../support/fake-api.ts";
 import { data } from "./support.ts";
 import { fakeEgo } from "./fake-ego.ts";
 
+test("ego asks before a private address and takes whole pages", async () => {
+  const fake = createFake(browser);
+  const executable = fakeEgo(fake.home);
+  const saved = process.env.PATH;
+  process.env.PATH = `${executable.bin}:${saved}`;
+  fake.setSettings("browser", { engine: "ego" });
+  try {
+    fake.hasUI = true;
+    fake.answers.confirm = false;
+    const refused = await fake.call("browser", { op: "open", url: "http://192.168.0.1/" });
+    expect(refused.isError).toBe(true);
+    expect(executable.commands()).not.toContain("192.168.0.1");
+    fake.answers.confirm = true;
+    expect((await fake.call("browser", { op: "open", url: "http://192.168.0.1/" })).isError).not.toBe(true);
+    expect(executable.commands()).toContain("192.168.0.1");
+    await fake.call("browser", { op: "screenshot", fullPage: true });
+    expect(executable.commands()).toContain("fullPage: true");
+  } finally {
+    process.env.PATH = saved;
+    fake.dispose();
+  }
+});
+
 test("ego uses only one new numaru task space and finishes keeping nothing", async () => {
   const fake = createFake(browser);
   const executable = fakeEgo(fake.home);

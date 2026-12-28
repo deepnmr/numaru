@@ -19,8 +19,84 @@ function frame(value) {
 function send(value) {
   process.stdout.write(frame({ jsonrpc: "2.0", ...value }));
 }
+const seen = { answers: {} };
+function publish(text, version) {
+  send({
+    method: "textDocument/publishDiagnostics",
+    params: { uri: currentUri, version, diagnostics: text === "" ? [] : [{ range, severity: 1, message: text }] },
+  });
+}
+/** Servers that differ from the usual one in how they tell about problems. */
+const special = {
+  silent: () => {},
+  "only-first": ({ method, params }) => method === "textDocument/didOpen" && publish(params.textDocument.text),
+  "older-version": ({ method, params }) => {
+    const { version, text } = params.textDocument;
+    if (method === "textDocument/didOpen") publish(text, version);
+    else publish("for the text before", version - 1);
+  },
+  "older-first": ({ method, params }) => {
+    const { version, text } = params.textDocument;
+    if (method === "textDocument/didOpen") return publish(text, version);
+    publish("for the text before", version - 1);
+    setTimeout(() => publish(params.contentChanges[0].text, version), 50);
+  },
+  bridge: ({ method, params }) => {
+    seen.text = params.textDocument.text ?? params.contentChanges[0].text;
+    if (method === "textDocument/didOpen") publish("");
+  },
+  pull: () => {},
+  "pull-refused": ({ params }) => publish(params.textDocument.text ?? params.contentChanges[0].text),
+  report: ({ method, params }) => {
+    if (method === "textDocument/didOpen") {
+      seen.languageId = params.textDocument.languageId;
+      setTimeout(() => publish(JSON.stringify(seen)), 50);
+    }
+  },
+};
 function respond(message) {
   if (mode === "never") return;
+  if (mode in special) {
+    if (message.id !== undefined && !message.method) seen.answers[message.id] = message.result ?? message.error;
+    if (message.method === "textDocument/didSave") seen.saved = true;
+    if (message.method === "initialize") {
+      seen.options = message.params.initializationOptions;
+      send({
+        id: message.id,
+        result: {
+          capabilities: {
+            ...(mode.startsWith("pull") ? { diagnosticProvider: {} } : {}),
+            ...(mode === "bridge" ? { executeCommandProvider: { commands: ["typescript.tsserverRequest"] } } : {}),
+          },
+        },
+      });
+      send({ id: 911, method: "workspace/workspaceFolders" });
+      send({ id: 912, method: "workspace/configuration", params: { items: [{ section: "json.validate" }, { section: "x" }] } });
+      send({ id: 913, method: "window/showMessageRequest", params: {} });
+      return;
+    }
+    if (message.method === "textDocument/didOpen" || message.method === "textDocument/didChange") {
+      currentUri = message.params.textDocument.uri;
+      seen.pullText = message.params.textDocument.text ?? message.params.contentChanges[0].text;
+      special[mode](message);
+      return;
+    }
+    if (message.method === "workspace/executeCommand") {
+      const [command] = message.params.arguments;
+      const body = command === "semanticDiagnosticsSync" && seen.text.includes("wrong") ? [{}] : [];
+      send({ id: message.id, result: { type: "response", command, success: true, body } });
+      return;
+    }
+    if (message.method === "textDocument/diagnostic") {
+      if (mode === "pull-refused") send({ id: message.id, error: { code: -32601, message: "no" } });
+      else if (message.params.previousResultId === seen.pullText) send({ id: message.id, result: { kind: "unchanged", resultId: seen.pullText } });
+      else send({ id: message.id, result: { kind: "full", resultId: seen.pullText, items: [{ range, message: `pulled ${seen.pullText}${seen.saved ? " saved" : ""}` }] } });
+      return;
+    }
+    if (message.method === "exit") process.exit(0);
+    if (message.id !== undefined && message.method) send({ id: message.id, result: null });
+    return;
+  }
   if (
     mode === "stall-definition" &&
     message.method === "textDocument/definition"
@@ -79,7 +155,11 @@ function respond(message) {
     ])
       send({ id, method, params });
   }
-  if (message.method === "textDocument/definition") result = [{ uri, range }];
+  if (message.method === "textDocument/definition")
+    result =
+      mode === "outside"
+        ? [{ uri: "file:///usr/lib/outside.go", range }, { uri: "jdt://contents/A.class", range }, { uri, range }]
+        : [{ uri, range }];
   if (message.method === "textDocument/references")
     result = [0, 1, 2].map((line) => ({
       uri,

@@ -95,8 +95,7 @@ test("detect finds the languages, skips build folders and says what numaru would
   const report = detect("--settings", join(dir, "absent.json"));
   const by = Object.fromEntries(report.results.map((result) => [result.language, result]));
   expect(Object.keys(by).sort()).toEqual(["dockerfile", "python", "typescript", "zig"]);
-  expect(by.typescript).toMatchObject({ state: "numaru default", located: { path: join(dir, "node_modules", ".bin", "typescript-language-server"), onlyWhenTrusted: true }, uncovered: [".mjs"] });
-  expect(by.typescript!.suggestion!.extensions).toEqual([...numaru.typescript!.extensions, ".mjs", ".cjs"]);
+  expect(by.typescript).toMatchObject({ state: "numaru default", located: { path: join(dir, "node_modules", ".bin", "typescript-language-server"), onlyWhenTrusted: true }, uncovered: [] });
   expect(by.zig).toMatchObject({ state: "not set up", located: null, otherInstalled: ["zls"], suggestion: { command: "zls", args: [], extensions: [".zig", ".zon"] } });
   expect(by.python).toMatchObject({ state: "numaru default", located: null, otherInstalled: ["basedpyright-langserver"], suggestion: { command: "basedpyright-langserver", args: ["--stdio"], extensions: [".py", ".pyi"] } });
   expect(by.python!.install).toBeNull();
@@ -105,7 +104,7 @@ test("detect finds the languages, skips build folders and says what numaru would
   const text = node("detect.mjs", [dir, "--settings", join(dir, "absent.json")]).out;
   expect(text).toContain("[ADD ] zig");
   expect(text).toContain("[MISS] dockerfile");
-  expect(text).toContain("no server in numaru for: .mjs");
+  expect(text).toContain("no server in numaru for: .zig");
   expect(text).toContain("3 of 4 language(s) without a usable server in numaru yet");
 });
 

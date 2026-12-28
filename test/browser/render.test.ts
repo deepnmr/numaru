@@ -63,3 +63,15 @@ test("HTML render blocks network even when browser engine is ego", async () => {
     );
   }
 });
+
+test("two renders at once share one browser", async () => {
+  const fake = fixture();
+  try {
+    const results = await Promise.all(["one", "two"].map((word) => fake.call("html_render", { html: `<h1>${word}</h1>`, width: 300, height: 100 })));
+    for (const result of results) expect(result.isError).not.toBe(true);
+    expect(fake.emitted.filter((event) => event.name === "browser_loaded")).toHaveLength(1);
+  } finally {
+    await fake.call("browser", { op: "close" });
+    fake.dispose();
+  }
+});

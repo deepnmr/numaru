@@ -32,7 +32,7 @@ Nothing is needed: numaru's entry already runs `rust-analyzer` for `.rs`. To cha
 } } }
 ```
 
-rust-analyzer gets its options, such as `check.command = "clippy"`, over LSP. numaru sends no initialization options and answers configuration requests with the defaults, so the check stays `cargo check`. For clippy findings run `cargo clippy` as a command. Newer rust-analyzer versions also read a `rust-analyzer.toml` in the project; whether a given option works there depends on the version.
+rust-analyzer gets its options, such as `check.command = "clippy"`, over LSP. Put them into the entry: `"initialization": { "check": { "command": "clippy" } }`. Without that the check is `cargo check`. Newer rust-analyzer versions also read a `rust-analyzer.toml` in the project; whether a given option works there depends on the version.
 
 ## Other servers
 

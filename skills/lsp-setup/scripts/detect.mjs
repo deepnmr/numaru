@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { locate, merged, route, settingsPath, storedServers } from "./common.mjs";
+import { nativeTypeScript } from "../../../src/codetools/servers.ts";
 import { languages, slowTimings } from "./servers.mjs";
 
 const skipped = new Set(["node_modules", ".git", "dist", "build", ".next", "out", "target", ".venv", "venv", "vendor", ".cache", "__pycache__", ".turbo", "coverage"]);
@@ -55,7 +56,8 @@ export function detect(root, file) {
 		const found = entry.extensions.filter((ending) => present.has(ending));
 		if (found.length === 0) continue;
 		const current = servers[entry.key];
-		const located = current ? locate(current.command, root) : undefined;
+		const compiler = entry.key === "typescript" && !(entry.key in stored) ? nativeTypeScript(join(root, "any.ts"), root) : undefined;
+		const located = compiler ? { path: compiler, onlyWhenTrusted: true } : current ? locate(current.command, root) : undefined;
 		const routes = Object.fromEntries(found.map((ending) => [ending, route(servers, ending) ?? null]));
 		const uncovered = found.filter((ending) => routes[ending] === null);
 		const usable = entry.servers.find((server) => locate(server.command, root));

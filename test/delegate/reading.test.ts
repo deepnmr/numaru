@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import { onlyReads } from "../../src/delegate/reading.ts";
+
+test("plain reading commands and their joints pass", () => {
+  for (const line of [
+    "ls -la src",
+    "cat a.ts | head -20",
+    "wc -l *.ts",
+    'rg -n "a|b" src && git log --oneline -5',
+    "diff -rq old new | grep -v '^Only' ; echo done",
+    "find . -name '*.ts' -not -path './node_modules/*' 2>/dev/null | sort | head",
+    "git -C sub --no-pager diff HEAD~1 -- a.ts 2>&1 | tail -5",
+    "sed -n '10,20p' a.ts",
+    "sed -n '5,$p' a.ts",
+    "cd src && ls",
+    "ls > /dev/null",
+  ])
+    expect([line, onlyReads(line)]).toEqual([line, true]);
+});
+
+test("what writes, starts a program or is not understood does not pass", () => {
+  for (const line of [
+    "",
+    "rm a",
+    "printf x",
+    "ls > out",
+    "ls >> out",
+    "ls 2> err",
+    "cat a >| b",
+    "ls & rm a",
+    "ls; rm a",
+    "ls\nrm a",
+    "ls | tee out",
+    "ls | xargs rm",
+    "echo $(rm a)",
+    'echo "$(rm a)"',
+    "echo `rm a`",
+    'echo "`rm a`"',
+    "cat <(rm a)",
+    "A=1 rm a",
+    "(rm a)",
+    "{ rm a; }",
+    "find . -delete",
+    "find . {-delete,-print}",
+    "find . -exec rm {} +",
+    "find . -exec rm x ;",
+    "find . -fprintf out x",
+    "find *",
+    "find . -d*",
+    "sort -o a a",
+    "sort -uoa a",
+    "sort --output=a a",
+    "sort --compress-program=sh a",
+    "rg --pre sh x",
+    "rg --pre=sh x",
+    "sed -i s/a/b/ a",
+    "sed -n 'w out' a",
+    "sed -n 1p -i a",
+    "sed 's/a/b/e' a",
+    "git checkout a",
+    "git branch x",
+    "git -c core.pager=sh log",
+    "git diff --output=a",
+    "git diff --outp=a",
+    "git diff --ext-diff",
+    "git grep -Osh x",
+    "git grep --open-files-in-pager=sh x",
+    "git rev-list --exec-path=x",
+    "/tmp/ls",
+    "./cat a",
+    "'rm' a",
+    "l\\s; r\\m a",
+    "ls 'open",
+    "constructor a",
+    "ls # x",
+  ])
+    expect([line, onlyReads(line)]).toEqual([line, false]);
+});

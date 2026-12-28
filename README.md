@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-5: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-6: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -187,7 +187,7 @@ off by adding `"thread"` to `disabled` in the [settings](docs/CONFIG.md).
 
 ## After every edit
 
-Both parts are on. To turn one off, add `"format"` or `"comments"` to `disabled` in the [settings](docs/CONFIG.md).
+All parts are on. To turn one off, add `"format"` or `"comments"` to `disabled` in the [settings](docs/CONFIG.md), or set `{"codetools":{"afterEdit":false}}` for the language server.
 
 - **Formatting.** When the project folder shows which formatter it uses, a file is formatted as soon as the agent has changed it:
   `biome.json`, a prettier configuration, `Cargo.toml` (rustfmt), `go.mod` (gofmt), or ruff. A formatter that fails or takes more
@@ -196,6 +196,10 @@ Both parts are on. To turn one off, add `"format"` or `"comments"` to `disabled`
 - **Comments.** New comments and docstrings in code are shown to the agent once more, with the request to keep only those a
   reader needs. Marks for tools (`noqa`, `@ts-ignore`, ...) and `given/when/then` do not count. It costs some tokens per edit,
   never a model call of its own. `{"comments":{"prompt":"... {{comments}}"}}` sets a text of your own.
+
+- **Errors.** In a folder listed in `trustedWorkspaces`, the language server looks at the changed file and its errors go to the agent with the
+  result of the edit. numaru waits up to three seconds for the answer, longer for the first file while the server starts, and never more than 20.
+  Without a server for the language you are told once how to install one; `/lsp-setup` does it.
 
 Files changed by a sub-agent of the `task` tool are not checked; those changed by graphs and teams are.
 

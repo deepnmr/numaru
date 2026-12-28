@@ -59,12 +59,12 @@ numaru has entries for `typescript`, `python` (pyright), `go` and `rust`; they n
 } } }
 ```
 
-- All three fields are required (`args` may be `[]`); any other field makes the whole file invalid. `detect.mjs` reports such problems.
+- `command`, `args` (may be `[]`) and `extensions` are required, `initialization` (options for the server) may follow; any other field makes the whole file invalid. `detect.mjs` reports such problems.
 - An entry of the user replaces numaru's entry of the same key; numaru's keys come first, new ones after, in file order. For each file numaru starts the **first** entry whose `extensions` holds its ending. There is no priority and no way to turn an entry off: move endings between entries, or give the entry another command.
-- The key is also the language id numaru sends to the server (`cpp`, `shellscript`, `csharp`). Use the key of the text.
-- numaru sends no initialization options and answers configuration requests with nothing, so servers run with their defaults plus the project's own files (`pyrightconfig.json`, `.clangd`, `.luarc.json`, ...).
+- The key is also the language id numaru sends to the server (`cpp`, `shellscript`, `csharp`), except for the TypeScript family, where the ending decides. Use the key of the text.
+- numaru sends the options under `initialization` and answers configuration requests with nothing, so servers run with their defaults plus the project's own files (`pyrightconfig.json`, `.clangd`, `.luarc.json`, ...).
 - Only PATH, HOME, LANG, LC_ALL, TMPDIR, TMP, TEMP, SystemRoot, USERPROFILE, GOPATH, GOROOT, RUSTUP_HOME and CARGO_HOME reach the server. Others go through `"command": "env", "args": ["JAVA_HOME=/path", "jdtls"]` on macOS and Linux, or a wrapper script on Windows.
-- Slow servers (Java, Kotlin, Elixir, Haskell, Julia) need `codetools.timeoutMs` (10000 by default, at most 120000) and `codetools.diagnosticsWaitMs` (2000, at most 30000) raised; `--snippet` adds 60000 and 10000.
+- Slow servers (Java, Kotlin, Elixir, Haskell, Julia) need `codetools.timeoutMs` (10000 by default, at most 120000) and `codetools.diagnosticsWaitMs` (3000, at most 30000) raised; `--snippet` adds 60000 and 10000.
 
 numaru does not let the agent write that file. Show the user the file path and the output of `--snippet`, merged with what the file already holds, and wait until they have saved it. When an entry changed that already ran in this session, the next session uses the new one.
 

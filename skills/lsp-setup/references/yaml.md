@@ -30,7 +30,7 @@ The user puts this into `~/.numaru/agent/layer-data/numaru/settings.json` (the a
 } } }
 ```
 
-Schemas are the usual reason to tune this server, and in numaru they cannot be set through settings: numaru sends no initialization options and answers `workspace/configuration` with null. So `yaml.schemas` globs, `yaml.schemaStore`, `validate`, `completion` and `format` cannot be passed. The server then uses its own defaults.
+Schemas are the usual reason to tune this server, and in numaru they cannot be set through settings: numaru sends initialization options only when the entry has them under `initialization` and answers `workspace/configuration` with null. So `yaml.schemas` globs, `yaml.schemaStore`, `validate`, `completion` and `format` cannot be passed. The server then uses its own defaults.
 
 What still works is a modeline at the top of a YAML file. It names the schema for that file alone, as a URL or a local path:
 

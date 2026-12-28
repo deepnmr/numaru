@@ -35,7 +35,7 @@ The user puts this into `~/.numaru/agent/layer-data/numaru/settings.json` (the a
 } } }
 ```
 
-numaru sends no initialization options, so experimental features such as `validateOnSave` cannot be turned on. Usually nothing is lost: completion for providers and modules comes from the schema cache that `terraform init` writes into `.terraform/`. Run it in each module root first:
+Experimental features go into the entry: `"initialization": { "experimentalFeatures": { "validateOnSave": true } }`. Usually they are not needed: completion for providers and modules comes from the schema cache that `terraform init` writes into `.terraform/`. Run it in each module root first:
 
 ```bash
 terraform init

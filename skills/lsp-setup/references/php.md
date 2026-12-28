@@ -30,7 +30,7 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json` (th
 } } }
 ```
 
-Without a licence Intelephense runs in its free mode, which covers diagnostics. The premium features (rename, find all implementations, declaration and similar) need a licence key. That key normally goes in the initialization options, and numaru sends none. So the premium features stay off, unless Intelephense finds its licence in some other way; its documentation says which ways exist.
+Without a licence Intelephense runs in its free mode, which covers diagnostics. The premium features (rename, find all implementations, declaration and similar) need a licence key. That key normally goes in the initialization options, which an entry can hold under `initialization`. The documentation of Intelephense names the option.
 
 Settings such as `intelephense.environment.phpVersion` cannot be passed either: numaru answers `workspace/configuration` with null, so the server keeps its defaults.
 

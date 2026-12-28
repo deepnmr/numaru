@@ -31,6 +31,8 @@ export const runAside: AsideRunner = async (request) => {
     });
     let output = "";
     let error = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

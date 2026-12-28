@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import type { HookEvents } from "../contract.ts";
-import { isRecord } from "../core/private-files.ts";
+import { isRecord } from "./private-files.ts";
 
 export interface Change {
   /** Real path of the changed file. */

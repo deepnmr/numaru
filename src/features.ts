@@ -35,7 +35,7 @@ import { panel } from "./panel/index.ts";
 import { upper } from "./upper/index.ts";
 import { admin } from "./admin/index.ts";
 
-/** Every feature of numaru, in setup order. A feature may use services of the ones before it. */
+/** Every feature of numaru, in setup order. A feature may use services of the ones before it. Hooks run in this order too: codetools checks an edited file after format has changed it. */
 export const features: readonly FeatureModule[] = [
 	waiting,
 	instructions,
@@ -53,9 +53,9 @@ export const features: readonly FeatureModule[] = [
 	graph,
 	flow,
 	aside,
-	codetools,
 	format,
 	comments,
+	codetools,
 	web,
 	xsearch,
 	browser,
@@ -73,7 +73,7 @@ export const features: readonly FeatureModule[] = [
 ];
 
 /** What a worker process runs with: the tools for the work itself and the guard, nothing that leads others. */
-export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, codetools, format, comments, web, xsearch, teamMember];
+export const workerFeatures: readonly FeatureModule[] = [waiting, instructions, guard, memory, skills, format, comments, codetools, web, xsearch, teamMember];
 
 /** What a background job over the memory runs with: the guard and its one task. */
 export const memoryJobFeatures: readonly FeatureModule[] = [waiting, guard, memoryJob];

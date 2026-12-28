@@ -36,7 +36,7 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json`. El
 } }
 ```
 
-`timeoutMs` (max 120000) covers every request, `initialize` too. `diagnosticsWaitMs` (max 30000) is how long `code_diagnostics` waits. numaru sends no initialization options; ElixirLS needs none for normal use and reads `mix.exs` itself. On Windows, use the absolute path of the `.bat` launcher as `command` if it is not found by name. After a change to an entry that already ran, start a new session.
+`timeoutMs` (max 120000) covers every request, `initialize` too. `diagnosticsWaitMs` (max 30000) is how long `code_diagnostics` waits. numaru sends initialization options only when the entry has them under `initialization`; ElixirLS needs none for normal use and reads `mix.exs` itself. On Windows, use the absolute path of the `.bat` launcher as `command` if it is not found by name. After a change to an entry that already ran, start a new session.
 
 ## Other servers
 

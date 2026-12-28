@@ -32,7 +32,7 @@ The user puts this into `~/.numaru/agent/layer-data/numaru/settings.json` (the a
 
 numaru picks a server by the ending of the file name (`extname`). A file named just `Dockerfile` or `Containerfile` has no ending, so numaru cannot send it to any server. Only names such as `app.dockerfile` or `Dockerfile.dockerfile` get checks. `detect.mjs` counts `Dockerfile` and `Containerfile` as `.dockerfile` only to find out that the project uses Docker; that does not make numaru route them.
 
-numaru sends no initialization options and answers settings requests with null, so the server runs with its defaults.
+numaru sends initialization options only when the entry has them under `initialization` and answers settings requests with null, so the server runs with its defaults.
 
 ## Other servers
 

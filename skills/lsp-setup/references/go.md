@@ -31,7 +31,7 @@ Nothing is needed: numaru's entry already runs `gopls` for `.go`. Only to change
 } } }
 ```
 
-gopls takes its options (extra analyses, `staticcheck`) only over LSP. numaru sends no initialization options and answers configuration requests with the defaults, so these cannot be turned on from numaru. Run the tools as commands instead: `go vet ./...`, or `staticcheck ./...` when it is installed. numaru passes GOPATH and GOROOT on to gopls.
+gopls takes its options (extra analyses, `staticcheck`) only over LSP. Put them into the entry: `"initialization": { "staticcheck": true }`. As commands, `go vet ./...` and `staticcheck ./...` do the same. numaru passes GOPATH and GOROOT on to gopls.
 
 ## Other servers
 

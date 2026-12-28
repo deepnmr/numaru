@@ -32,7 +32,7 @@ The user adds this to `~/.numaru/agent/layer-data/numaru/settings.json`:
 } } }
 ```
 
-numaru cannot send initialization options and answers configuration requests with null. lua-language-server also reads a `.luarc.json` in the project root, and that file takes the same settings. For a Neovim config, tell the server the runtime and the `vim` global there:
+numaru sends the options an entry has under `initialization` and answers configuration requests with null. lua-language-server also reads a `.luarc.json` in the project root, and that file takes the same settings. For a Neovim config, tell the server the runtime and the `vim` global there:
 
 ```json
 {

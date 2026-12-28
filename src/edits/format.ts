@@ -5,7 +5,7 @@ import type { FeatureModule } from "../contract.ts";
 import { childEnvironment } from "../core/child-environment.ts";
 import { executable } from "../core/executable.ts";
 import { trustedWorkspace } from "../shared.ts";
-import { changeOf } from "./changed.ts";
+import { changeOf } from "../core/changed.ts";
 
 interface Settings {
   mode: "off" | "best-effort" | "required";

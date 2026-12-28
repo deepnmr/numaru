@@ -71,15 +71,16 @@
 | `graph.historyMax` | integer | `1000` | minimum 1; maximum 100000 | Most events a program may ask for at once |
 | `aside.contextChars` | integer | `20000` | minimum 1; maximum 200000 |  |
 | `aside.timeoutMs` | integer | `120000` | minimum 1; maximum 600000 |  |
-| `codetools.servers` | object (free keys) | `{"typescript":{"command":"typescript-language-server","args":["--stdio"],"extensions":[".ts",".tsx",".js",".jsx",".mts",".cts"]},"python":{"command":"pyright-langserver","args":["--stdio"],"extensions":[".py"]},"go":{"command":"gopls","args":[],"extensions":[".go"]},"rust":{"command":"rust-analyzer","args":[],"extensions":[".rs"]}}` |  |  |
-| `codetools.timeoutMs` | integer | `10000` | minimum 1; maximum 120000 |  |
-| `codetools.diagnosticsWaitMs` | integer | `2000` | minimum 1; maximum 30000 |  |
-| `codetools.maxChars` | integer | `4000` | minimum 100; maximum 100000 |  |
 | `format.mode` | string | `"best-effort"` | one of off, best-effort, required | Format a file after an edit with the formatter the project has set up; required reports a missing one as an error |
 | `format.languages` | object (free keys) | `{}` |  | false leaves a language out: typescript, python, or the ending of the file |
 | `format.maxFileBytes` | integer | `1048576` | minimum 1; maximum 104857600 | Larger files are left alone |
 | `format.timeoutMs` | integer | `3000` | minimum 1; maximum 30000 | Time limit of one run |
 | `comments.prompt` | string | `""` | maxLength 8000 | Own text instead of the built-in advice; {{comments}} stands for the comments that were found |
+| `codetools.servers` | object (free keys) | `{"typescript":{"command":"typescript-language-server","args":["--stdio"],"extensions":[".ts",".tsx",".js",".jsx",".mjs",".cjs",".mts",".cts"]},"python":{"command":"pyright-langserver","args":["--stdio"],"extensions":[".py",".pyi"]},"go":{"command":"gopls","args":[],"extensions":[".go"]},"rust":{"command":"rust-analyzer","args":[],"extensions":[".rs"]}}` |  |  |
+| `codetools.timeoutMs` | integer | `10000` | minimum 1; maximum 120000 |  |
+| `codetools.diagnosticsWaitMs` | integer | `3000` | minimum 1; maximum 30000 |  |
+| `codetools.maxChars` | integer | `4000` | minimum 100; maximum 100000 |  |
+| `codetools.afterEdit` | boolean | `true` |  | Ask the language server after an edit in a trusted folder and add the errors to the result |
 | `web.timeoutSeconds` | number | `15` | minimum 0.01; maximum 120 |  |
 | `web.maxBytes` | integer | `1048576` | minimum 1; maximum 10485760 |  |
 | `web.search.endpoint` | string | `"https://html.duckduckgo.com/html/"` | minLength 1; maxLength 4096 |  |

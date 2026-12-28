@@ -34,7 +34,7 @@ The user adds this to `~/.numaru/agent/layer-data/numaru/settings.json`:
 } } }
 ```
 
-numaru sends no initialization options. zls finds `zig` on PATH by itself and also reads a `zls.json` file if you need to change its own settings. Start a new session after changing an entry that already ran.
+numaru sends initialization options only when the entry has them under `initialization`. zls finds `zig` on PATH by itself and also reads a `zls.json` file if you need to change its own settings. Start a new session after changing an entry that already ran.
 
 ## Other servers
 

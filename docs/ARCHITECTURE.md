@@ -21,12 +21,12 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 
 | 폴더 | 맡은 일 | 내놓는 서비스 |
 |---|---|---|
-| `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작 | `waiting`, `features` |
+| `src/core/` | 비공개 파일 쓰기, 잠금 파일, 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작, 고친 파일 알아내기(`changed.ts`) | `waiting`, `features` |
 | `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기, 모델 프로필(`profile.ts`, 따로 끄는 기능) | `models` |
 | `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
 | `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다 | `memory`, `reflection`, `memoryHealth`, `memoryState` |
 | `src/guard/` | 기본 권한 묶음, 셸 판정, 도구 결과의 비밀 가리기, 읽은 뒤 고치기 | `guard` |
-| `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기 | - |
+| `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기. 어느 서버를 어떻게 켜는지는 `servers.ts`, 답이 지금 글의 것인지 가리는 일은 `connection.ts`, 고친 뒤 오류를 붙이는 일은 `after-edit.ts` | - |
 | `src/edits/` | 엔진의 edit·write 가 끝난 뒤 하는 일. 프로젝트가 정한 도구로 서식 맞추기(`format.ts`), 새 주석 알려 주기(`comments.ts`, 언어별 주석 찾기는 `scan.ts`). 서로 따로 끈다 | - |
 | `src/web/` | 웹 검색과 주소 가져오기(내부 주소 차단, 남의 글 표시). xAI 가 연결됐을 때만 X 검색(`x.ts`, 스킬 `x-search/`) | - |
 | `src/delegate/` | 하위 에이전트 맡기기, 동시 수 제한, 대체, worktree 분리와 합치기, 결과 기록 | `delegate` |

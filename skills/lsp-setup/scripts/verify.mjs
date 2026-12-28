@@ -2,11 +2,12 @@
 // Starts the server numaru would start for a file, with numaru's own client, opens the file and waits for diagnostics.
 //   node verify.mjs <file> [--timeout=60000] [--wait=10000] [--settings=<file>] [--root=<folder>]
 // Exit: 0 OK, 1 FAIL, 2 wrong call, 3 SKIP (numaru has no server for this ending).
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { Client } from "../../../src/codetools/client.ts";
-import { locate, merged, route, settingsPath, storedServers } from "./common.mjs";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { extname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Connection } from "../../../src/codetools/connection.ts";
+import { launchFor, MissingServer } from "../../../src/codetools/servers.ts";
+import { merged, route, settingsPath, storedServers } from "./common.mjs";
 import { languages } from "./servers.mjs";
 
 const severities = ["", "error", "warning", "information", "hint"];
@@ -26,45 +27,29 @@ export async function verify(file, { timeout = 60_000, wait = 10_000, settings, 
 	const key = route(servers, extname(file));
 	if (!key) return { code: 3, text: `SKIP ${file}: numaru has no server for "${extname(file) || "(no ending)"}". node detect.mjs --snippet names the entry to add.` };
 	const server = servers[key];
-	const found = locate(server.command, root);
-	if (!found) {
+	root = realpathSync(root);
+	const real = realpathSync(file);
+	let launch;
+	try {
+		launch = launchFor(key, server, real, root);
+	} catch (error) {
+		if (!(error instanceof MissingServer)) throw error;
 		const hint = languages.find((entry) => entry.key === key)?.servers.find((item) => item.command === server.command)?.install;
 		return { code: 1, text: `FAIL ${file}: language server not installed (${server.command}, entry ${key})${hint ? `\ninstall: ${hint}` : ""}` };
 	}
-	const client = new Client(found.path, server.args, root, timeout);
+	const connection = new Connection(launch, root, timeout);
 	try {
-		const uri = pathToFileURL(file).href;
-		let published;
-		const arrived = new Promise((done) => {
-			client.onNotification = (method, params) => {
-				if (method === "textDocument/publishDiagnostics" && params?.uri === uri) done((published = params.diagnostics ?? []));
-			};
-		});
-		await client.request("initialize", {
-			processId: process.pid,
-			rootUri: pathToFileURL(root).href,
-			capabilities: {
-				textDocument: { publishDiagnostics: {}, synchronization: {}, definition: { linkSupport: true }, rename: { prepareSupport: true } },
-				workspace: { configuration: true, workspaceFolders: true },
-			},
-			workspaceFolders: [{ uri: pathToFileURL(root).href, name: "workspace" }],
-		});
-		client.notify("initialized", {});
-		const languageId = key === "typescript" && /\.jsx?$/.test(file) ? "javascript" : key;
-		client.notify("textDocument/didOpen", { textDocument: { uri, languageId, version: 1, text: readFileSync(file, "utf8") } });
-		let timer;
-		const outcome = await Promise.race([arrived, client.closed.then(() => "exited"), new Promise((done) => (timer = setTimeout(done, wait)))]);
-		clearTimeout(timer);
-		if (outcome === "exited") throw new Error("the language server exited after it opened the file");
-		const name = relative(root, file) || file;
-		const lines = (published ?? []).map((item) => `${name}:${item.range.start.line + 1}:${item.range.start.character + 1} ${severities[item.severity ?? 1] ?? "unknown"} ${item.message}`);
-		const where = `${server.command}, entry ${key}${found.onlyWhenTrusted ? ", from the project: numaru uses it once the folder is trusted" : ""}`;
-		const said = published ? `${published.length} diagnostic(s)` : `no diagnostics within ${wait} ms; numaru waits codetools.diagnosticsWaitMs for them`;
+		await connection.initialize(launch, root);
+		const report = await connection.diagnose(connection.open(real, key), wait);
+		const name = relative(root, real) || file;
+		const lines = report.items.map((item) => `${name}:${item.range.start.line + 1}:${item.range.start.character + 1} ${severities[item.severity ?? 1] ?? "unknown"} ${item.message}`);
+		const where = `${[launch.command, ...launch.args].join(" ")}, entry ${key}${launch.command.startsWith(join(root, "node_modules")) ? ", from the project: numaru uses it once the folder is trusted" : ""}`;
+		const said = report.state === "confirmed" ? `${report.items.length} diagnostic(s)` : `no diagnostics within ${wait} ms; numaru waits codetools.diagnosticsWaitMs for them`;
 		return { code: 0, text: [`OK ${file}: the server answered (${where}); ${said}`, ...lines].join("\n") };
 	} catch (error) {
 		return { code: 1, text: `FAIL ${file}: ${error instanceof Error ? error.message : String(error)} (${server.command}, entry ${key})` };
 	} finally {
-		await client.stop();
+		await connection.client.stop();
 	}
 }
 

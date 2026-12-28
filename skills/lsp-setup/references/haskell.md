@@ -42,7 +42,7 @@ HLS is slow to start, so raise the timings next to `servers`. The user puts this
 } }
 ```
 
-`detect.mjs --snippet` adds these two timings by itself. numaru sends no initialization options; HLS does not need any. The project files it reads on its own still work: `hie.yaml` for the cradle and `.haskell-language-server` for plugins and formatters.
+`detect.mjs --snippet` adds these two timings by itself. numaru sends initialization options only when the entry has them under `initialization`; HLS does not need any. The project files it reads on its own still work: `hie.yaml` for the cradle and `.haskell-language-server` for plugins and formatters.
 
 ## Other servers
 

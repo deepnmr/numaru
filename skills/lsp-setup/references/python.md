@@ -4,8 +4,7 @@
 |---|---|
 | Entry in `codetools.servers` | `python` (numaru has it by default) |
 | Program | numaru's entry: `pyright-langserver --stdio`; recommended: `basedpyright-langserver --stdio` |
-| numaru's endings | `.py` |
-| Endings worth adding | `.pyi` |
+| numaru's endings | `.py .pyi` |
 
 ## Install
 
@@ -31,7 +30,7 @@ With pyright installed, nothing is needed for `.py`. To use basedpyright and cov
 } } }
 ```
 
-numaru sends no initialization options and gives the server its defaults for every setting it asks for. Settings live in the project instead: `pyrightconfig.json`, or `[tool.basedpyright]` / `[tool.pyright]` in `pyproject.toml`. The type-check mode, `venvPath` and `venv` go there.
+numaru sends initialization options only when the entry has them under `initialization` and gives the server its defaults for every setting it asks for. Settings live in the project instead: `pyrightconfig.json`, or `[tool.basedpyright]` / `[tool.pyright]` in `pyproject.toml`. The type-check mode, `venvPath` and `venv` go there.
 
 ## Other servers
 
@@ -50,7 +49,6 @@ ruff is meant to run next to a type server, not in its place. numaru cannot do t
 
 - Not found: the program sits in `node_modules/.bin` of a folder that is not trusted yet, or in a folder (`~/.local/bin`, `.venv/bin`) that was not on PATH when numaru started. Restart numaru with it on PATH, or give an absolute path as `command`.
 - Imports are reported as missing: the server does not see the project venv. Set `venvPath` and `venv` in `pyrightconfig.json` (or `pyproject.toml`). Starting numaru from a shell with the venv active also helps, since the venv's `bin` is then first on PATH.
-- `.pyi` files get no diagnostics: the entry does not list `.pyi`.
 
 ## Check
 

@@ -47,7 +47,7 @@ For the `@lsp` environment the server needs `JULIA_PROJECT=@lsp`. numaru does no
 "julia": { "command": "env", "args": ["JULIA_PROJECT=@lsp", "julia", "--startup-file=no", "--history-file=no", "-e", "using LanguageServer; runserver()"], "extensions": [".jl"] }
 ```
 
-`JULIA_DEPOT_PATH` works the same way. On Windows there is no `env`: use a small wrapper script that sets the variable and starts julia, and give the script as `command`. numaru sends no initialization options; the server does not need any.
+`JULIA_DEPOT_PATH` works the same way. On Windows there is no `env`: use a small wrapper script that sets the variable and starts julia, and give the script as `command`. numaru sends initialization options only when the entry has them under `initialization`; the server does not need any.
 
 ## Other servers
 

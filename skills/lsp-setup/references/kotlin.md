@@ -35,7 +35,7 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json` (th
 } }
 ```
 
-`node DIR/scripts/detect.mjs --snippet` prints the same block. The classpath comes from the Gradle or Maven build, so that build must import cleanly. There are no initialization options to set.
+`node DIR/scripts/detect.mjs --snippet` prints the same block. The classpath comes from the Gradle or Maven build, so that build must import cleanly. No `initialization` is needed.
 
 When the server finds no Java runtime, it needs `JAVA_HOME`. numaru does not pass that variable through. On macOS and Linux, start the server through `env`:
 
