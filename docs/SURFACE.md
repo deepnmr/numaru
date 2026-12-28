@@ -78,36 +78,50 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | 이름 | 설명 |
 |---|---|
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
-| `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. |
+| `/code-review` | Work by the code-review skill; a request after it is optional. |
+| `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
+| `/dag-library` | Work by the dag-library skill; a request after it is optional. |
+| `/debugging` | Work by the debugging skill: /debugging <request>. |
 | `/doctor` | Check the installation and configuration. |
 | `/dream` | Tidy the memory across conversations: [--recent N \| --conversation <ids> \| --from transcript:<file>] [--to <file.md>] [focus]. |
 | `/facts` | Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again. |
+| `/git-master` | Work by the git-master skill; a request after it is optional. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |
+| `/hyperplan` | Work by the hyperplan skill: /hyperplan <request>. |
 | `/init` | Create the memory of this project and have the agent fill it. |
-| `/mass-ulw` | Run the numaru-native mass-ulw workflow. |
+| `/init-deep` | Work by the init-deep skill; a request after it is optional. |
+| `/init-deep-advisor` | Whether numaru may say that AGENTS.md files are missing or out of date: on, off, on everywhere, off everywhere. Without a word it measures now. |
+| `/large-research` | Work by the large-research skill: /large-research <request>. |
+| `/mass-ulw` | Work by the mass-ulw skill: /mass-ulw <request>. |
 | `/memfs` | Look after the memory repository: status, init, sync, repair, reset, backup, restore, diff, tokens. |
 | `/memory` | Show what the memory of this project holds. unlock [--force] removes a git lock a crash left behind. |
 | `/memory-repository` | Keep a copy of the memory elsewhere: set <url>, unset, status or push. The copy is only written to. |
 | `/models` | Show model chains and main fallback models. |
 | `/people` | Show whom the memory knows: [name] [--all] [--ask "question"]. |
 | `/plan` | Research, write and review a project plan. |
+| `/plan-work` | Work by the plan-work skill: /plan-work <request>. |
 | `/profile` | List the model profiles, or use one for this session: /profile <name or provider/model>. |
 | `/recompile` | Show the agent the present state of its memory from the next request on. |
+| `/refactor` | Work by the refactor skill: /refactor <request>. |
 | `/reflect` | Reflect on this conversation in the background and update the memory; --propose asks before each note instead. |
 | `/remember` | Have the agent keep something in its long-term memory. |
+| `/remove-ai-slops` | Work by the remove-ai-slops skill; a request after it is optional. |
+| `/review-work` | Work by the review-work skill; a request after it is optional. |
 | `/search` | Find words in earlier sessions: <words or "a phrase"> [--include-hidden]. |
 | `/side-panel-diff` | Show the change of a file that the panel lists. |
 | `/side-panel-show` | Show the whole text of what the panel cuts short: the goal, the memory, or a sub-agent. |
 | `/sleeptime` | Show how the memory works in the background and what it did last. |
-| `/ultrawork` | Run the numaru-native ultrawork workflow. |
-| `/ulw` | Run the numaru-native ulw workflow. |
-| `/ulw-execute` | Run the numaru-native ulw-execute workflow. |
-| `/ulw-loop` | Run the numaru-native ulw-loop workflow. |
-| `/ulw-plan` | Run the numaru-native ulw-plan workflow. |
-| `/ulw-research` | Run the numaru-native ulw-research workflow. |
+| `/ultrawork` | Work by the ultrawork skill: /ultrawork <request>. |
+| `/ulw` | Work by the ulw skill: /ulw <request>. |
+| `/ulw-execute` | Work by the ulw-execute skill: /ulw-execute <request>. |
+| `/ulw-loop` | Work by the ulw-loop skill: /ulw-loop <request>. |
+| `/ulw-plan` | Work by the ulw-plan skill: /ulw-plan <request>. |
+| `/ulw-research` | Work by the ulw-research skill: /ulw-research <request>. |
 | `/usage` | Show this session's answers and token usage. |
 | `/verify` | Review evidence against each plan criterion. |
+| `/verify-work` | Work by the verify-work skill; a request after it is optional. |
+| `/visual-qa` | Work by the visual-qa skill; a request after it is optional. |
 | `/work` | Load a valid plan into todo and start its steps. |
 
 ## 실행 플래그

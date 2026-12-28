@@ -7,7 +7,9 @@ import { textResult } from "../contract.ts";
 import { isRecord } from "../core/private-files.ts";
 import { processAlive } from "../core/lock.ts";
 import type { SkillsService, WaitingService, WorkersService } from "../services.ts";
-import { advice } from "./compile.ts";
+import { trustedWorkspace } from "../shared.ts";
+import { advice, compile } from "./compile.ts";
+import { libraryFolders, listGraphs, loadGraph } from "./library.ts";
 import { createRuns, type Runs } from "./runs.ts";
 import { createGraphStore } from "./store.ts";
 import { GraphError, runDone, type Definition, type GraphNode, type Run, type RunEvent } from "./types.ts";
@@ -22,7 +24,7 @@ interface Settings {
   historyLimit: number;
   historyMax: number;
 }
-const actions = ["start", "attach", "snapshot", "wait", "cancel", "retry", "send", "amend"] as const;
+const actions = ["start", "attach", "snapshot", "wait", "cancel", "retry", "send", "amend", "library", "load"] as const;
 const listed = 20;
 
 /** The session a forked session came from, as its own file states it. */
@@ -187,6 +189,13 @@ export const graph: FeatureModule = {
       if (error instanceof GraphError) return textResult(`${error.code}: ${error.message}`, { code: error.code, node_ids: error.nodes }, true);
       return textResult(error instanceof Error ? error.message : String(error), undefined, true);
     };
+    const folders = (cwd: string) =>
+      libraryFolders({ listed: process.env.NUMARU_DAG_LIBRARY, project: trustedWorkspace(api, cwd) ? cwd : undefined, user: shared.configRoot() });
+    const savedList = (cwd: string) => {
+      const found = listGraphs(folders(cwd));
+      const lines = found.map((item) => `${item.name}: ${item.problem ? `cannot be used, ${item.problem}` : `${item.title}, ${item.nodes} nodes`} (${item.path})`);
+      return { found, text: lines.join("\n") || `No saved graphs. Looked in: ${folders(cwd).join(", ")}.` };
+    };
     const show = (run: Run, first = "") => textResult(`${first}${report(run, workerOf, (node) => store.resultPath(run, node))}`, snapshot(run, workerOf));
     const text = { type: "string", minLength: 1, maxLength: 1000 };
     const long = { type: "string", minLength: 1, maxLength: 10485760 };
@@ -197,6 +206,7 @@ export const graph: FeatureModule = {
         "start takes a definition and returns at once with a run_id. You are woken when the run has ended, so do other work or end your turn instead of asking again and again. Starting the same key with the same graph returns the run that exists.",
         "snapshot shows every node with its result; attach does the same for a run you find again. wait also returns at once while the run is at work; only detach:false blocks until it has ended.",
         "Repair a run, do not start it anew: retry runs failed, cancelled and skipped nodes again and keeps the results of the others; send steers one running node, or continues one that has ended with all it knows; amend takes the whole corrected definition and runs only changed and new nodes and what depends on them. retry and amend need a run that has settled.",
+        "A graph can be kept in a file and run by its name: library lists the kept ones, load checks one and shows it filled in without starting it, start with saved instead of definition runs it. The dag-library skill says how to write such a file.",
         "dependsOn is only an order. Nothing of one node is put into the prompt of the next, so let nodes hand over through files whose paths stand in both prompts.",
       ].join("\n"),
       parameters: {
@@ -205,7 +215,9 @@ export const graph: FeatureModule = {
         required: ["action"],
         properties: {
           action: { type: "string", enum: [...actions] },
-          run_id: { ...text, description: "From start; needed by every other action" },
+          run_id: { ...text, description: "From start; needed by every action on a run" },
+          saved: { ...text, description: "Name of a kept graph, for load and start" },
+          suffix: { type: "string", maxLength: 200, description: "Ending of the key of a kept graph. Left out: the time, so every start is a new run. The same suffix finds the same run again; an empty one keeps the key as it is written" },
           definition: {
             type: "object",
             additionalProperties: false,
@@ -253,7 +265,12 @@ export const graph: FeatureModule = {
             if (typeof value !== "string" || !value.trim()) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs ${name}.`);
             return value.trim();
           };
+          const kept = () => loadGraph(folders(session().cwd()), need("saved"), typeof args.suffix === "string" ? args.suffix : undefined);
           const definition = (): Definition => {
+            if (args.action === "start" && args.saved !== undefined) {
+              if (args.definition !== undefined) throw new GraphError("invalid_arguments", "Give saved or definition, not both.");
+              return kept().definition;
+            }
             if (!isRecord(args.definition)) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs a definition with key, name and nodes.`);
             return args.definition as unknown as Definition;
           };
@@ -265,6 +282,15 @@ export const graph: FeatureModule = {
               if (reused) return show(run, `This key already has a run with the same graph; nothing was started. ${runDone(run.status) ? "Use retry or amend to move it on.\n" : "\n"}`);
               const notes = advice(given);
               return show(run, notes.length === 0 ? "" : `The run was started. For the next graph: ${notes.join("; ")}. The mass-ulw skill says why.\n`);
+            }
+            case "library": {
+              const { found, text: lines } = savedList(session().cwd());
+              return textResult(lines, { graphs: found });
+            }
+            case "load": {
+              const { path, definition: filled } = kept();
+              const { waves } = compile(filled, settings());
+              return textResult(`${path} can run: ${filled.nodes.length} nodes in ${waves.length} waves. Nothing was started.\n${JSON.stringify(filled, null, 1)}`, { path, definition: filled, waves });
             }
             case "attach":
             case "snapshot":
@@ -298,11 +324,15 @@ export const graph: FeatureModule = {
       },
     });
     api.registerCommand("dag", {
-      description: "List the graph runs of this session, or show one run wave by wave: /dag <run id>.",
+      description: "List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs.",
       run(args, context) {
         const wanted = args.trim().split(/\s+/)[0];
         const id = context.session.id();
         const found = id ? runs.list(id) : [];
+        if (wanted === "saved") {
+          context.ui.notify(savedList(context.cwd).text, "info");
+          return;
+        }
         if (!wanted) {
           context.ui.notify(found.slice(0, listed).map(listLine).join("\n") || "This session has no graph runs.", "info");
           return;

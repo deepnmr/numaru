@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.28-5: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.28-6: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -70,6 +70,9 @@ or "`mass-ulw` ..."; the agent calls the tools.
 - **Graphs** (`workflow`): steps with an order. A step starts when the steps it needs are done. When one fails, only that
   step is run again; a corrected graph runs only what changed. `/dag` lists the runs, `/dag <id>` shows one.
 
+- **Kept graphs**: a graph you need again gets a name ("keep this graph as nightly") and lies as a file in `~/.numaru/dags`, or in
+  `.numaru/dags` of a project in `trustedWorkspaces`. "Run nightly" starts it again; `/dag saved` lists them.
+
 Every helper is an `nmr` process of its own with the tools and permission rules of your session; its questions appear in your
 session. Helpers cannot start helpers. When you leave, they stop; when you open the session again, unfinished graphs and
 teams go on, and helpers that were cut off continue their conversation. Finished runs are kept for seven days.
@@ -84,6 +87,30 @@ merges, process input and monitor restoration skip their confirmation too. Nothi
 only where that is acceptable; it is not a sandbox. What still holds: `deny` rules, private-file protection, project trust,
 masking, and the questions of other tools such as file writes to protected settings. The mode is off by default, shows a
 warning, and ends with the process. With a request on the command line write `nmr --yolo -- "your request"`.
+
+## Working skills
+
+Procedures the agent follows when a request fits, or when you type the command. Text after the command is your request.
+
+| Command | What it does |
+|---|---|
+| `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
+| `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
+| `/refactor <target>` | restructures code in small steps, each checked by tests |
+| `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour |
+| `/review-work` | tries finished work for real, then lets one separate reviewer judge it |
+| `/visual-qa` | takes pictures of pages (phone and desktop, light and dark) or of a terminal program, and has two reviewers go through a checklist |
+| `/git-master` | commits in units that belong together, rebase, search in the history |
+
+The other built-in skills are commands as well: `/plan-work`, `/verify-work`, `/debugging`, `/large-research`, `/code-review`, `/dag-library`.
+Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
+
+- **Commits made with git-master end with the line "Made with numaru" and a link.** Change it with `{"skills":{"commitFooter":"..."}}`; an
+  empty text adds none. Author and committer are always you.
+- In a project whose larger source folders have no `AGENTS.md`, or where it has fallen behind, a session in a terminal says so in
+  one line, at most once in seven days. `/init-deep-advisor off` ends that for the project, `off everywhere` for all.
+- Writing the `AGENTS.md` at the top asks you each time, because later sessions obey it.
+- `/visual-qa` needs a browser for web pages (`nmr browser install`, or an installed Chrome) and `python3` for terminal programs.
 
 ## Memory
 

@@ -35,6 +35,7 @@ export function createSkills(
   bundled: string,
   user: string,
   trusted: (cwd: string) => boolean = () => false,
+  disabled: () => readonly string[] = () => [],
 ): SkillsService {
   function scan(cwd: string) {
     const found = new Map<string, SkillInfo>();
@@ -45,6 +46,7 @@ export function createSkills(
       if (existsSync(path)) {
         try {
           const skill = parseSkill(readPrivateText(path, 256 * 1024));
+          if (source === "bundled" && disabled().includes(skill.name)) return;
           if (!found.has(skill.name))
             found.set(skill.name, {
               name: skill.name,
@@ -90,25 +92,62 @@ export function createSkills(
   };
 }
 
+const commitSkill = "git-master";
+
+/** What the git-master skill says about the last line of a commit message. Empty when the setting is empty. */
+export const footerRule = (footer: string): string =>
+  footer.trim() === ""
+    ? ""
+    : `<numaru-commit-footer>
+Every commit you create ends with this line as its own paragraph:
+${footer.trim()}
+Write it with a second -m: git commit -m "<message>" -m ${JSON.stringify(footer.trim())}
+Author and committer stay the user's own. Add no Co-authored-by line.
+</numaru-commit-footer>`;
+
+/** Commands that need a request after them, and those that also make sense alone. */
+const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research"];
+const alone = ["init-deep", "remove-ai-slops", "review-work", "visual-qa", "git-master", "dag-library", "code-review", "verify-work"];
+
 export const skills: FeatureModule = {
   name: "skills",
+  settings: {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        disabled: { type: "array", maxItems: 64, items: { type: "string", minLength: 1, maxLength: 64 }, description: "Built-in skills to leave out, by name. Skills of your own are not affected" },
+        commitFooter: { type: "string", maxLength: 300, description: "Last line of commits made with the git-master skill. Empty adds none" },
+      },
+    },
+    defaults: { disabled: [], commitFooter: "Made with [numaru](https://www.npmjs.com/package/numaru)" },
+  },
   setup(api, shared) {
-    const service = createSkills(
+    const settings = () => shared.settings<{ disabled: string[]; commitFooter: string }>("skills");
+    const found = createSkills(
       join(api.layer.dir, "skills"),
       join(shared.agentDir(), "skills"),
       (cwd) => trustedWorkspace(api, cwd),
+      () => settings().disabled,
     );
+    const service: SkillsService = {
+      ...found,
+      body(name, cwd) {
+        const body = found.body(name, cwd);
+        return body !== undefined && name === commitSkill ? `${body}\n\n${footerRule(settings().commitFooter)}`.trim() : body;
+      },
+    };
     shared.provide("skills", service);
-    for (const name of ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw"]) {
+    for (const name of [...withRequest, ...alone]) {
       api.registerCommand(name, {
-        description: `Run the numaru-native ${name} workflow.`,
+        description: withRequest.includes(name) ? `Work by the ${name} skill: /${name} <request>.` : `Work by the ${name} skill; a request after it is optional.`,
         async run(args, context) {
           const body = service.body(name, context.cwd);
           if (!body) {
             context.ui.notify(`The ${name} skill is unavailable.`, "error");
             return;
           }
-          if (!args.trim()) {
+          if (!args.trim() && withRequest.includes(name)) {
             context.ui.notify(`Usage: /${name} <request>`, "error");
             return;
           }
@@ -116,11 +155,20 @@ export const skills: FeatureModule = {
             shared.service<UlwService>("ulw").arm();
           context.session.sendUserMessage(
             // The body may name files next to it.
-            `${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}`,
+            `${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}${args.trim() ? `\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}` : "\n\nThe user asked for this procedure without further words."}`,
           );
         },
       });
     }
+    // The model usually opens a skill with the read tool, past the service.
+    api.on("tool_result", (event) => {
+      if (event.toolName !== "read" || event.isError) return undefined;
+      const input = event.input;
+      const path = typeof input === "object" && input !== null && "path" in input ? String(input.path) : "";
+      const rule = footerRule(settings().commitFooter);
+      if (rule === "" || !path.replaceAll("\\", "/").endsWith(`/${commitSkill}/SKILL.md`)) return undefined;
+      return { content: [...event.content, { type: "text" as const, text: rule }] };
+    });
     // Default engine discovery accepts a missing name by using the folder name.
     // Remove those invalid entries from the advertised catalog without loading bodies.
     api.on("before_agent_start", (event, context) => {

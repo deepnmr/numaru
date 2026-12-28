@@ -8,6 +8,7 @@ import { todo } from "./todo/index.ts";
 import { memory } from "./memory/index.ts";
 import { memoryJob } from "./memory/jobs.ts";
 import { skills } from "./skills/index.ts";
+import { initDeep } from "./initdeep/index.ts";
 import { ask } from "./ask/index.ts";
 import { delegate } from "./delegate/index.ts";
 import { workers } from "./workers/index.ts";
@@ -44,6 +45,7 @@ export const features: readonly FeatureModule[] = [
 	todo,
 	memory,
 	skills,
+	initDeep,
 	ask,
 	delegate,
 	workers,

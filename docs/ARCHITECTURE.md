@@ -32,9 +32,10 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/delegate/` | 하위 에이전트 맡기기, 동시 수 제한, 대체, worktree 분리와 합치기, 결과 기록 | `delegate` |
 | `src/workers/` | 따로 도는 도우미 프로세스(RPC 모드 `nmr`, 세션 저장): 동시 수, 모델 대체, 끝난 뒤 이어 말하기, 끊긴 뒤 이어 가기. 도우미 안에서는 `src/features.ts` 의 `workerFeatures` 만 켜진다 | `workers` |
 | `src/team/` | 팀: 구성원 시작과 종료, 파일 우편함(한 번만 전달), 공용 작업 목록, 종료 합의. 구성원 쪽 기능은 `member.ts` | `team` |
-| `src/graph/` | 작업 그래프(`workflow` 도구): 검사와 모양 계산, 순서대로 실행, 재시도·수정·되살리기, 이벤트 기록과 재개, `/dag` | - |
+| `src/graph/` | 작업 그래프(`workflow` 도구): 검사와 모양 계산, 순서대로 실행, 재시도·수정·되살리기, 이벤트 기록과 재개, 저장해 둔 그래프 찾기와 채우기(`library.ts`, 파일은 모델이 엔진의 write 로 쓴다), `/dag` | - |
 | `src/background/` | 백그라운드 명령, 감시 | - |
-| `src/skills/` | 스킬 찾기와 검사 | `skills` |
+| `src/skills/` | 스킬 찾기와 검사, 묶음 스킬마다 하나인 명령, 끈 스킬 빼기, git-master 를 열 때 커밋 끝줄 규칙 붙이기 | `skills` |
+| `src/initdeep/` | AGENTS.md 가 없거나 뒤처졌는지 재기(`measure.ts`, 읽기만 함)와 한 줄 안내, `/init-deep-advisor`. 기록 파일 `.numaru/init-deep.json` 은 init-deep 스킬의 `snapshot.mjs` 가 쓴다 | - |
 | `src/ask/` | 질문 도구 | - |
 | `src/instructions/` | numaru 지시문, 프로젝트 규칙 파일 | - |
 | `src/flow/` | 계획 파일, /plan /work /verify, 증거 장부, /reflect | - |
@@ -51,4 +52,4 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/screen/` | 화면 조작의 공통 부분(도구, 안전 판정, 도우미와의 통신). 운영체제별 도우미는 `native/screen-helper/<os>/` 에 있다 | - |
 | `src/image/` | 그림 만들기와 고치기 | - |
 
-저장소의 그 밖의 폴더: `agents/`(묶음 에이전트 정의), `skills/`(묶음 스킬), `bin/`(실행 파일 틀), `native/`(화면 조작 도우미 소스), `scripts/`(검사, 묶기, 실제 엔진 시험), `test/`(단위 시험), `docs/`.
+저장소의 그 밖의 폴더: `agents/`(묶음 에이전트 정의), `skills/`(묶음 스킬. 스킬의 `scripts/` 는 모델이 셸로 돌리는 도구이고, `visual-qa/scripts/capture.mjs` 만 `src/browser/resolve.ts` 를 가져온다), `bin/`(실행 파일 틀), `native/`(화면 조작 도우미 소스), `scripts/`(검사, 묶기, 실제 엔진 시험), `test/`(단위 시험), `docs/`.
