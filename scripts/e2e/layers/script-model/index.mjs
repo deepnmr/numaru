@@ -79,7 +79,7 @@ function respond(request) {
 export default function setup(api) {
   api.registerProvider("script", {
     kind: "scripted",
-    models: [{ id: "main" }, { id: "second" }, { id: "third" }],
+    models: [{ id: "main" }, { id: "second" }, { id: "third", reasoning: true }],
     respond,
   });
   api.on("before_agent_start", (event) => {

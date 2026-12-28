@@ -60,6 +60,23 @@ test("the limits put workers in line, by model and in all", async () => {
   expect(states()).toEqual(["completed", "running", "running", "running", "queued"]);
 });
 
+test("a level goes along, a refused login closes its provider, and a request too large for the first model moves on", async () => {
+  const { fake, service, last } = open();
+  fake.models = ["a", "b"].map((id) => ({ provider: "fake", id })).concat({ provider: "other", id: "c" });
+  fake.setSettings("models", { categories: { default: ["fake/a:high", "fake/b", "other/c"] } });
+  service.start(job);
+  await settled();
+  expect(last().options.model).toEqual({ provider: "fake", id: "a", level: "high" });
+  last().fail("prompt is too long: 9 tokens > 8 maximum");
+  expect(last().options.model).toEqual({ provider: "fake", id: "b" });
+  last().fail("model_not_found");
+  expect(last().options.model).toEqual({ provider: "other", id: "c" });
+  service.start(job);
+  await settled();
+  last().fail("401 Unauthorized");
+  expect(last().options.model).toEqual({ provider: "other", id: "c" });
+});
+
 test("the next model takes over when the first cannot answer at all, but not after work was done", async () => {
   const { fake, service, played, last } = open();
   fake.models = ["a", "b"].map((id) => ({ provider: "fake", id }));

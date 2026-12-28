@@ -3,16 +3,26 @@
 import type { ChildResult, ModelRef, OpenedSession } from "./contract.ts";
 
 /** Why a model could not answer. Only these reasons move a request on to the next model. */
-export type BlockReason = "server_error" | "rate_limit" | "auth" | "connection";
+export type BlockReason = "server_error" | "rate_limit" | "auth" | "connection" | "model_not_found" | "context_too_small";
+
+/** A model of a list, with the thinking level written behind it. */
+export interface ChainModel extends ModelRef {
+	level?: string;
+}
 
 /** Service name: "models". */
 export interface ModelsService {
 	/** Model list of a category, in the order to try. Unknown category: the list of `default`. Empty when nothing is configured. */
-	chain(category: string): ModelRef[];
+	chain(category: string): ChainModel[];
 	/** Names of the configured categories. */
 	categories(): string[];
-	/** The reason when an error text of a failed child means "this model is blocked", else undefined. */
-	blockReason(error: string): BlockReason | undefined;
+	/**
+	 * The reason when an error text of a failed child means "this model is blocked", else undefined.
+	 * `untouched`: the child had neither written nor called a tool, so a request too large for the model counts too.
+	 */
+	blockReason(error: string, untouched?: boolean): BlockReason | undefined;
+	/** True when the error means that no other model of the same provider can answer either. */
+	signedOut(error: string, model: ModelRef): boolean;
 	/** True when a result answered by another model than the requested one must count as a failure. */
 	strict(): boolean;
 	/** Entries that are not provider/model and, when the known models are given, those not among them. */
@@ -134,7 +144,7 @@ export interface WorkerRecord {
 	cwd: string;
 	agent: string | undefined;
 	category: string;
-	model: ModelRef | undefined;
+	model: ChainModel | undefined;
 	/** Model that produced the last answer. */
 	answered: ModelRef | undefined;
 	tools: string[];

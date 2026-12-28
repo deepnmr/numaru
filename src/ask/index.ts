@@ -73,13 +73,22 @@ interface Question {
   multiSelect?: boolean;
 }
 
+const approvalHeaders = ["approval", "authorize", "authorise", "승인", "권한"];
+/** True when a question decides whether something may be done at all: by its header, or by an option that approves. */
+export function asksApproval({ header, options }: Question): boolean {
+  return (
+    approvalHeaders.includes((header ?? "").trim().toLowerCase()) ||
+    (options ?? []).some(({ label }) => /^(approve|authori[sz]e)(?![a-z])/i.test(label.trim()))
+  );
+}
+
 export const ask: FeatureModule = {
   name: "ask",
   setup(api) {
     api.registerTool({
       name: "ask",
       description:
-        "Ask 1 to 4 questions. Multiple choice questions repeat until Done; free text is allowed by default. Without a screen returns no answer immediately.",
+        "Ask 1 to 4 questions. Multiple choice questions repeat until Done; free text is allowed by default. Without a screen returns no answer immediately. Give a question that asks for permission the header Approval: without an answer the action is then forbidden, whatever `required` says.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -110,17 +119,19 @@ export const ask: FeatureModule = {
             undefined,
             true,
           );
+        const questions = args.questions as unknown as Question[];
+        const required = args.required === true || questions.some(asksApproval);
         const answers: { question: string; answers: string[] }[] = [];
         const noAnswer = () =>
           textResult(
-            args.required
+            required
               ? "No answer. Do not take the action that depended on this answer."
               : "No answer. Take the safe default and say what you chose.",
             { answered: false, answers },
-            args.required === true,
+            required,
           );
         if (!context.ui.hasUI) return noAnswer();
-        for (const q of args.questions as unknown as Question[]) {
+        for (const q of questions) {
           const selected: string[] = [];
           const remaining = (q.options ?? []).map((entry) => ({
             label: entry.label,

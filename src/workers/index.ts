@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { FeatureModule, ModelRef } from "../contract.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { redactSecrets } from "../core/secrets.ts";
-import type { DelegateService, ModelsService, WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
+import type { ChainModel, DelegateService, ModelsService, WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
 import { startWorker, type StartWorker, type WorkerProcess } from "./process.ts";
 
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
@@ -23,7 +23,7 @@ interface Entry {
   /** Said as soon as the worker has a slot. */
   waiting: string[];
   /** Models still to try when the first turn cannot be answered. */
-  models: (ModelRef | undefined)[];
+  models: ChainModel[];
 }
 interface Settings {
   perModel: number;
@@ -217,9 +217,13 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             break;
           case "settled": {
             if (record.state !== "running") break;
-            const reason = event.error === undefined || !shared.hasService("models") ? undefined : shared.service<ModelsService>("models").blockReason(event.error);
             const first = record.epoch === 1 && event.text === "" && record.toolCalls === 0;
-            if (reason && first && entry.models.length > 0) {
+            const { error } = event;
+            const { model } = record;
+            const models = first && shared.hasService("models") ? shared.service<ModelsService>("models") : undefined;
+            const blocked = error !== undefined && models?.blockReason(error, true) !== undefined;
+            if (blocked && model && models?.signedOut(error, model)) entry.models = entry.models.filter(({ provider }) => provider !== model.provider);
+            if (blocked && entry.models.length > 0) {
               // Nothing was done yet: the next model starts over with the same request.
               entry.process?.close();
               delete entry.process;
@@ -273,7 +277,7 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           const models = shared.hasService("models") ? shared.service<ModelsService>("models") : undefined;
           const known = session.model.list();
           const same = (a: ModelRef, b: ModelRef) => a.provider === b.provider && a.id === b.id;
-          const wanted = request.model ? [request.model] : (models?.chain(category) ?? []);
+          const wanted: ChainModel[] = request.model ? [request.model] : (models?.chain(category) ?? []);
           const usable = wanted.filter((model) => known.some((item) => same(item, model)));
           if (wanted.length > 0 && usable.length === 0)
             throw new WorkerError(

@@ -1,8 +1,8 @@
 import type { FeatureModule, ModelRef } from "../contract.ts";
-import type { ModelsService } from "../services.ts";
+import type { ChainModel, ModelsService } from "../services.ts";
 import { isRecord } from "../core/private-files.ts";
-import { blockReason } from "./fallback.ts";
-import { parseModel } from "./parse.ts";
+import { blockReason, signedOut } from "./fallback.ts";
+import { parseEntry } from "./parse.ts";
 
 interface Settings {
   categories: Record<string, unknown>;
@@ -16,6 +16,7 @@ const categoryDefaults = Object.fromEntries(
   ]),
 );
 const listSchema = { type: "array", items: { type: "string", minLength: 3 } };
+const listHelp = "provider/model, best first.";
 
 export const models: FeatureModule = {
   name: "models",
@@ -24,8 +25,12 @@ export const models: FeatureModule = {
       type: "object",
       additionalProperties: false,
       properties: {
-        categories: { type: "object", additionalProperties: listSchema },
-        mainFallback: listSchema,
+        categories: {
+          type: "object",
+          additionalProperties: listSchema,
+          description: `${listHelp} A level behind a colon (provider/model:high) is used by graph nodes and team members; helpers of the task tool think as the engine is set`,
+        },
+        mainFallback: { ...listSchema, description: `${listHelp} A level behind a colon is left out` },
         strictModel: { type: "boolean" },
         sync: {
           type: "object",
@@ -55,20 +60,35 @@ export const models: FeatureModule = {
       ...categoryDefaults,
       ...(isRecord(settings().categories) ? settings().categories : {}),
     });
+    let known: ModelRef[] = [];
+    /** The engine has no context any more while a session closes, and work that starts then still asks for its models. */
+    const listed = () => {
+      try {
+        known = api.context().session.model.list();
+      } catch {
+        // The list of before stands.
+      }
+      return known;
+    };
+    api.on("session_start", (_event, context) => {
+      known = context.session.model.list();
+      return undefined;
+    });
     const service: ModelsService = {
       chain(category) {
         const configured = categories();
         const list: unknown = Object.hasOwn(configured, category)
           ? configured[category]
           : configured.default;
-        return Array.isArray(list)
-          ? list
-              .map(parseModel)
-              .filter((model): model is ModelRef => model !== undefined)
-          : [];
+        if (!Array.isArray(list) || list.length === 0) return [];
+        const names = listed();
+        return list
+          .map((value) => parseEntry(value, names))
+          .filter((model): model is ChainModel => model !== undefined);
       },
       categories: () => Object.keys(categories()),
       blockReason,
+      signedOut,
       strict: () => settings().strictModel === true,
       problems(known) {
         const problems: { key: string; message: string }[] = [];
@@ -78,7 +98,7 @@ export const models: FeatureModule = {
             return;
           }
           list.forEach((value: unknown, index) => {
-            const model = parseModel(value);
+            const model = parseEntry(value, known);
             if (
               model === undefined ||
               !(known ?? [model]).some(
@@ -112,7 +132,7 @@ export const models: FeatureModule = {
                 `${name}: ${
                   service
                     .chain(name)
-                    .map((model) => `${model.provider}/${model.id}`)
+                    .map(({ provider, id, level }) => `${provider}/${id}${level ? `:${level}` : ""}`)
                     .join(" -> ") || "session model"
                 }`,
             ),

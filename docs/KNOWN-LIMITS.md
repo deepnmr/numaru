@@ -90,6 +90,7 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 - `/frontend` leads to outside catalogs that may change or disappear. It was tried with a real model on one small page only. The brand designs describe how sites looked when their authors wrote them.
 - `/coding-agent-sessions` prints the records of other products as they are. They go into the conversation and to the model provider; only the masking of tool results hides secrets in them. Of the 28 products, only numaru, Claude Code, Codex and one other were tried with real records.
 - `/visual-qa` draws terminal programs with a small terminal of its own; rare control sequences may look different from your terminal. Images inside a terminal are not shown.
+- The main session does not go on to `models.mainFallback` when a provider no longer serves the model or the context is full; only sub-agents do. The engine decides this for the main session.
 - `x_search` cannot renew an xAI login that has run out. Use a model of xAI once, or `/login`.
 - `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.
 - An installed copy cannot be moved to another folder or account.

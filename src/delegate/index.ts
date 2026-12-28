@@ -135,6 +135,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
   // The engine ends the helpers of a closing session before any hook of a layer runs. A helper that was cancelled,
   // but not by this module, is the first sign of it. A result delivered from then on would start a turn nobody ends.
   let closing = false;
+  /** Tool calls seen so far, of this session and its helpers together. */
+  let calls = 0;
   let lost = 0;
   let running = 0;
   const active = new Set<Task>();
@@ -308,9 +310,9 @@ export function setupDelegate(api: Api, shared: Shared): void {
           minutes * 60000,
         );
       const result = await fallback(
-        routing?.chain(category) ?? [],
+        (routing?.chain(category) ?? []).map(({ provider, id }) => ({ provider, id })),
         api.context().session.model.list(),
-        async (model): Promise<Omit<ChildResult, "id">> => {
+        async (model): Promise<Omit<ChildResult, "id"> & { untouched?: boolean }> => {
           const release = await acquire(task, model);
           try {
             if (task.controller.signal.aborted || closing)
@@ -336,6 +338,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
                 ].includes(tool) &&
                 (!agent.readOnly || !["write", "edit", "bash"].includes(tool)),
             );
+            const before = calls;
             task.child = api.children.spawn({
               prompt: request.prompt,
               title: task.record.title,
@@ -347,7 +350,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
             const answer = await task.child.result();
             if (answer.state === "cancelled" && !task.controller.signal.aborted)
               closing = true;
-            return answer;
+            return { ...answer, untouched: calls === before && task.child.output() === "" };
           } finally {
             release();
           }
@@ -500,6 +503,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
   }
   shared.provide("delegate", service);
   api.on("tool_call", (event) => {
+    calls++;
     if (
       readOnlyTools.has(event.toolName) ||
       ["task", "task_cancel", "task_send"].includes(event.toolName)

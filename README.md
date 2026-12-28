@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-7: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-8: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -190,8 +190,9 @@ off by adding `"thread"` to `disabled` in the [settings](docs/CONFIG.md).
 All parts are on. To turn one off, add `"format"` or `"comments"` to `disabled` in the [settings](docs/CONFIG.md), or set `{"codetools":{"afterEdit":false}}` for the language server.
 
 - **Formatting.** When the project folder shows which formatter it uses, a file is formatted as soon as the agent has changed it:
-  `biome.json`, a prettier configuration, `Cargo.toml` (rustfmt), `go.mod` (gofmt), or ruff. A formatter that fails or takes more
-  than three seconds changes nothing. Files that git ignores and files over 1 MiB are left alone. Prettier, and formatters
+  `biome.json`, a prettier configuration, `Cargo.toml` (rustfmt), `go.mod` (gofmt), or ruff. The formatter
+  gets the text, not the file: one that fails or takes more than three seconds changes nothing, and what somebody else writes
+  in the meantime stays. Files that git ignores and files over 1 MiB are left alone. Prettier, and formatters
   installed inside the project, run only when the folder is in `trustedWorkspaces`, because they can run code of the project.
 - **Comments.** New comments and docstrings in code are shown to the agent once more, with the request to keep only those a
   reader needs. Marks for tools (`noqa`, `@ts-ignore`, ...) and `given/when/then` do not count. It costs some tokens per edit,
@@ -216,16 +217,20 @@ The section `usage` is off. When you turn it on, numaru reads the stored Claude 
 ## Model profiles
 
 A profile is a list of models, best first; the first connected one is used. `/profile` lists them, `/profile daily-normal` uses one
-for this session, `/profile provider/model` one certain model. Built in are `daily-normal`, `daily-heavy`, `geeky-normal` and
-`geeky-heavy`. New sessions without a screen (`nmr -p`, RPC) start with the first of these that has a connected model (`auto`).
+for this session, `/profile provider/model` one certain model. Built in are `daily-normal` and `daily-heavy`
+(Claude Opus 5.6, then Fable 5.2 and others) and `geeky-normal` and `geeky-heavy` (GPT-6.3 Astra first; made for one hard task,
+not for writing or everyday work). New sessions without a screen (`nmr -p`, RPC) start with the first of these that has a
+connected model (`auto`).
 Choose another in the settings, or `""` to keep the model of the engine:
 
 ```json
-{ "profile": { "active": "office", "profiles": { "office": { "models": ["anthropic/claude-opus-5-5", "openai/gpt-6.1-sol:high"] } } } }
+{ "profile": { "active": "office", "profiles": { "office": { "models": ["anthropic/claude-opus-5-6", "openai/gpt-6.1-sol:high"] } } } }
 ```
 
 `--model` and a conversation that goes on keep their model,
-and so does a session in a terminal. Sub-agents go by `models.categories`.
+and so does a session in a terminal. Sub-agents go by `models.categories`: the next model of the list takes over when one has no
+login, is not served by its provider, is over its limit, is down, or is too small for the request before any work was done. After
+a refused login the other models of that provider are left out.
 A level behind a colon sets how much the model thinks; one it does not support becomes the next lower one.
 
 ## Searching X

@@ -1,6 +1,7 @@
 // One worker: a second nmr in RPC mode with a saved session, so that its conversation survives the process.
 import { spawn } from "node:child_process";
 import type { ModelRef } from "../contract.ts";
+import type { ChainModel } from "../services.ts";
 import { inheritedFlags, launchInvocation, workerRole } from "../core/launch.ts";
 import { isRecord } from "../core/private-files.ts";
 import { onRecords } from "../core/records.ts";
@@ -23,7 +24,7 @@ export interface WorkerProcessOptions {
   sessionDir: string;
   /** Continue this saved session instead of starting a new one. */
   sessionFile: string | undefined;
-  model: ModelRef | undefined;
+  model: ChainModel | undefined;
   /** Names of the tools the worker may have. */
   tools: readonly string[];
   /** File with the text added to the system prompt. */
@@ -55,6 +56,7 @@ export const startWorker: StartWorker = (options) => {
       ...["--mode", "rpc", "--session-dir", options.sessionDir],
       ...(options.sessionFile ? ["--session", options.sessionFile] : []),
       ...(options.model ? ["--model", `${options.model.provider}/${options.model.id}`] : []),
+      ...(options.model?.level ? ["--thinking", options.model.level] : []),
       ...["--tools", options.tools.join(",")],
       ...(options.instructions ? ["--append-system-prompt", options.instructions] : []),
     ],

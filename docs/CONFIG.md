@@ -9,8 +9,8 @@
 | `guard.redact` | boolean | `true` |  |  |
 | `guard.readBeforeEdit` | boolean | `true` |  |  |
 | `guard.extraPatterns` | array of string | `[]` | maxItems 64 |  |
-| `models.categories` | object (free keys) | `{"default":[],"quick":[],"deep":[],"plan":[],"review":[],"explore":[]}` |  |  |
-| `models.mainFallback` | array of string | `[]` |  |  |
+| `models.categories` | object (free keys) | `{"default":[],"quick":[],"deep":[],"plan":[],"review":[],"explore":[]}` |  | provider/model, best first. A level behind a colon (provider/model:high) is used by graph nodes and team members; helpers of the task tool think as the engine is set |
+| `models.mainFallback` | array of string | `[]` |  | provider/model, best first. A level behind a colon is left out |
 | `models.strictModel` | boolean | `false` |  |  |
 | `models.sync.auto` | boolean | `true` |  |  |
 | `models.sync.maxAgeHours` | number | `12` | minimum 0 |  |

@@ -15,7 +15,8 @@ interface Settings {
 }
 export interface Formatter {
   tool: "biome" | "prettier" | "rustfmt" | "gofmt" | "ruff";
-  args: string[];
+  /** Makes it read the text from its input and write the result to its output; `file` only tells what the text is. */
+  args: (file: string) => string[];
   /** Its settings may be a program of the project. */
   runsProjectCode?: boolean;
 }
@@ -24,31 +25,38 @@ export interface Formatter {
 export function chooseFormatter(names: readonly string[], file: string, pyproject: () => string): Formatter | undefined {
   const has = (...wanted: string[]) => wanted.some((name) => names.includes(name));
   const kind = extname(file);
-  if (has("biome.json", "biome.jsonc")) return { tool: "biome", args: ["format", "--write"] };
-  if (names.some((name) => name.startsWith(".prettierrc") || name.startsWith("prettier.config."))) return { tool: "prettier", args: ["--write"], runsProjectCode: true };
-  if (has("rustfmt.toml", "Cargo.toml")) return kind === ".rs" ? { tool: "rustfmt", args: [] } : undefined;
-  if (has("go.mod")) return kind === ".go" ? { tool: "gofmt", args: ["-w"] } : undefined;
-  if (kind === ".py" && (has("ruff.toml") || (has("pyproject.toml") && /^\s*\[tool\.ruff\]/m.test(pyproject())))) return { tool: "ruff", args: ["format"] };
+  if (has("biome.json", "biome.jsonc")) return { tool: "biome", args: (path) => ["format", `--stdin-file-path=${path}`] };
+  if (names.some((name) => name.startsWith(".prettierrc") || name.startsWith("prettier.config."))) return { tool: "prettier", args: (path) => ["--stdin-filepath", path], runsProjectCode: true };
+  if (has("rustfmt.toml", "Cargo.toml")) return kind === ".rs" ? { tool: "rustfmt", args: () => [] } : undefined;
+  if (has("go.mod")) return kind === ".go" ? { tool: "gofmt", args: () => [] } : undefined;
+  if (kind === ".py" && (has("ruff.toml") || (has("pyproject.toml") && /^\s*\[tool\.ruff\]/m.test(pyproject())))) return { tool: "ruff", args: (path) => ["format", "--stdin-filename", path, "-"] };
   return undefined;
 }
 
-function run(command: string, args: string[], cwd: string, timeoutMs: number): Promise<number | "missing" | "timeout"> {
+interface Finished {
+  code: number | "missing" | "timeout";
+  output: Buffer;
+}
+function run(command: string, args: string[], cwd: string, timeoutMs: number, input?: Buffer): Promise<Finished> {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env: childEnvironment(), stdio: "ignore", windowsHide: true });
-    let late = false;
+    const child = spawn(command, args, { cwd, env: childEnvironment(), stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    const parts: Buffer[] = [];
+    const end = (code: Finished["code"]) => {
+      clearTimeout(timer);
+      done({ code, output: Buffer.concat(parts) });
+    };
     const timer = setTimeout(() => {
-      late = true;
       child.kill("SIGKILL");
+      // A program it started may still hold the output open.
+      child.stdout.destroy();
+      end("timeout");
     }, timeoutMs);
-    child.once("error", () => {
-      clearTimeout(timer);
-      done("missing");
-    });
-    // The end is waited for, so that a program that was stopped cannot write after its file was put back.
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      done(late ? "timeout" : (code ?? 1));
-    });
+    child.once("error", () => end("missing"));
+    child.once("close", (code) => end(code ?? 1));
+    child.stdout.on("data", (part: Buffer) => parts.push(part));
+    // A program that ends without reading everything closes the pipe; its exit code tells the rest.
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(input);
   });
 }
 
@@ -106,7 +114,7 @@ export const format: FeatureModule = {
       if (!formatter || statSync(file).size > maxFileBytes) return undefined;
       const { tool, args, runsProjectCode } = formatter;
       const git = executable("git", root);
-      if (git && (await run(git, ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", shown], root, timeoutMs)) === 0) return undefined;
+      if (git && (await run(git, ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", shown], root, timeoutMs)).code === 0) return undefined;
 
       const trusted = trustedWorkspace(api, root);
       const command = runsProjectCode && !trusted ? undefined : executable(tool, root, trusted, true);
@@ -124,13 +132,13 @@ export const format: FeatureModule = {
 
       const turn = (busy.get(file) ?? Promise.resolve()).then(async () => {
         const before = readFileSync(file);
-        const code = await run(command, [...args, file], root, timeoutMs);
-        const after = readFileSync(file);
-        if (after.equals(before)) return code === "missing" ? "missing" : undefined;
-        if (code !== 0) {
-          writeFileSync(file, before);
-          return undefined;
-        }
+        const { mtimeMs } = statSync(file);
+        const { code, output: after } = await run(command, args(file), root, timeoutMs, before);
+        if (code === "missing") return "missing";
+        if (code !== 0 || after.equals(before) || (after.length === 0 && before.length > 0)) return undefined;
+        // Somebody else, a helper or an editor, may have written the file in the meantime. Their text stays.
+        if (statSync(file).mtimeMs !== mtimeMs || !readFileSync(file).equals(before)) return undefined;
+        writeFileSync(file, after);
         return after.toString("utf8").split("\n").length - before.toString("utf8").split("\n").length;
       });
       const settled = turn.catch(() => undefined);

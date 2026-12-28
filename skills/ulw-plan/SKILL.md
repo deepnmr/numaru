@@ -22,7 +22,7 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 Open with `ULW-PLAN MODE ENABLED!`. Planning is not implementation.
 1. Explore the actual repository with read-only tools and, when useful, independent explore helpers. Identify affected users, desired behavior, current gaps, dependencies, test strategy and risks.
 2. Record a draft under the task directory. Resolve discoverable facts yourself. Ask only genuine owner choices that block a decision-complete plan; state safe reversible assumptions.
-3. Present the approach and request explicit approval using ask. A missing/dismissed answer is not approval. Until approval write draft artifacts only; no product edits or implementing children. Approval authorizes the final plan, not implementation.
+3. Present the approach and request explicit approval using ask, with the header `Approval`. A missing/dismissed answer is not approval. Until approval write draft artifacts only; no product edits or implementing children. Approval authorizes the final plan, not implementation.
 4. Write one final plan with scope/exclusions, exact paths, dependency waves, atomic `- [ ] N. ...` outcomes, acceptance checks, concrete QA commands, cleanup and rollback. Preserve the source of each significant assumption.
 5. Run an independent read-only review using the available review agent, by default unless the user declines. Resolve criterion-linked blockers; cap revision loops at five and report unresolved blockers rather than claiming approval.
 6. Hand off the plan path and review verdict. Execution requires a separate explicit ulw-execute request. Do not automatically execute after planning approval.

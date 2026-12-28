@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
 
 export default async function scenario(world) {
-  writeFileSync(join(world.bin, "gofmt"), '#!/bin/sh\nprintf "package a\\n\\n// Added a retry\\nvar x = 1\\n" > "$2"\n');
+  writeFileSync(join(world.bin, "gofmt"), '#!/bin/sh\nprintf "package a\\n\\n// Added a retry\\nvar x = 1\\n"\n');
   chmodSync(join(world.bin, "gofmt"), 0o755);
   world.extraEnv.PATH = `${world.bin}:${process.env.PATH}`;
   writeFileSync(join(world.work, "go.mod"), "module a\n");

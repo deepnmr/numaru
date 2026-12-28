@@ -9,7 +9,7 @@
 
 | 이름 | 설명 |
 |---|---|
-| `ask` | Ask 1 to 4 questions. Multiple choice questions repeat until Done; free text is allowed by default. Without a screen returns no answer immediately. |
+| `ask` | Ask 1 to 4 questions. Multiple choice questions repeat until Done; free text is allowed by default. Without a screen returns no answer immediately. Give a question that asks for permission the header Approval: without an answer the action is then forbidden, whatever `required` says. |
 | `bg_input` | Write text to a running command's stdin pipe. No PTY is allocated. |
 | `bg_kill` | Cancel a background job and end its process group. Cancelled jobs do not deliver a completion. |
 | `bg_output` | Read only new output and the command state. |

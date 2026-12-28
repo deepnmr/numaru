@@ -6,7 +6,7 @@ import {
   readJsonFile,
   writePrivateFile,
 } from "../core/private-files.ts";
-import { parseModel } from "./parse.ts";
+import { parseEntry } from "./parse.ts";
 
 export function applyMainFallback({
   agentDir,
@@ -16,9 +16,9 @@ export function applyMainFallback({
   list: readonly string[];
 }): void {
   const fallbackModels = list.map((value) => {
-    const model = parseModel(value);
+    const model = parseEntry(value);
     if (model === undefined) throw new Error(`Invalid model: ${value}`);
-    return model;
+    return { provider: model.provider, id: model.id };
   });
   const path = join(agentDir, "engine.json");
   const stored = readJsonFile(path) ?? {};

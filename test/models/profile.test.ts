@@ -13,18 +13,32 @@ const pick = (active: string, known: string[], profiles = {}) => {
 
 test("a line of a profile names a provider, a model and a level", () => {
   expect(parseRung("a/b/c:high")).toEqual({ providers: ["a"], model: "b/c", level: "high" });
+  expect(parseRung("a/b:high:priority")).toEqual({ providers: ["a"], model: "b", level: "high" });
+  expect(parseRung("a/b:max", [ref("a/b:max")])).toEqual({ providers: ["a"], model: "b:max", level: undefined });
   expect(parseRung("m:free")).toEqual({ providers: [], model: "m:free", level: undefined });
 });
 
 test("the first connected model wins, in the order of the providers", () => {
-  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-5", "github-copilot/claude-opus-5.5"])).toBe("github-copilot/claude-opus-5.5");
-  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-5", "zai/glm-5.3"])).toBe("opencodex/anthropic/claude-opus-5-5");
-  expect(pick("daily-normal", ["zai/glm-5.3", "openai/gpt-6.1-sol"])).toBe("zai/glm-5.3");
-  expect(pick("daily-normal", ["anthropic/claude-opus-5-5-20260101"])).toBe("anthropic/claude-opus-5-5-20260101");
+  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-6", "github-copilot/claude-opus-5.6"])).toBe("github-copilot/claude-opus-5.6");
+  expect(pick("daily-normal", ["opencodex/anthropic/claude-opus-5-6", "moonshotai/kimi-k3.1-pro"])).toBe("opencodex/anthropic/claude-opus-5-6");
+  expect(pick("daily-normal", ["moonshotai/kimi-k3.1-pro", "openai/gpt-6.1-sol"])).toBe("moonshotai/kimi-k3.1-pro");
+  expect(pick("daily-normal", ["anthropic/claude-opus-5-6-20260101"])).toBe("anthropic/claude-opus-5-6-20260101");
+});
+
+test("Kimi Code is found under its own names", () => {
+  expect(pick("daily-normal", ["kimi-coding/k3", "kimi-coding/k3.1-pro"])).toBe("kimi-coding/k3.1-pro");
+  expect(pick("own", ["kimi-coding/k3"], { own: { models: ["kimi-k3"] } })).toBe("kimi-coding/k3");
+  expect(pick("own", ["other/k3"], { own: { models: ["kimi-k3"] } })).toContain("none of its models");
+});
+
+test("the hard-task profiles say what they are for, and Copilot is not asked for Astra", () => {
+  const found = resolveProfile("geeky-heavy", {}, [ref("github-copilot/gpt-6.3-astra"), ref("openai/gpt-6.2-astra")]);
+  expect(found).toMatchObject({ found: true, caution: expect.stringContaining("not for writing"), choices: [{ model: ref("openai/gpt-6.2-astra"), level: "high" }] });
+  expect(pick("geeky-normal", ["github-copilot/gpt-6.3-astra"])).toContain("/login");
 });
 
 test("a gateway that republishes a model is never picked for a built-in profile", () => {
-  expect(pick("daily-normal", ["openrouter/anthropic/claude-opus-5-5"])).toContain("none of its models is connected");
+  expect(pick("daily-normal", ["openrouter/anthropic/claude-opus-5-6"])).toContain("none of its models is connected");
 });
 
 test("auto takes the first profile with a connected model", () => {
@@ -89,6 +103,7 @@ test("without a setting a new session takes the first built-in profile that is c
   fake.models = [ref("fake/main")];
   await fake.fire("session_start", { reason: "startup" });
   expect(fake.model).toEqual(ref("fake/main"));
+  expect(fake.notes.at(-1)).toMatchObject({ type: "info", message: expect.stringContaining("/login") });
 });
 
 test("the command lists the profiles and uses one in a terminal too", async () => {

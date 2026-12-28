@@ -11,7 +11,7 @@ test("apply preserves other keys, is private, atomic and idempotent", () => {
 	const path = join(dir, "engine.json");
 	writeFileSync(path, JSON.stringify({ retry: { max: 2 }, extra: [true, "keep"] }));
 	const original = statSync(path).ino;
-	applyMainFallback({ agentDir: dir, list: ["p/one", "p/team/two"] });
+	applyMainFallback({ agentDir: dir, list: ["p/one", "p/team/two:high"] });
 	expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ retry: { max: 2 }, extra: [true, "keep"], fallbackModels: [{ provider: "p", id: "one" }, { provider: "p", id: "team/two" }] });
 	expect(statSync(path).ino).not.toBe(original);
 	expect(statSync(path).mode & 0o777).toBe(0o600);

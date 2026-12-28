@@ -49,6 +49,27 @@ test("headless returns no answer within one second; required forbids dependent a
   expect(required.isError).toBe(true);
   expect(text(required)).toContain("Do not take the action");
 });
+test("a question for approval needs an answer even when the call says otherwise", async () => {
+  fake = createFake(ask);
+  const options = [{ label: "Yes" }, { label: "No" }];
+  const gated = [
+    ...["Approval", " AUTHORIZE ", "authorise", "승인", "권한"].map((header) => ({ question: "Go on?", header, options })),
+    { question: "Go on?", options: [{ label: "Change it" }, { label: "Approve the plan" }] },
+    { question: "Go on?", header: "Plan", options: [{ label: "authorise" }, { label: "No" }] },
+  ];
+  for (const question of gated)
+    for (const required of [undefined, false]) {
+      const result = await fake.call("ask", { questions: [q, question], ...(required === undefined ? {} : { required }) });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("Do not take the action");
+    }
+  for (const question of [
+    { question: "Approve?", header: "Pre-approval", options },
+    { question: "Go on?", header: "승인자", options },
+    { question: "Go on?", options: [{ label: "Approved list" }, { label: "Do not approve" }] },
+  ])
+    expect((await fake.call("ask", { questions: [question] })).isError).toBeFalsy();
+});
 test("dismissed select, dismissed input, and empty multi-selection count as no answer", async () => {
   fake = createFake(ask);
   fake.hasUI = true;
