@@ -34,7 +34,7 @@ export default async function scenario(world) {
   const first = await play("--wait", "AGENTS.md tells agents", "--input", "/init-deep{Enter}", "--wait", "procedure received", "--input", "open the skill{Enter}", "--wait", "rule received");
   check(first.all.includes("1 of 1"), "with the reason");
   check(first.text.includes("rule received"), `the last screen is kept as text: ${first.text}`);
-  const second = await play("--input", "/init-deep-advisor{Enter}", "--wait", "hint is on");
+  const second = await play("--wait", "(auto)", "--input", "/init-deep-advisor{Enter}", "--wait", "hint is on");
   check(!second.all.includes("AGENTS.md tells agents"), "and not at the next start");
   const log = JSON.stringify(world.modelLog());
   check(log.includes("numaru-commit-footer"), "the rule about the footer came with the skill");

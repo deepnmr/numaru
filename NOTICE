@@ -13,7 +13,7 @@ numaru was written from scratch. Before writing it, the authors read what these 
 The Kibitzer feature follows what the feature of that name does in omo: its limits and timings are the same, its code and
 prompt text were written for numaru. The same is true of the messages between sessions (src/thread), the panel (src/panel),
 the formatting after edits (src/edits), the model profiles and the search on X. The skills programming, data-scientist and
-the runtime references of debugging, coding-agent-sessions, give-me-tips and onboarding follow the rules, numbers and checks of the skills of those names in kbsi; their text,
+the runtime references of debugging, coding-agent-sessions, give-me-tips, onboarding, ast-grep and lsp-setup follow the rules, numbers and checks of the skills of those names in kbsi; their text,
 examples and scripts were written for numaru.
 - go-claude-code-comment-checker (MIT License, code-yeongyu): the check of new comments (src/edits/comments.ts) follows what
   this program reports and leaves out. The search for comments and the text for the agent were written for numaru.
@@ -26,13 +26,14 @@ The names belong to their owners. numaru is not affiliated with or endorsed by t
 - typescript, typescript-language-server, @types/bun (Apache-2.0 / MIT): development and test only, not shipped.
 
 4. Programs numaru calls when they are installed (not shipped with numaru)
+- The ast-grep skill can download ast-grep 0.45.0 (MIT) into ~/.numaru/ast-grep when asked; it is not shipped.
 - ast-grep, language servers, opencodex (ocx), ego lite, and a Chromium-family browser. Each has its own license.
 
 5. Prebuilt program
 screen-macos-arm64 in the npm package is built from native/screen-helper/macos in this repository. It uses only
 frameworks that are part of macOS.
 
-6. Material of other projects, included unchanged (third-party/frontend, read by the frontend skill)
+6. Material of other projects, included unchanged (third-party/<skill>, read by that skill)
 Each folder holds the license of its project. SOURCES.json names the origin and the SHA-256 of every file. The only change
 is the name and place of the files.
 - open-design: 69 descriptions of brand designs. Copyright 2026 Open Design contributors, Apache License 2.0.
@@ -49,6 +50,9 @@ Names and trademarks of the brands described there belong to their owners and ar
 is not affiliated with, endorsed by or sponsored by any of them, and no right to their names, logos or pictures is given.
 The frontend skill also names public catalogs on the web (among them beui.dev, reactbits.dev, StyleGallery and lazyweb.com) and
 programs such as Lighthouse and react-scan. Nothing of them is included.
+- ast-grep-skill: reference texts about ast-grep patterns, rules and the command line (third-party/ast-grep, read by the
+  ast-grep skill). Copyright (c) 2026 Yeongyu Kim, MIT License.
+  https://github.com/code-yeongyu/ast-grep-skill, commit 3148c69c370a51afb661b9f37879c0bd7cf0cc3b
 
 numaru ships no fonts, images or model weights of its own. The skills and agent definitions in skills/ and agents/ were written for
 numaru.

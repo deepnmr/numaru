@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-2: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-3: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -100,6 +100,8 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/coding-agent-sessions` | finds and reads sessions of 28 coding agents on this computer (numaru, Claude Code, Codex, OpenCode and others). It only reads; what it reads goes into the conversation and to the model provider |
 | `/give-me-tips` | explains a line or a feature that numaru showed, from the installed sources |
 | `/onboarding` | a first conversation for new users: a tour, bringing settings over from other agents, past sessions, an estimate of savings, memory, `AGENTS.md`. It never starts by itself |
+| `/ast-grep` | finds and rewrites code by its syntax tree: checks a pattern first, previews every rewrite, writes in a second run |
+| `/lsp-setup` | finds the languages of a project, installs their language servers (in the project where possible), names the settings entry for the code tools and proves that the server answers |
 | `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
 | `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
 | `/refactor <target>` | restructures code in small steps, each checked by tests |
@@ -123,6 +125,7 @@ Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 - `/data-scientist` needs `python3`; packages go to `~/.cache/numaru-data-scientist` or come through `uv run`. It never installs uv by itself.
 - `/debugging` now has references for each runtime (Python, Node, Bun, Rust, Go, native programs, macOS and Linux tools) and `bytes.mjs`, which tells how a program was packed and cuts its modules out.
 - `/coding-agent-sessions` needs Node.js 22.19 or later for the SQLite stores. The savings estimate of `/onboarding` fetches prices from `https://models.dev/api.json` when it runs.
+- `/ast-grep` needs the ast-grep program; `node skills/ast-grep/scripts/sg.mjs install` puts 0.45.0 into `~/.numaru/ast-grep` only when asked. The code tools (`code_search`, `code_rewrite`) look for ast-grep in `PATH` and the project, not in that folder.
 - `/visual-qa` needs a browser for web pages (`nmr browser install`, or an installed Chrome) and `python3` for terminal programs.
 
 ## Memory

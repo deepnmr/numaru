@@ -78,6 +78,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | 이름 | 설명 |
 |---|---|
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
+| `/ast-grep` | Work by the ast-grep skill; a request after it is optional. |
 | `/code-review` | Work by the code-review skill; a request after it is optional. |
 | `/coding-agent-sessions` | Work by the coding-agent-sessions skill; a request after it is optional. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
@@ -97,6 +98,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/init-deep` | Work by the init-deep skill; a request after it is optional. |
 | `/init-deep-advisor` | Whether numaru may say that AGENTS.md files are missing or out of date: on, off, on everywhere, off everywhere. Without a word it measures now. |
 | `/large-research` | Work by the large-research skill: /large-research <request>. |
+| `/lsp-setup` | Work by the lsp-setup skill; a request after it is optional. |
 | `/mass-ulw` | Work by the mass-ulw skill: /mass-ulw <request>. |
 | `/memfs` | Look after the memory repository: status, init, sync, repair, reset, backup, restore, diff, tokens. |
 | `/memory` | Show what the memory of this project holds. unlock [--force] removes a git lock a crash left behind. |

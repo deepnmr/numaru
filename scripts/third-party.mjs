@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Material of other projects that ships with the frontend skill, unchanged and under its own licenses.
-//   node scripts/third-party.mjs            compares third-party/frontend with SOURCES.json
+// Material of other projects that ships with some skills, unchanged and under its own licenses.
+//   node scripts/third-party.mjs            compares each folder of third-party/ with its SOURCES.json
 //   node scripts/third-party.mjs --fetch    takes every file again from the pinned commits on GitHub
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { repoRoot } from "./lib/run.mjs";
 
-const folder = join(repoRoot, "third-party", "frontend");
+const library = join(repoRoot, "third-party");
 const words = (text) => text.trim().split(/\s+/);
 
 const brands = words(`airbnb airtable apple binance bmw bugatti cal claude clay clickhouse cohere coinbase composio cursor elevenlabs expo
@@ -29,8 +29,8 @@ const roles = words(`accessibility-reviewer content-writer design-builder design
 const each = (names, target, source) => names.map((name) => [target(name), source(name)]);
 const database = "src/ui-ux-pro-max";
 
-/** Project folder: where it comes from, and [our name, name there] for each file. */
-const projects = {
+/** Folder of a skill, then project folder: where it comes from, and [our name, name there] for each file. */
+const frontend = {
 	"open-design": {
 		repository: "nexu-io/open-design",
 		commit: "6afe7eae156bfa29251a51fd0636649c257f7444",
@@ -79,6 +79,17 @@ const projects = {
 	},
 };
 
+const astGrep = {
+	"ast-grep-skill": {
+		repository: "code-yeongyu/ast-grep-skill",
+		commit: "3148c69c370a51afb661b9f37879c0bd7cf0cc3b",
+		license: "MIT",
+		files: [["LICENSE", "LICENSE"], ...each(words("cli install patterns pitfalls recipes sgconfig yaml-rules"), (name) => `${name}.md`, (name) => `references/${name}.md`)],
+	},
+};
+
+const skills = { frontend, "ast-grep": astGrep };
+
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 async function download(url) {
@@ -93,7 +104,7 @@ async function download(url) {
 	}
 }
 
-async function fetchAll() {
+async function fetchAll(folder, projects) {
 	const record = {};
 	const found = [];
 	for (const [name, { repository, commit, license, files }] of Object.entries(projects)) {
@@ -113,10 +124,10 @@ async function fetchAll() {
 		writeFileSync(path, data);
 	}
 	writeFileSync(join(folder, "SOURCES.json"), `${JSON.stringify(record, null, "\t")}\n`);
-	console.log(`third-party: ${found.length} files taken`);
+	console.log(`third-party: ${found.length} files taken for ${folder.slice(library.length + 1)}`);
 }
 
-function compare() {
+function compare(folder) {
 	const problems = [];
 	const sources = join(folder, "SOURCES.json");
 	if (!existsSync(sources)) return ["SOURCES.json is missing"];
@@ -135,8 +146,13 @@ function compare() {
 	return problems;
 }
 
-if (process.argv.includes("--fetch")) await fetchAll();
-const problems = compare();
+const problems = [];
+for (const [skill, projects] of Object.entries(skills)) {
+	const folder = join(library, skill);
+	if (process.argv.includes("--fetch")) await fetchAll(folder, projects);
+	for (const problem of compare(folder)) problems.push(`${skill}/${problem}`);
+}
+for (const entry of readdirSync(library, { withFileTypes: true })) if (!(entry.name in skills)) problems.push(`${entry.name}: no skill names it`);
 for (const problem of problems) console.error(`third-party: ${problem}`);
 if (problems.length === 0) console.log("third-party: every file is as its project published it");
 process.exitCode = problems.length === 0 ? 0 : 1;

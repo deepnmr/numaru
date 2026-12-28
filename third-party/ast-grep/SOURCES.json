@@ -1,0 +1,41 @@
+{
+	"ast-grep-skill": {
+		"repository": "https://github.com/code-yeongyu/ast-grep-skill",
+		"commit": "3148c69c370a51afb661b9f37879c0bd7cf0cc3b",
+		"license": "MIT",
+		"files": {
+			"LICENSE": {
+				"from": "LICENSE",
+				"sha256": "b083425948376611de9b92b0aeb7377e604505756ea427e541a34d9b030d4dc1"
+			},
+			"cli.md": {
+				"from": "references/cli.md",
+				"sha256": "2efbc5c65289e720142d59817319abb4844accfd9d818b875b9e132ec8ac7825"
+			},
+			"install.md": {
+				"from": "references/install.md",
+				"sha256": "112528e9c25540bb1680c7ab3c64d38e63fb277992ca40cacf9639ec0d7c0789"
+			},
+			"patterns.md": {
+				"from": "references/patterns.md",
+				"sha256": "b31b187a6e855e7b19043435c383d0555a849234f8a62e429750b46879820f7d"
+			},
+			"pitfalls.md": {
+				"from": "references/pitfalls.md",
+				"sha256": "508459b3133e5376e31762c5c9c94c497a9559651d3a452fb2ccf8f220ed2485"
+			},
+			"recipes.md": {
+				"from": "references/recipes.md",
+				"sha256": "759043076319c4812f18d66730815b6b8202944c29a089908e11aa5b52da5b9f"
+			},
+			"sgconfig.md": {
+				"from": "references/sgconfig.md",
+				"sha256": "c3b246b39f9537a618ec9769c731a3c33549670aa9759fbc8cbd69420c886089"
+			},
+			"yaml-rules.md": {
+				"from": "references/yaml-rules.md",
+				"sha256": "2d6414b75f9a4ac08414d034403099daa6abafd62503fa607cfcba6ebd0fbcd3"
+			}
+		}
+	}
+}
