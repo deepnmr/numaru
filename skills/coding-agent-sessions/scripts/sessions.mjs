@@ -3,14 +3,17 @@
 //   node sessions.mjs list [filters]
 //   node sessions.mjs find|search <words> | --query <words>... [filters]
 //   node sessions.mjs read|get <id or id prefix>... [filters]
+//   node sessions.mjs tail|head --path <transcript> | <id or id prefix> [--max-bytes <n>] [filters]
 // Filters: --platform <key>... --root <folder>... --from <date> --to <date> --cwd <text> --model <text> --limit <n>
 //          --workers <n> --include-subagents
+import { statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allLines, asMap, dateBound, home, instant, publicFields, userText } from "./lib/common.mjs";
 import { claude, codex, numaru, opencode, piFamily } from "./lib/main-stores.mjs";
 import * as more from "./lib/other-stores.mjs";
+import { SLICE_LIMIT, slice } from "./lib/slice.mjs";
 
 export const PLATFORMS = {
 	codex,
@@ -41,6 +44,7 @@ export const PLATFORMS = {
 	zed: more.zed,
 	kiro: more.kiro,
 	aside: more.aside,
+	agy: more.agy,
 };
 export const ALIASES = {
 	nmr: "numaru",
@@ -57,16 +61,18 @@ export const ALIASES = {
 	gajae: "gajae-code",
 	gajaecode: "gajae-code",
 	"aside-browser": "aside",
-	pi: "mitdol",
+	antigravity: "agy",
+	pi: "senpi",
 };
 const script = fileURLToPath(import.meta.url);
+const placeOf = (text) => resolve(text.startsWith("~") ? home() + text.slice(1) : text);
 const usage =
-	"usage: sessions.mjs list|find|search|read|get [words|ids...] [--query TEXT ...] [--platform NAME ...] [--root PATH ...] [--from DATE] [--to DATE] [--cwd TEXT] [--model TEXT] [--limit N] [--workers N] [--include-subagents]";
+	"usage: sessions.mjs list|find|search|read|get|tail|head [words|ids...] [--path FILE] [--max-bytes N] [--query TEXT ...] [--platform NAME ...] [--root PATH ...] [--from DATE] [--to DATE] [--cwd TEXT] [--model TEXT] [--limit N] [--workers N] [--include-subagents]";
 
 function options(argv) {
 	const args = [...argv];
 	const command = { find: "search", read: "get" }[args[0]] ?? args[0];
-	if (!["list", "search", "get"].includes(command)) throw new Error(args[0] === undefined ? usage : `unknown command: ${args[0]}\n${usage}`);
+	if (!["list", "search", "get", "tail", "head"].includes(command)) throw new Error(args[0] === undefined ? usage : `unknown command: ${args[0]}\n${usage}`);
 	args.shift();
 	const found = { command, roots: [], queries: [], platforms: [], limit: 20, workers: Math.min(Math.max(availableParallelism() * 4, 8), 64), subagents: false, rest: [] };
 	const value = (index) => {
@@ -82,9 +88,14 @@ function options(argv) {
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
 		if (arg === "--include-subagents") found.subagents = true;
-		else if (["--root", "--query", "--platform", "--from", "--to", "--cwd", "--model", "--limit", "--workers"].includes(arg)) {
+		else if (["--root", "--query", "--platform", "--from", "--to", "--cwd", "--model", "--limit", "--workers", "--path", "--max-bytes"].includes(arg)) {
 			const text = value(index++);
-			if (arg === "--root") found.roots.push(resolve(text.startsWith("~") ? home() + text.slice(1) : text));
+			if (arg === "--root") found.roots.push(placeOf(text));
+			else if (arg === "--path") found.path = placeOf(text);
+			else if (arg === "--max-bytes") {
+				found.maxBytes = count(arg, text, 1);
+				if (found.maxBytes > SLICE_LIMIT) throw new Error(`--max-bytes is at most ${SLICE_LIMIT}`);
+			}
 			else if (arg === "--query") found.queries.push(text);
 			else if (arg === "--platform") {
 				const name = text.trim().toLowerCase();
@@ -143,7 +154,7 @@ function childCounts(sessions) {
 	return counts;
 }
 const hint = (item) => `node ${script} read ${item.id} --platform ${item.platform}`;
-const annotated = (item, counts) => ({ ...publicFields(item), subagent_count: counts.get(keyOf(item.platform, item.id)) ?? 0, detail_hint: hint(item) });
+const annotated = (item, counts) => ({ ...publicFields(item), subagent_count: counts.get(keyOf(item.platform, item.id)) ?? 0, detail_hint: hint(item), ...(item.path.endsWith(".jsonl") ? { tail_hint: `node ${script} tail --path ${JSON.stringify(item.path)}` } : {}) });
 
 function snippet(value, needle) {
 	const start = Math.max(value.toLowerCase().indexOf(needle) - 60, 0);
@@ -189,8 +200,38 @@ function promptEdges(item, rows) {
 	return [first, last];
 }
 
+const isFile = (path) => {
+	try {
+		return statSync(path).isFile();
+	} catch {
+		return false;
+	}
+};
+/** The one transcript to take a piece of: the named file without any scan, else the session the id belongs to. */
+async function transcript(opts) {
+	const ids = opts.rest.filter(Boolean);
+	if ((opts.path === undefined ? 0 : 1) + ids.length !== 1) throw new Error(`${opts.command} takes one transcript: --path <the path of a result> (no scan) or one session id`);
+	let path = opts.path;
+	if (path === undefined) {
+		const [id] = ids;
+		const all = await scan(opts.platforms, opts.roots, opts.workers);
+		const exact = all.filter((item) => item.id === id);
+		const found = exact.length > 0 ? exact : all.filter((item) => item.id.startsWith(id));
+		if (found.length === 0) throw new Error(`no session ${id}; look for it with list or find first`);
+		if (found.length > 1) {
+			const names = found.map((item) => `${item.platform}:${item.id}`).sort().slice(0, 10);
+			throw new Error(`${id} fits ${found.length} sessions: ${names.join(", ")}${found.length > 10 ? ", ..." : ""}. Give the whole id or --platform`);
+		}
+		path = found[0].path;
+	}
+	if (!path.endsWith(".jsonl")) throw new Error(`${path} is no JSON-lines transcript; use read with the session id`);
+	if (!isFile(path)) throw new Error(`no file at ${path}; take the path from a current list or find`);
+	return path;
+}
+
 export async function main(argv) {
 	const opts = options(argv);
+	if (opts.command === "tail" || opts.command === "head") return slice(await transcript(opts), opts.command, opts.maxBytes);
 	const all = (await scan(opts.platforms, opts.roots, opts.workers)).sort((a, b) => time(b) - time(a));
 	const counts = childCounts(all);
 	const visible = () => filtered(all, opts).filter((item) => opts.subagents || item.parent_id === null);
@@ -217,10 +258,11 @@ export async function main(argv) {
 		const results = [...merged.values()].slice(0, opts.limit).map(([item, why]) => ({ ...annotated(item, counts), match_reasons: why }));
 		return { count: results.length, queries: perQuery, results };
 	}
-	if (opts.rest.length === 0) throw new Error("read needs at least one session id");
+	const wanted = opts.rest.filter(Boolean);
+	if (wanted.length === 0) throw new Error("read needs at least one session id");
 	const results = [];
 	for (const item of all) {
-		if (!opts.rest.some((id) => item.id === id || item.id.startsWith(id))) continue;
+		if (!wanted.some((id) => item.id === id || item.id.startsWith(id))) continue;
 		const rows = await events(item);
 		const [first, last] = promptEdges(item, rows);
 		const children = all.filter((child) => child.platform === item.platform && child.parent_id === item.id).sort((a, b) => time(a) - time(b));
@@ -235,6 +277,14 @@ export async function main(argv) {
 	return { count: results.length, results };
 }
 
+/** A piece of a transcript has one event per line, so that it stays about as long as the bytes that were asked for. */
+function printed(result) {
+	if (!result.range) return JSON.stringify(result, null, 2);
+	const { events, ...head } = result;
+	const list = events.length > 0 ? `[\n${events.map((event) => JSON.stringify(event)).join(",\n")}\n]` : "[]";
+	return `${JSON.stringify(head, null, 2).slice(0, -2)},\n  "events": ${list}\n}`;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === script) {
 	const argv = process.argv.slice(2);
 	if (argv.length === 0 || argv[0] === "-h" || argv[0] === "--help") {
@@ -242,7 +292,7 @@ if (process.argv[1] && resolve(process.argv[1]) === script) {
 		process.exit(0);
 	}
 	main(argv).then(
-		(result) => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+		(result) => process.stdout.write(`${printed(result)}\n`),
 		(error) => {
 			process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
 			process.exit(2);

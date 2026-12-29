@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-16: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-17: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -102,7 +102,7 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/frontend` | designs, builds and polishes web pages: a `DESIGN.md` first, style guides and 69 brand designs to choose from, measured with Lighthouse and looked at with `/visual-qa` |
 | `/programming <request>` | strict practice for Python, Rust, TypeScript and Go: reads the rules of the language first, checks the result with its own checkers and a review loop |
 | `/data-scientist <question>` | answers questions about CSV, Parquet and JSON files with DuckDB and Polars in a Python session that stays alive, and draws charts it has looked at |
-| `/coding-agent-sessions` | finds and reads sessions of 28 coding agents on this computer (numaru, Claude Code, Codex, OpenCode and others). It only reads; what it reads goes into the conversation and to the model provider |
+| `/coding-agent-sessions` | finds and reads sessions of 29 coding agents on this computer (numaru, Claude Code, Codex, OpenCode, Antigravity CLI and others), a piece of a long one at a time if wanted. It only reads; what it reads goes into the conversation and to the model provider |
 | `/give-me-tips` | explains a line or a feature that numaru showed, from the installed sources |
 | `/onboarding` | a first conversation for new users: a tour, bringing settings over from other agents, past sessions, an estimate of savings, memory, `AGENTS.md`. It never starts by itself |
 | `/ast-grep` | finds and rewrites code by its syntax tree: checks a pattern first, previews every rewrite, writes in a second run |

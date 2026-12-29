@@ -1,4 +1,10 @@
-// Reading SQLite stores with the database module of node. Nothing is ever written.
+// Reading the SQLite stores of other products with the database module of node. Nothing is written, not even beside
+// them: a store in WAL mode gets a -shm and a -wal file from any plain open, also from a read-only one, and keeps them.
+import { closeSync, constants, copyFileSync, existsSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
 const warn = process.emitWarning;
 let module;
 async function load() {
@@ -15,17 +21,56 @@ async function load() {
 	return module;
 }
 
-/** Rows of a query as arrays of cells, or undefined when the database or the query fails. */
-export async function rows(path, sql, ...params) {
+const sizeOf = (path) => (existsSync(path) ? statSync(path).size : 0);
+/** The header of a database says at byte 18 whether it is in WAL mode. */
+function inWalMode(path) {
+	const file = openSync(path, "r");
+	try {
+		const head = Buffer.alloc(20);
+		return readSync(file, head, 0, 20, 0) === 20 && head[18] === 2;
+	} finally {
+		closeSync(file);
+	}
+}
+/** Where to read a store from: itself when nothing would appear beside it, else unchanging, else a copy of its own. */
+function source(path) {
+	if (existsSync(`${path}-shm`) || !inWalMode(path)) return { target: path };
+	if (sizeOf(`${path}-wal`) === 0) {
+		// Everything is in the file itself. Opened as unchanging it needs no files for sharing.
+		const target = pathToFileURL(path);
+		target.search = "immutable=1";
+		return { target };
+	}
+	// Its program was killed, and the last changes are only in the -wal: they are joined in a copy.
+	const folder = mkdtempSync(join(tmpdir(), "numaru-sessions-"));
+	try {
+		for (const end of ["", "-wal"]) copyFileSync(path + end, join(folder, `store.db${end}`), constants.COPYFILE_FICLONE);
+	} catch (error) {
+		rmSync(folder, { recursive: true, force: true });
+		throw error;
+	}
+	return { target: join(folder, "store.db"), folder };
+}
+
+/** Runs work with a query function on a store: rows as arrays of cells, undefined when a query fails. The whole is undefined when the store cannot be opened. */
+export async function reading(path, work) {
 	const sqlite = await load();
 	if (!sqlite) return undefined;
+	let from;
 	let db;
 	try {
-		db = new sqlite.DatabaseSync(path, { readOnly: true, timeout: 3000 });
-		const statement = db.prepare(sql);
-		statement.setReturnArrays?.(true);
-		const found = statement.all(...params);
-		return found.map((row) => (Array.isArray(row) ? row : Object.values(row)));
+		from = source(path);
+		db = new sqlite.DatabaseSync(from.target, { readOnly: true, timeout: 3000 });
+		db.exec("PRAGMA query_only = 1");
+		return work((sql, ...params) => {
+			try {
+				const statement = db.prepare(sql);
+				statement.setReturnArrays?.(true);
+				return statement.all(...params).map((row) => (Array.isArray(row) ? row : Object.values(row)));
+			} catch {
+				return undefined;
+			}
+		});
 	} catch {
 		return undefined;
 	} finally {
@@ -34,8 +79,11 @@ export async function rows(path, sql, ...params) {
 		} catch {
 			// already closed
 		}
+		if (from?.folder) rmSync(from.folder, { recursive: true, force: true });
 	}
 }
+/** The rows of a single query. */
+export const rows = (path, sql, ...params) => reading(path, (query) => query(sql, ...params));
 export const cell = (row, index) => (index < row.length ? row[index] : undefined);
 export const cellText = (row, index) => (typeof cell(row, index) === "string" ? cell(row, index) : undefined);
 export const cellNumber = (row, index) => {

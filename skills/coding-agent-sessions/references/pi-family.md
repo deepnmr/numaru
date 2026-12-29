@@ -7,8 +7,8 @@ narrowed to one of them.
 | Key | Aliases | Home folder | Session files |
 |---|---|---|---|
 | `numaru` | `nmr` | `~/.numaru` (or `$NUMARU_HOME`) | `agent/sessions/<folder>/<time>_<uuid>.jsonl`, helpers in `workers/<id>/session/*.jsonl` |
-| `mitdol` | `pi` | `~/.mitdol` | `agent/sessions/<folder>/<time>_<uuid>.jsonl` |
-| `senpi` | - | `~/.kbsi`, `~/.omo`, `~/.senpi`, `~/.pi` | `agent/sessions/<folder>/<time>_<uuid>.jsonl` |
+| `mitdol` | - | `~/.mitdol` | `agent/sessions/<folder>/<time>_<uuid>.jsonl` |
+| `senpi` | `pi` | `~/.kbsi`, `~/.omo`, `~/.senpi`, `~/.pi` | `agent/sessions/<folder>/<time>_<uuid>.jsonl` |
 | `oh-my-pi` | `omp`, `ohmypi` | `~/.omp` | same layout |
 | `gajae-code` | `gjc`, `gajae` | `~/.gjc` | same layout |
 
@@ -43,9 +43,10 @@ user prompt for search, and the last value of each usage figure.
 Helpers of graphs (`workflow`) and teams (`team_create`) run in processes of their own. Each has a folder
 `~/.numaru/workers/<w-id>/` with `record.json` (title, prompt, folder, agent, category, owner) and its session in
 `session/`. The finder reports such a helper with `id` = the worker id, `agent` = its agent or category,
-`first_user_message` = title and prompt, and `parent_id` = the owner, which is `graph:<run>:<node>` or
-`team:<run>:<member>`, not a session id. So `read <main session>` does not list them; find them with
-`--include-subagents` and a `--query` on the run or member name.
+`first_user_message` = title and prompt, `owner` = `graph:<run>:<node>` or `team:<run>:<member>`, and
+`parent_id` = the session that started it, so `read <main session>` lists them. Records written before numaru
+2026.12.29-12 do not name that session. There `parent_id` is the owner; find such helpers with
+`--include-subagents` and a `--query` on the title.
 
 Helpers started with `task` run inside the session that started it and keep no transcript of their own; what
 they returned is in the parent's transcript as the result of the `task` call.

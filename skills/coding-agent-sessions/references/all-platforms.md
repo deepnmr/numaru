@@ -2,7 +2,7 @@
 
 Keys: `codex`, `claude`, `numaru`, `senpi`, `oh-my-pi`, `gajae-code`, `mitdol`, `opencode`, `openclaw`, `droid`,
 `amp`, `gemini`, `kimi`, `qwen`, `codebuff`, `roo-code`, `kilo-code`, `cline`, `kodu`, `cursor-cli`, `aider`,
-`kilo-cli`, `hermes`, `goose`, `crush`, `zed`, `kiro`, `aside`.
+`kilo-cli`, `hermes`, `goose`, `crush`, `zed`, `kiro`, `aside`, `agy`.
 
 Each store looks only at the places below and stops when they are missing. Add others with `--root`; for
 most stores a root may be the store folder itself or a folder that contains it under its usual name.
@@ -27,6 +27,7 @@ most stores a root may be the store folder itself or a folder that contains it u
 | Kilo CLI, Hermes, Goose, Crush, Zed | `~/.local/share/kilo/kilo.db`, `~/.hermes/state.db`, `goose/sessions/sessions.db`, `~/.local/share/crush/crush.db`, `Zed/threads/threads.db`; a database of another shape gives nothing | `--root` |
 | Kiro | `~/.kiro/sessions/cli/*.json` with its prompts in the `*.jsonl` of the same name; without a prompt nothing is reported | `--root` |
 | Aside (browser agent) | `~/.aside/u/*/sessions/<date>_<id>/messages.jsonl`, joined with the `sessions` table of the user's `state.db` (title, parent, folder, model, times); `agents/*/sessions/` holds hard links to the same files and is skipped | `--root` |
+| Antigravity CLI | `~/.gemini/antigravity-cli`: `conversation_summaries.db` and the steps under `brain/<id>/`; see `agy.md` | `%USERPROFILE%\.gemini\antigravity-cli` |
 
 The VS Code extensions are Roo Code `rooveterinaryinc.roo-cline`, Kilo Code `kilocode.kilo-code` and Cline
 `saoudrizwan.claude-dev`, under `~/Library/Application Support/Code/User/globalStorage/` on macOS and
@@ -40,7 +41,7 @@ These keep numbers about use, not what was asked, so they are not session stores
 |---|---|
 | Copilot OTEL | telemetry rows with tokens, no prompts |
 | Mux | `session-usage.json` buckets only |
-| Antigravity | cached usage data, not chats |
+| Antigravity editor | cached usage data, not chats; the conversations of its CLI are under `agy` |
 | Synthetic | a provider label over another product's sessions |
 | Cursor IDE usage CSV | accounting; the CLI chats are under `cursor-cli` |
 
@@ -52,7 +53,15 @@ These keep numbers about use, not what was asked, so they are not session stores
 | Codex | a thread row with its own rollout | `thread_spawn_edges` or `source.subagent.thread_spawn.parent_thread_id` | `nickname (role)` |
 | OpenCode | a `session` row or `storage/session/**.json` | `parent_id` or `parentID` | `agent` |
 | Aside | its own `sessions/<date>_<id>/messages.jsonl` | `parent_id` in `state.db` | the child's `title` (its task) |
-| numaru | `workers/<w-id>/session/*.jsonl` | the owner run (`graph:...` or `team:...`) | agent or category in `record.json` |
+| Antigravity CLI | a row of the catalog with its own steps | `parent_conversation_id` or `conversation_parents` | `agent_name` |
+| numaru | `workers/<w-id>/session/*.jsonl` | `session` in `record.json`; in older records only the run (`graph:...` or `team:...`) | agent or category in `record.json` |
+
+## Databases stay untouched
+
+A SQLite store in WAL mode gets a `-shm` and a `-wal` file beside it from every plain open, even a read-only
+one. The finder avoids that: a store at rest is opened as unchanging, and one whose program was killed
+(a `-wal` with content and no `-shm`) is copied into a temporary folder, read there, and the copy is removed.
+When you query such a store yourself, do it on a copy.
 
 ## Work in parallel
 
@@ -71,7 +80,7 @@ Leave out `--platform` for the wide search; name products only when the user alr
 1. Search all stores, with several `--query` wordings; add `--include-subagents` when the work may have been
    delegated.
 2. Too many hits: add `--cwd`, `--model`, `--from` or `--platform`.
-3. `read` the likely ones; follow a helper with `read <helper-id>`.
+3. `head` and `tail` of the likely ones by their `path`; `read` for the helpers a session started.
 4. Quote and conclude only from the raw `path`: what a tool did, what was said, what failed.
 
 A preview is a pointer, not an answer. Never tell what happened in a session from the preview alone.

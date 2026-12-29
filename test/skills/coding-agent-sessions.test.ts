@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,8 +32,10 @@ interface Found {
   last_user_message: string;
   parent_id: string | null;
   agent: string | null;
+  owner?: string;
   subagent_count: number;
   detail_hint: string;
+  tail_hint?: string;
   usage: Row;
   match_reasons?: { query: string; platform: string; field: string; snippet: string }[];
 }
@@ -107,7 +109,9 @@ test("numaru, its helpers and the other pi products are separate stores, each in
   expect(main).toMatchObject({ cwd: "/w", provider: "anthropic", model: "claude-x", first_user_message: "first ask", last_user_message: "last ask", parent_id: null });
   expect(main.usage).toEqual({ input: 10, output: 5, cacheRead: 90, cacheWrite: 0, totalTokens: 105, cost_total: 0.25 });
   expect(main.detail_hint).toBe(`node ${finder} read nmr-1 --platform numaru`);
-  expect(all.results.find((item) => item.id === "w-1")).toMatchObject({ parent_id: "graph:run-7:scan", agent: "explore", first_user_message: "Scan\nscan the repo" });
+  expect(main.owner).toBeUndefined();
+  expect(main.tail_hint).toBe(`node ${finder} tail --path "${main.path}"`);
+  expect(all.results.find((item) => item.id === "w-1")).toMatchObject({ owner: "graph:run-7:scan", parent_id: "graph:run-7:scan", agent: "explore", first_user_message: "Scan\nscan the repo" });
 
   expect(ids(ok("list", "--platform", "nmr"))).toEqual(["numaru:nmr-1"]);
   expect(ids(ok("list", "--platform", "omp", "--platform", "senpi"))).toEqual(["oh-my-pi:omp-1", "senpi:old-1", "senpi:str-1"]);
@@ -304,8 +308,11 @@ test("filters, limits and several queries behave as promised", () => {
   expect(run(["list", "--from", "last week"]).error).toContain("not a date");
   expect(run(["find"]).error).toContain("needs words");
   expect(run(["read"]).error).toContain("at least one session id");
+  for (const wrong of ["2026-13", "2026-00", "2026-02-31", "99999999999999d"]) expect(run(["list", "--from", wrong])).toMatchObject({ code: 2, error: `no such date: ${wrong}\n` });
+  expect(run(["list", "--to", "2024-02-29"]).code).toBe(0);
+  expect(run(["read", ""]).error).toContain("at least one session id");
   expect(run(["walk"])).toMatchObject({ code: 2 });
-  expect(run([]).output).toStartWith("usage: sessions.mjs list|find|search|read|get");
+  expect(run([]).output).toStartWith("usage: sessions.mjs list|find|search|read|get|tail|head");
 });
 
 test("only the 2000 newest files of a store are opened", () => {
@@ -319,3 +326,165 @@ test("only the 2000 newest files of a store are opened", () => {
   expect(found.results.map((item) => item.id)).not.toContain("q2");
   expect(found.results.map((item) => item.id)).toContain("q3");
 }, 30_000);
+
+test("pi finds the sessions of pi itself", () => {
+  piSession(join(home, ".pi/agent/sessions/-x-/t_pi-1.jsonl"), "pi-1", "/x", ["ask pi"]);
+  piSession(join(home, ".mitdol/agent/sessions/-x-/t_mit-1.jsonl"), "mit-1", "/x", ["ask mitdol"]);
+  expect(ids(ok("list", "--platform", "pi"))).toEqual(["senpi:pi-1"]);
+});
+
+test("a helper of numaru belongs to the session that started it", () => {
+  piSession(join(home, ".numaru/agent/sessions/-w-/t_lead.jsonl"), "lead", "/w", ["do it"]);
+  piSession(join(home, ".numaru/workers/w-1/session/a.jsonl"), "inner", "/w", ["part one"]);
+  json(join(home, ".numaru/workers/w-1/record.json"), { id: "w-1", owner: "team:t-1:ana", session: "lead", title: "count/ana", prompt: "part one", cwd: "/w", agent: "worker" });
+  const read = ok<Read>("read", "lead", "--platform", "numaru");
+  expect(read.results[0]!.session.subagent_count).toBe(1);
+  expect(read.results[0]!.subagents).toMatchObject([{ id: "w-1", parent_id: "lead", owner: "team:t-1:ana" }]);
+});
+
+test("a store that is reached twice, over a link, is read once and does not use up the files of the others", () => {
+  const store = join(home, ".qwen");
+  for (let index = 0; index < 1100; index++) {
+    const path = lines(join(store, "projects/p/chats", `q${index}.jsonl`), [{ type: "user", content: `prompt ${index}`, timestamp: "2026-07-01T00:00:00Z" }]);
+    utimesSync(path, index + 1, index + 1);
+  }
+  symlinkSync(store, join(dir, "link"));
+  expect(ok("list", "--platform", "qwen", "--limit", "5000", "--root", join(dir, "link")).count).toBe(1100);
+}, 30_000);
+
+const catalog =
+  "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, step_count INTEGER, last_modified_time DATETIME, workspace_uris TEXT, agent_name TEXT, parent_conversation_id TEXT)";
+const asked = (text: string, at = "2026-07-20T10:00:00Z") => ({ type: "USER_INPUT", source: "USER_EXPLICIT", created_at: at, content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>` });
+const task = (sender: string, text: string) => ({ type: "SYSTEM_MESSAGE", source: "SYSTEM", created_at: "2026-07-20T10:05:00Z", content: `Not sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-07-20T10:05:00Z sender=${sender} priority=HIGH content=${text}\n</SYSTEM_MESSAGE>` });
+test("Antigravity conversations carry their requests, folders, parents and tasks", () => {
+  const store = join(home, ".gemini/antigravity-cli");
+  const steps = (id: string, rows: Row[], name = "transcript_full.jsonl") => lines(join(store, "brain", id, ".system_generated/logs", name), rows);
+  database(
+    join(store, "conversation_summaries.db"),
+    catalog,
+    "CREATE TABLE conversation_parents (conversation_id TEXT, parent_id TEXT)",
+    `INSERT INTO conversation_summaries VALUES ('c-main', 'Header', 7, '2026-07-20 11:00:00.123456+00:00', '["file:///w/my%20site%20100%FF"]', 'main', '')`,
+    "INSERT INTO conversation_summaries VALUES ('c-kid', 'Kid', 3, '2026-07-20 10:30:00+00:00', '[]', 'explorer', 'c-main')",
+    "INSERT INTO conversation_summaries VALUES ('c-edge', 'Edge', 3, '2026-07-20 10:20:00+00:00', '[]', 'librarian', '')",
+    "INSERT INTO conversation_summaries VALUES ('c-bare', 'Only a title', 0, '0001-01-01 00:00:00+00:00', '[]', '', '')",
+    "INSERT INTO conversation_parents VALUES ('c-edge', 'c-main')",
+  );
+  const main = steps("c-main", [asked("style the header"), { type: "PLANNER_RESPONSE", content: null }, asked("make <b>it</b> darker"), task("c-other", "no prompt of anybody"), asked("thanks")]);
+  steps("c-kid", [task("c-main", "find every content=x\nand report"), task("c-kid", "a message of its own")]);
+  steps("c-edge", [asked("short form")], "transcript.jsonl");
+  steps("c-lost", [asked("nobody lists me", "2026-07-19T10:00:00Z")]);
+  mkdirSync(join(store, "brain/empty"));
+
+  const all = ok("list", "--platform", "antigravity", "--include-subagents");
+  expect(ids(all)).toEqual(["agy:c-bare", "agy:c-edge", "agy:c-kid", "agy:c-lost", "agy:c-main"]);
+  const by = Object.fromEntries(all.results.map((item) => [item.id, item]));
+  expect(by["c-main"]).toMatchObject({ path: main, cwd: "/w/my site 100%FF", created_at: "2026-07-20T10:00:00Z", updated_at: "2026-07-20T11:00:00.123Z", provider: "google", model: null, first_user_message: "style the header", last_user_message: "thanks", usage: { step_count: 7 }, parent_id: null, agent: null, subagent_count: 2 });
+  expect(by["c-kid"]).toMatchObject({ parent_id: "c-main", agent: "explorer", first_user_message: "find every content=x\nand report", last_user_message: "find every content=x\nand report" });
+  expect(by["c-edge"]).toMatchObject({ parent_id: "c-main", agent: "librarian", first_user_message: "short form" });
+  expect(by["c-bare"]).toMatchObject({ path: join(store, "conversation_summaries.db"), first_user_message: "Only a title" });
+  expect(by["c-bare"]!.tail_hint).toBeUndefined();
+  expect(by["c-bare"]!.created_at! > "2026").toBe(true);
+  expect(by["c-lost"]).toMatchObject({ first_user_message: "nobody lists me", usage: {} });
+  expect(ok("find", "it</b> dark", "--platform", "agy").results[0]!.match_reasons).toMatchObject([{ field: "user_message", snippet: "make <b>it</b> darker" }]);
+  expect(ok("find", "local time", "--platform", "agy").count).toBe(0);
+  for (const root of [store, join(home, ".gemini"), home]) expect((run(["list", "--platform", "agy", "--include-subagents", "--root", root], { HOME: dir }).value as Answer).count).toBe(5);
+
+  writeFileSync(join(store, "conversation_summaries.db"), "no database");
+  expect(ids(ok("list", "--platform", "agy"))).toEqual(["agy:c-edge", "agy:c-kid", "agy:c-lost", "agy:c-main"]);
+});
+
+test("nothing appears beside a database of another product, at rest or left by a killed program", () => {
+  const folder = join(home, ".local/share/crush");
+  const other = join(dir, "crush.db");
+  mkdirSync(folder, { recursive: true });
+  const db = new Database(other);
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("CREATE TABLE messages (session_id TEXT, role TEXT, parts TEXT, created_at INTEGER)");
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.run(`INSERT INTO messages VALUES ('late', 'user', '[{"text":"only in the wal"}]', 1784540000000)`);
+  copyFileSync(other, join(folder, "crush.db"));
+  copyFileSync(`${other}-wal`, join(folder, "crush.db-wal"));
+  const temporary = join(dir, "tmp");
+  mkdirSync(temporary);
+  const killed = run(["list", "--platform", "crush"], { TMPDIR: temporary });
+  expect(killed.value.results).toMatchObject([{ id: "late", first_user_message: "only in the wal" }]);
+  expect(readdirSync(folder).sort()).toEqual(["crush.db", "crush.db-wal"]);
+  expect(readdirSync(temporary)).toEqual([]);
+
+  // A program that is at work has its -shm: then the store itself is read, with its newest changes.
+  rmSync(folder, { recursive: true });
+  symlinkSync(dir, folder);
+  expect((run(["list", "--platform", "crush"], { TMPDIR: join(dir, "no-place-for-a-copy") }).value as Answer).results.map((item) => item.id)).toEqual(["late"]);
+  rmSync(folder);
+
+  mkdirSync(folder);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  copyFileSync(other, join(folder, "crush.db"));
+  db.close();
+  expect(ok("list", "--platform", "crush").results.map((item) => item.id)).toEqual(["late"]);
+  expect(readdirSync(folder)).toEqual(["crush.db"]);
+});
+
+interface Slice {
+  path: string;
+  from: string;
+  range: { start_byte: number; end_byte: number; file_bytes: number };
+  truncated: boolean;
+  events: { byte: number; record: Row }[];
+  hint?: string;
+}
+test("tail and head give whole events of one end, with their places, and open nothing else", () => {
+  const rows = Array.from({ length: 10 }, (_, index) => ({ type: "message", index, text: "가".repeat(20) }));
+  const path = lines(join(dir, "elsewhere/long.jsonl"), rows);
+  const text = readFileSync(path);
+  const size = text.length;
+  const line = size / 10;
+  const numbers = (found: Slice) => found.events.map((event) => event.record.index);
+
+  const whole = ok<Slice>("tail", "--path", path);
+  expect(whole).toMatchObject({ path, from: "tail", truncated: false, range: { start_byte: 0, end_byte: size, file_bytes: size } });
+  expect(numbers(whole)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const tail = ok<Slice>("tail", "--path", path, "--max-bytes", String(line * 2 + 5));
+  expect(numbers(tail)).toEqual([8, 9]);
+  expect(tail).toMatchObject({ truncated: true, range: { start_byte: line * 8, end_byte: size }, events: [{ byte: line * 8 }, { byte: line * 9 }] });
+  expect(JSON.parse(text.subarray(tail.events[1]!.byte).toString())).toEqual(rows[9]!);
+  expect(numbers(ok<Slice>("tail", "--path", path, "--max-bytes", String(line * 2)))).toEqual([8, 9]);
+  const head = ok<Slice>("head", "--path", path, "--max-bytes", String(line * 2 + 5));
+  expect(numbers(head)).toEqual([0, 1]);
+  expect(head).toMatchObject({ from: "head", truncated: true, range: { start_byte: 0, end_byte: line * 2, file_bytes: size } });
+
+  for (const side of ["head", "tail"]) {
+    const none = ok<Slice>(side, "--path", path, "--max-bytes", "30");
+    expect(none).toMatchObject({ truncated: true, events: [] });
+    expect(none.hint).toContain("--max-bytes");
+  }
+  writeFileSync(path, `${text}{"type":"message","ind`);
+  expect(numbers(ok<Slice>("tail", "--path", path, "--max-bytes", String(line + 30)))).toEqual([9]);
+  expect(run(["tail", "--path", path]).output.split("\n").filter((row) => row.startsWith('{"byte"'))).toHaveLength(10);
+  writeFileSync(path, "");
+  expect(ok<Slice>("tail", "--path", path)).toMatchObject({ truncated: false, events: [] });
+
+  lines(path, [{ text: "x".repeat(40_000) }, { text: "last" }]);
+  expect(ok<Slice>("head", "--path", path).events).toEqual([]);
+  expect(ok<Slice>("head", "--path", path, "--max-bytes", "1048576").events).toHaveLength(2);
+});
+
+test("tail finds a session by its id and says why when it cannot", () => {
+  for (const id of ["ab-1", "ab-12"]) piSession(join(home, `.numaru/agent/sessions/-a-/t_${id}.jsonl`), id, "/w", [`ask ${id}`]);
+  database(join(home, ".local/share/crush/crush.db"), "CREATE TABLE messages (session_id TEXT, role TEXT, parts TEXT, created_at INTEGER)", `INSERT INTO messages VALUES ('cr-1', 'user', '[{"text":"x"}]', 1784540000000)`);
+  expect(ok<Slice>("tail", "ab-1").path).toEndWith("t_ab-1.jsonl");
+  expect(ok<Slice>("head", "ab-12", "--platform", "nmr").events[0]!.record).toMatchObject({ type: "session", id: "ab-12" });
+  const refused = (...args: string[]) => {
+    const done = run(args);
+    expect([done.code, done.output]).toEqual([2, ""]);
+    return done.error;
+  };
+  expect(refused("tail", "ab")).toContain("ab fits 2 sessions: numaru:ab-1, numaru:ab-12.");
+  expect(refused("tail", "zz")).toContain("no session zz");
+  expect(refused("tail", "cr-1")).toContain("use read with the session id");
+  expect(refused("tail", "--path", join(dir, "gone.jsonl"))).toContain("no file at");
+  expect(refused("tail", "--path", join(dir, "gone.jsonl"), "ab-1")).toContain("one transcript");
+  expect(refused("tail")).toContain("one transcript");
+  expect(refused("tail", "")).toContain("one transcript");
+  for (const bytes of ["0", "1048577", "x"]) expect(refused("tail", "ab-1", "--max-bytes", bytes)).toContain("--max-bytes");
+});

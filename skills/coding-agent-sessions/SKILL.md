@@ -1,16 +1,17 @@
 ---
 name: coding-agent-sessions
-description: Finds, searches and reads past sessions of coding agents on this computer (numaru, Claude Code, Codex, OpenCode, the pi family and 20 more). Use to recall what an earlier session or helper did.
+description: Finds, searches and reads past sessions of coding agents on this computer (numaru, Claude Code, Codex, OpenCode, Antigravity and 24 more). Use to recall what an earlier session or helper did.
 ---
 
 # Coding agent sessions
 
-Before you answer from memory about earlier work, look it up. The finder below reads the local stores of 28
+Before you answer from memory about earlier work, look it up. The finder below reads the local stores of 29
 agent products, turns every session into one JSON shape and tells you why a session matched. The raw file
 it names stays the evidence.
 
 The finder is `node <this skill>/scripts/sessions.mjs`. It needs Node 22.19 or newer and nothing else; the
-SQLite stores are read with `node:sqlite`, read only. Every result carries a `detail_hint` with the full command.
+SQLite stores are read with `node:sqlite`, and nothing is written into or beside them. Every result carries the
+full commands that read it.
 
 ## 1. Pick the store
 
@@ -22,6 +23,7 @@ When the user names a product, read its page first:
 | Codex CLI | `references/codex.md` |
 | Claude Code and Claude Desktop | `references/claude.md` |
 | OpenCode | `references/opencode.md` |
+| Antigravity CLI (`agy`) | `references/agy.md` |
 | Everything else, or "any session" | `references/all-platforms.md` |
 
 For a session of numaru in this workspace, the `session_history` tool reads the same files with secrets
@@ -39,9 +41,9 @@ says in `match_reasons` which wording found it.
 ```bash
 node <this skill>/scripts/sessions.mjs list --limit 20
 node <this skill>/scripts/sessions.mjs find "commit" --from 7d --platform numaru --platform opencode
-node <this skill>/scripts/sessions.mjs find --query "deploy" --query "token usage" --workers 64
 node <this skill>/scripts/sessions.mjs find --query "opencode bug" --query "fix opencode" --include-subagents
-node <this skill>/scripts/sessions.mjs read <session-id or prefix> --platform claude
+node <this skill>/scripts/sessions.mjs tail --path <path of a result>
+node <this skill>/scripts/sessions.mjs read <session-id or prefix> --platform claude   # every event, can be megabytes
 ```
 
 ## 3. Split a broad question into lanes
@@ -53,21 +55,27 @@ once with `bg_run`. Merge the candidates by `platform` and `id`, then read the m
 
 ## 4. Read before you summarize
 
-Run the `detail_hint` of the chosen result. `read` returns the session, its first and last user prompt in
-full, every event of a JSON-lines transcript, and a `subagents` list with each helper it started. Then open
-the raw `path` for exact quotes, tool calls and claims: the finder normalizes, the file is the truth.
+Look at the ends first: `tail --path <path>` (the `tail_hint`) gives the newest events (how it ended), `head`
+the oldest (what was asked). Both open only that file and read 32768 bytes; `--max-bytes` asks for up to
+1048576. Only whole lines come back, each with its `byte`; `range` and `truncated` say what is missing. With an
+id instead of `--path` the stores are scanned for it first.
+
+`read` (the `detail_hint`) returns the session, its first and last prompt in full, **every** event and a
+`subagents` list with each helper. That can be many megabytes: use it for short sessions or for the helpers.
+For exact quotes, tool calls and claims open the raw `path`: the finder normalizes, the file is the truth.
 
 ## What a result holds
 
 | Field | Meaning |
 |---|---|
-| `platform` | Store key: `codex`, `claude`, `numaru`, `senpi`, `oh-my-pi`, `gajae-code`, `mitdol`, `opencode`, `openclaw`, `droid`, `amp`, `gemini`, `kimi`, `qwen`, `codebuff`, `roo-code`, `kilo-code`, `cline`, `kodu`, `cursor-cli`, `aider`, `kilo-cli`, `hermes`, `goose`, `crush`, `zed`, `kiro`, `aside` |
+| `platform` | Store key: `codex`, `claude`, `numaru`, `senpi`, `oh-my-pi`, `gajae-code`, `mitdol`, `opencode`, `openclaw`, `droid`, `amp`, `gemini`, `kimi`, `qwen`, `codebuff`, `roo-code`, `kilo-code`, `cline`, `kodu`, `cursor-cli`, `aider`, `kilo-cli`, `hermes`, `goose`, `crush`, `zed`, `kiro`, `aside`, `agy` |
 | `id`, `path` | Session id (or one made from the file name) and the raw file or index |
 | `cwd`, `created_at`, `updated_at` | Working folder and ISO times, when the store has them |
 | `provider`, `model`, `usage` | Model and token or cost figures, when the store has them |
 | `first_user_message`, `last_user_message` | First and last prompt, cut at 300 characters; a helper's first one is its task |
-| `parent_id`, `agent` | Parent session and label of a helper; `null` for a main session |
-| `subagent_count`, `detail_hint` | Helpers started from it, and the command that reads it |
+| `parent_id`, `agent` | Parent session and label of a helper; `null` for a main session. `owner`: the graph or team of a numaru helper |
+| `subagent_count` | Helpers started from it |
+| `tail_hint`, `detail_hint` | The commands that show its newest events, and all of it |
 | `match_reasons` | Search only: `query`, `platform`, `field`, `snippet` of each match |
 
 `field` is `user_message` when the match is a prompt in the middle of a session, one that neither preview shows.
@@ -75,15 +83,14 @@ the raw `path` for exact quotes, tool calls and claims: the finder normalizes, t
 
 ## Filters
 
-`--platform` (once per product; aliases such as `nmr`, `omp`, `gjc`, `cursor` work; commas are refused),
+`--platform` (once per product; aliases such as `nmr`, `pi`, `omp`, `gjc`, `cursor`, `antigravity` work; commas are refused),
 `--root <folder>` (another store, repeatable), `--from` and `--to` (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, `today`,
 `yesterday`, `7d`; compared in UTC; a session without a readable time always passes), `--cwd` and `--model`
 (parts of the text, any case), `--limit` (default 20), `--workers` (files read at once, default four per
 processor between 8 and 64) and `--include-subagents`.
-
 Without `--platform` every store is scanned at once. Each one looks only at its fixed folders first and gives
 up at once when they are missing, so the wide search stays cheap. At most the 2000 newest files of a product
-are opened. Stores that only count usage (Copilot telemetry, Mux, Antigravity caches, Synthetic, Cursor's
+are opened. Stores that only count usage (Copilot telemetry, Mux, usage caches of the Antigravity editor, Synthetic, Cursor's
 usage CSV) are left out on purpose: they cannot show what the user asked.
 
 ## Helpers and child sessions
@@ -104,12 +111,9 @@ helper's own events. Where each product keeps the link is on its page.
 | Claude | Pass a config folder other than `~/.claude` with `--root` |
 | Aider and other per-project stores | Pass the repository with `--root` |
 | A date filter drops sessions | Times are compared as UTC instants; without a time the file's change time counts |
-| It is slow | Narrow with `--platform`, `--from` or `--cwd`; never pass the whole home as `--root` |
+| It is slow | Narrow with `--platform`; the other filters work on what the scan found. Never pass the whole home as `--root` |
 
 ## Use it when
 
 Any request to find, read or inspect an earlier session of any agent, including plain recall ("what did I do
-a few days ago", "did we already migrate X", "when did I fix Y"). Turn "that session where we did X" into
-several sharp terms, add `--include-subagents` when the work may have been delegated, then narrow by
-product, folder, model and time (`--from 7d` for "a few days ago"). Follow the `detail_hint` of the chosen
-hit, and when the first batch stays unclear, split into lanes before you summarize.
+a few days ago", "did we already migrate X", "when did I fix Y"). `--from 7d` stands for "a few days ago".

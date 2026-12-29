@@ -1,6 +1,6 @@
 // Shared pieces of the session finder: reading JSON and JSON lines, time stamps, the record of one session,
 // bounded work in parallel and the choice of files to open.
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -90,12 +90,15 @@ export function dateBound(value, end = false) {
 	const days = /^(\d+)d$/.exec(text);
 	if (text === "today" || text === "yesterday" || days) {
 		start = midnight(text === "today" ? 0 : text === "yesterday" ? 1 : Number(days[1]));
+		if (Number.isNaN(start)) throw new Error(`no such date: ${value}`);
 		next = start + 86_400_000;
 	} else {
 		const parts = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(text);
 		if (!parts) throw new Error(`not a date: ${value} (YYYY, YYYY-MM, YYYY-MM-DD, today, yesterday or 7d)`);
 		const [year, month, day] = [Number(parts[1]), Number(parts[2] ?? 1), Number(parts[3] ?? 1)];
 		start = Date.UTC(year, month - 1, day);
+		// Date.UTC carries a 13th month or a 31st of February over into the next one.
+		if (new Date(start).getUTCMonth() !== month - 1) throw new Error(`no such date: ${value}`);
 		next = parts[3] ? Date.UTC(year, month - 1, day + 1) : parts[2] ? Date.UTC(year, month, 1) : Date.UTC(year + 1, 0, 1);
 	}
 	return end ? next : start;
@@ -116,6 +119,7 @@ export function session(platform, id, path, fields = {}) {
 		usage: fields.usage ?? {},
 		parent_id: fields.parent ?? null,
 		agent: fields.agent ?? null,
+		owner: fields.owner,
 		last_user_message: fields.last ?? "",
 		user_messages: fields.prompts,
 	};
@@ -135,6 +139,7 @@ export function publicFields(item) {
 		usage: item.usage,
 		parent_id: item.parent_id,
 		agent: item.agent,
+		...(item.owner ? { owner: item.owner } : {}),
 	};
 }
 
@@ -230,11 +235,19 @@ export function recent(paths) {
 		.slice(0, FILE_CAP)
 		.map(([path]) => path);
 }
+/** The paths that exist, each place once: a link and what it points to are the same store. */
 export function existing(paths) {
 	const seen = new Set();
 	return paths.filter((path) => {
-		if (!path || seen.has(path) || !existsSync(path)) return false;
-		seen.add(path);
+		if (!path) return false;
+		let real;
+		try {
+			real = realpathSync(path);
+		} catch {
+			return false;
+		}
+		if (seen.has(real)) return false;
+		seen.add(real);
 		return true;
 	});
 }

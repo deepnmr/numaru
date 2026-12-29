@@ -27,7 +27,7 @@ import {
 	stemId,
 	str,
 } from "./common.mjs";
-import { cellInt, cellNumber, cellText, rows } from "./sqlite.mjs";
+import { cellInt, cellNumber, cellText, reading } from "./sqlite.mjs";
 
 const THREADS = "SELECT id, rollout_path, cwd, created_at, updated_at, model_provider, model, first_user_message, tokens_used, source, agent_nickname, agent_role FROM threads";
 const OLD_THREADS = "SELECT id, rollout_path, cwd, created_at, updated_at, model_provider, model, first_user_message, tokens_used FROM threads";
@@ -40,12 +40,12 @@ export async function codex(extra, workers) {
 	return [...fromDb, ...(await lineFiles(recent(rollouts), workers, "codex", (path) => stemId(path, "rollout-")))];
 }
 async function codexDatabase(path) {
+	const [links, threads] = (await reading(path, (query) => [query("SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges") ?? [], query(THREADS) ?? query(OLD_THREADS) ?? []])) ?? [[], []];
 	const edges = new Map();
-	for (const row of (await rows(path, "SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges")) ?? []) {
+	for (const row of links) {
 		const [child, parent] = [cellText(row, 0), cellText(row, 1)];
 		if (child && parent) edges.set(child, parent);
 	}
-	const threads = (await rows(path, THREADS)) ?? (await rows(path, OLD_THREADS)) ?? [];
 	return threads.map((row) => {
 		const id = String(row[0]);
 		const [sourceParent, sourceAgent] = spawnInfo(cellText(row, 9));
@@ -140,7 +140,9 @@ async function numaruWorker(folder) {
 		...found,
 		id: str(record.id) || basename(folder),
 		cwd: found.cwd ?? str(record.cwd) ?? null,
-		parent_id: str(record.owner) || null,
+		// Records from before 2026.12.29-12 do not name the session that started the worker, only its run.
+		parent_id: str(record.session) || str(record.owner) || null,
+		owner: str(record.owner),
 		agent: str(record.agent) || str(record.category) || null,
 		first_user_message: task || found.first_user_message,
 	};
@@ -175,7 +177,7 @@ async function opencodeDatabase() {
 	const appdata = envPath("APPDATA");
 	const path = existing([named, join(home(), ".local", "share", "opencode", "opencode.db"), appdata && join(appdata, "opencode", "opencode.db")])[0];
 	if (!path) return [];
-	const found = (await rows(path, SESSION_SQL)) ?? (await rows(path, OLD_SESSION_SQL)) ?? [];
+	const found = (await reading(path, (query) => query(SESSION_SQL) ?? query(OLD_SESSION_SQL))) ?? [];
 	return found.map((row) => {
 		const id = cellText(row, 0) || "";
 		const model = asMap(parseJson(cellText(row, 11) || ""));

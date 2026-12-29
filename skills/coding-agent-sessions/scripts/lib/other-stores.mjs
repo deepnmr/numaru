@@ -1,5 +1,5 @@
 // The smaller stores: one transcript per file, VS Code extension task folders, SQLite databases, Aside and Kiro.
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { glob } from "./glob.mjs";
 import {
@@ -9,10 +9,12 @@ import {
 	eachFile,
 	envPath,
 	existing,
+	FILE_CAP,
 	fileTime,
 	fromMillis,
 	fromSeconds,
 	home,
+	instant,
 	int,
 	isMap,
 	jsonLines,
@@ -26,7 +28,7 @@ import {
 	stem,
 	str,
 } from "./common.mjs";
-import { bytesText, cellBytes, cellInt, cellNumber, cellText, rows } from "./sqlite.mjs";
+import { bytesText, cellBytes, cellInt, cellNumber, cellText, reading, rows } from "./sqlite.mjs";
 
 const maps = (value) => (Array.isArray(value) ? value.filter(isMap) : []);
 /** Message content that may itself be JSON text. */
@@ -127,7 +129,14 @@ export function fileUriPath(value) {
 		return value;
 	}
 	if (url.protocol !== "file:") return value;
-	const path = decodeURIComponent(url.pathname);
+	// A stray % (a folder called "100%") is no escape and stays as it is.
+	const path = url.pathname.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+		try {
+			return decodeURIComponent(run);
+		} catch {
+			return run;
+		}
+	});
 	if (url.host && url.host !== "localhost") return `//${url.host}${path}`;
 	return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
 }
@@ -204,13 +213,13 @@ export const aider = (extra, workers) => {
 export const kodu = (extra, workers) => {
 	const extension = "kodu-ai.claude-dev-experimental";
 	const paths = existing(rootsOf(vscode(extension), extra, [extension]).map((root) => join(root, "db", "Azad.db")));
-	return eachFile(recent(paths), workers, async (path) => {
-		const tasks = await rows(path, "select id, name, dir_absolute_path, created_at, updated_at, tokens_in, tokens_out, cache_reads, cache_writes, cost from tasks");
+	return eachFile(recent(paths), workers, (path) => reading(path, (query) => {
+		const tasks = query("select id, name, dir_absolute_path, created_at, updated_at, tokens_in, tokens_out, cache_reads, cache_writes, cost from tasks");
 		if (!tasks) return [];
 		const found = [];
 		for (const row of tasks) {
 			const id = cellText(row, 0) || "";
-			const messages = (await rows(path, "select role, content, model_id from messages where task_id = ? order by started_at", id)) ?? [];
+			const messages = query("select role, content, model_id from messages where task_id = ? order by started_at", id) ?? [];
 			let [first, last, model] = ["", "", undefined];
 			for (const message of messages) {
 				model ??= cellText(message, 2);
@@ -231,7 +240,7 @@ export const kodu = (extra, workers) => {
 			found.push(session("kodu", id, path, { cwd: cellText(row, 2), created: fromMillis(cellInt(row, 3)), updated: fromMillis(cellInt(row, 4)) || fileTime(path), model, first, usage, last }));
 		}
 		return found;
-	});
+	}));
 };
 
 export const cursorCli = (extra, workers) =>
@@ -390,6 +399,75 @@ async function asideSession(path, index) {
 		parent: known?.parent,
 		agent: known?.parent ? known.title : undefined,
 	});
+}
+
+const AGY_CATALOG = "select conversation_id, title, step_count, last_modified_time, workspace_uris, agent_name, parent_conversation_id from conversation_summaries order by last_modified_time desc";
+
+/** Antigravity CLI: a catalog of the conversations, and the steps of each under brain/<id>/. A conversation the catalog does not know is listed from its steps. */
+export async function agy(extra, workers) {
+	const roots = rootsOf([join(home(), ".gemini", "antigravity-cli")], extra, [".gemini/antigravity-cli", "antigravity-cli"]);
+	const found = [];
+	for (const root of roots) {
+		const catalog = join(root, "conversation_summaries.db");
+		const [known, links] = (existsSync(catalog) && (await reading(catalog, (query) => [query(AGY_CATALOG) ?? [], query("select conversation_id, parent_id from conversation_parents") ?? []]))) || [[], []];
+		const parents = new Map(links.map((row) => [cellText(row, 0), cellText(row, 1)]));
+		const listed = known.filter((row) => cellText(row, 0));
+		found.push(...(await eachFile(listed.slice(0, FILE_CAP), workers, (row) => agySession(root, catalog, row, parents.get(cellText(row, 0))))));
+		const ids = new Set(listed.map((row) => cellText(row, 0)));
+		const rest = recent(glob(join(root, "brain"), "*")).filter((folder) => !ids.has(basename(folder)));
+		found.push(...(await eachFile(rest, workers, (folder) => agySession(root, undefined, [basename(folder)]))));
+	}
+	return found;
+}
+async function agySession(root, catalog, row, linked) {
+	const id = cellText(row, 0);
+	const logs = join(root, "brain", id, ".system_generated", "logs");
+	const path = existing([join(logs, "transcript_full.jsonl"), join(logs, "transcript.jsonl")])[0];
+	if (!path && !catalog) return undefined;
+	const parent = cellText(row, 6) || linked;
+	const seen = { prompts: [], last: "" };
+	if (path)
+		for await (const step of jsonLines(path)) {
+			seen.created ??= str(step.created_at);
+			const content = str(step.content) || "";
+			const prompt = step.type === "USER_INPUT" ? agyPrompt(content) : step.type === "SYSTEM_MESSAGE" && parent ? agyTask(content, parent) : "";
+			if (prompt) {
+				seen.first ??= prompt;
+				seen.last = prompt;
+				seen.prompts.push(prompt);
+			}
+		}
+	// A conversation without a time is dated to the year 1.
+	const changed = cellText(row, 3);
+	const updated = (changed?.startsWith("0001-") ? undefined : fromMillis(instant(changed))) || fileTime(path ?? catalog);
+	const workspaces = parseJson(cellText(row, 4) || "[]");
+	const steps = cellNumber(row, 2);
+	return session("agy", id, path ?? catalog, {
+		...seen,
+		// Without its steps the title is all that is left of what was asked.
+		first: seen.first || (path ? "" : cellText(row, 1)),
+		cwd: fileUriPath(Array.isArray(workspaces) ? str(workspaces[0]) : undefined),
+		created: seen.created || updated,
+		updated,
+		provider: "google",
+		usage: steps === undefined ? {} : { step_count: steps },
+		parent: parent || undefined,
+		agent: parent ? cellText(row, 5) || undefined : undefined,
+	});
+}
+/** Antigravity puts the request into <USER_REQUEST> and adds the time and changed settings behind it. */
+function agyPrompt(value) {
+	const open = "<USER_REQUEST>";
+	if (!value.startsWith(open)) return value.trim();
+	const end = value.lastIndexOf("</USER_REQUEST>");
+	return value.slice(open.length, end < 0 ? undefined : end).trim();
+}
+
+/** A helper gets its task as a message of the conversation that started it; other messages of the system are no prompts. */
+function agyTask(value, parent) {
+	const [head, ...rest] = value.split(" content=");
+	if (!head.includes("[Message]") || !head.split(/\s+/).includes(`sender=${parent}`)) return "";
+	return rest.join(" content=").replace(/\s*<\/SYSTEM_MESSAGE>\s*$/, "").trim();
 }
 
 /** Kiro keeps metadata in <id>.json and the prompts in the <id>.jsonl beside it; without a prompt there is no session. */

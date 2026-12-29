@@ -1,6 +1,6 @@
 // The session finder of the coding-agent-sessions skill on sessions that numaru really wrote: it lists them, finds one
-// by its prompt, reads it back by a prefix of its id, and the skill names its finder.
-import { readFileSync } from "node:fs";
+// by its prompt, reads it back by a prefix of its id, takes its end alone by its path, and the skill names its finder.
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal, exec, repoRoot } from "../lib.mjs";
 
@@ -32,6 +32,14 @@ export default async function scenario(world) {
   equal(read.count, 1, "a prefix of the id is enough");
   equal(read.results[0].prompts.first_user_message, "sessions-marker-second", "the prompt comes back whole");
   check(read.results[0].events.some((event) => event.type === "message" && event.message.role === "assistant"), "with the answer among the events");
+
+  const size = statSync(hit.path).size;
+  const tail = await run("tail", "--path", hit.path, "--max-bytes", String(size - 1));
+  equal([tail.truncated, tail.range.end_byte, tail.range.file_bytes], [true, size, size], "the end of the transcript, not all of it");
+  check(tail.events.length === read.results[0].events.length - 1 && tail.events[0].record.type !== "session", "only the first line is missing");
+  const head = await run("head", hit.id, "--platform", "numaru");
+  equal([head.path, head.events[0].record.id, head.range.start_byte], [hit.path, hit.id, 0], "the beginning by the id");
+  check(head.range.end_byte <= 32_768, "no more than the default piece");
 
   const skill = readFileSync(join(repoRoot, "skills", "coding-agent-sessions", "SKILL.md"), "utf8");
   check(skill.includes("scripts/sessions.mjs"), "the skill names the finder");
