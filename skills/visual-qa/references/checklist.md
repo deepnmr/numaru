@@ -2,6 +2,8 @@
 
 Drawn from common platform guidelines, Apple's Human Interface Guidelines above all, and WCAG. `(phone)` is judged at 390, `(desktop)` for programs with a window of their own. Everything else applies everywhere. A design system of the project goes before this list where the two disagree, except for contrast, keyboard and target sizes.
 
+For A9, B8, C4, E2, H5 and I3 `measure.mjs` has the numbers; its `defects` are a FAIL.
+
 PASS needs a picture or a run that shows it. UNVERIFIED: could not be brought about or seen here, with the reason. N/A: the surface has nothing of the kind. Sizes and distances are read as computed values.
 
 A13, B8, E7, F8, F9 and the lengths in A3 follow the craft floor of Impeccable (Copyright 2025 Paul Bakaus, Apache License 2.0), in other words and changed; see NOTICE.
@@ -102,7 +104,7 @@ H12 to H19 are shown by flows, see `behaviour.md`.
 ## I. Keyboard and access
 - I1 Focus is visible on everything, follows the reading order, and never jumps by itself or onto something that destroys.
 - I2 Escape closes the uppermost thing. Enter does the harmless main action. Known shortcuts keep their meaning.
-- I3 Fields, buttons with only a symbol, and pictures with a meaning have names. The regions of the page are marked.
+- I3 Fields, buttons with only a symbol, and pictures with a meaning have names. The regions of the page are marked, and headings leave out no level.
 - I4 Whatever a gesture does, a control does too.
 - I5 What plays by itself can be stopped, and is silent.
 

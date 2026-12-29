@@ -52,6 +52,8 @@ It runs the program in a real terminal of that size and keeps the last screen as
 
 ## 3. Numbers
 
+- Web: `node DIR/scripts/measure.mjs <address or file.html>... --out <folder>/measure.json`. It measures what no picture shows reliably: contrast against the pixels behind each text, in both themes; order of headings; steps of type; cut, spilled and overlapping text; the width from 320 to 1440; and whether a control keeps its box under the pointer, in focus and pressed. **Every entry of `defects` is a FAIL** of the point it belongs to (E2, B8, A9, C4, H5, I3) and stands in your report with its value, also when the pictures look fine. `look` is for your eyes. What it could not see is in `notSeen`, and pages behind a request need `--wait <selector>`.
+  A defect that `DESIGN.md` allows with a reason gets `data-measure-ok="<kind>"` on the element.
 - With a model to follow: `node DIR/scripts/visual-qa.mjs image-diff <model.png> <actual.png>` for each pair. `hotspots` are the parts of an 8 by 8 grid that differ, worst first. Compare settled pictures only; motion is judged by its own pictures.
 - Terminal: `node DIR/scripts/visual-qa.mjs tui-check <folder>/terminal.txt --cols 80`. Look at `overflowLines`, `borderMisaligned` and `wideCharColumns`.
 

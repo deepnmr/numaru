@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-type Report = { show: { width: number; height: number }; heights: Record<string, number>; pictures: { file: string; scripts: boolean }[]; problems: { kind: string; text: string }[] };
+type Report = { show: { width: number; height: number }; heights: Record<string, number>; pictures: { file: string; scripts: boolean }[]; measured: { bars: number; points: number; series: number }; problems: { kind: string; text: string }[] };
 function run(html: string, ...args: string[]) {
   writeFileSync(join(dir, "page.html"), html);
   const done = spawnSync("node", [preview, join(dir, "page.html"), "--out", join(dir, "out"), ...args], { encoding: "utf8", timeout: 60_000 });
@@ -42,6 +42,7 @@ test("the skeleton passes: four views and one without scripts, measured to its c
   expect(value!.pictures.map((picture) => picture.file.split("/").at(-1))).toEqual(["720-light.png", "720-dark.png", "390-light.png", "390-dark.png", "720-light-noscript.png"]);
   for (const picture of value!.pictures) expect(existsSync(picture.file)).toBe(true);
   expect(value!.show.width).toBe(720);
+  expect(value!.measured).toEqual({ bars: 3, points: 0, series: 1 });
   expect(value!.show.height).toBeGreaterThan(100);
   expect(value!.show.height).toBeLessThan(400);
   expect(value!.heights["390-light"]).toBeGreaterThanOrEqual(value!.heights["720-light"]!);
@@ -68,6 +69,25 @@ test("network, literal colors, own fonts, set tokens, stretched text, clipping, 
 
   const late = run(`<!doctype html><body><script>document.body.textContent = "only with scripts"</script></body>`, "--widths", "390", "--themes", "light");
   expect(late.value!.problems).toEqual([{ kind: "noscript", text: "without scripts the page is empty; put the figure in markup or SVG" }]);
+}, 60_000);
+
+test("what a chart draws is held against what it says, in every view", () => {
+  const ink = (light: string, dark: string) => `light-dark(${light}, ${dark})`;
+  const page = (inside: string) => `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark;--v-fg:var(--foreground,${ink("#111", "#eee")});--v-one:var(--chart-1,${ink("#2f5bd3", "#7ea2ff")});--v-two:var(--chart-2,${ink("#0d9488", "#2dd4bf")})}
+    body{margin:0;background:var(--background,${ink("#fff", "#111")});color:var(--v-fg)}.plot{height:200px;display:flex;align-items:flex-end;gap:8px;border-bottom:1px solid var(--v-fg)}.day{width:40px;height:100%;display:flex;flex-direction:column;justify-content:flex-end}.one{background:var(--v-one)}.two{background:var(--v-two)}</style>${inside}`;
+  const bar = (name: string, value: string, height: string, more = "") => `<div class="day"><div class="one" aria-label="${name}" data-value="${value}" data-series="one" style="height:${height}" ${more}></div></div>`;
+  const plot = (inside: string) => `<div class="plot" data-axis-max="400">${inside}</div>`;
+  const right = run(page(`${plot(`${bar("a", "100", "25%")}${bar("zero", "0", "0").replace('class="day"', 'class="day" style="justify-content:flex-start"')}<div class="day"><div class="two" data-value="80" data-series="two" style="height:20%"></div><div class="one" data-value="200" data-series="one" style="height:50%"></div></div>`)}<i class="one" data-series="one" style="display:inline-block;width:9px;height:9px"></i> One`));
+  expect([right.code, right.value!.problems, right.value!.measured]).toEqual([0, [], { bars: 4, points: 0, series: 2 }]);
+
+  const wrong = run(page(`${plot(`${bar("long", "100", "30%")}${bar("lifted", "200", "50%", "").replace('class="day"', 'class="day" style="padding-bottom:10px;box-sizing:border-box"')}${bar("empty", "", "10%")}<b aria-label="dot" data-value="300" data-point style="position:absolute;top:0;left:200px;width:4px;height:4px"></b>`)}<i class="two" data-series="one">x</i><i class="one" data-series="three">x</i><div data-axis-max="much"></div>`), "--widths", "720", "--themes", "light");
+  const told = wrong.value!.problems.filter((problem) => problem.kind === "chart").map((problem) => problem.text);
+  for (const sign of ['bar 100 of "long" is 60px', '"lifted" starts 10px off', 'data-value="" on "empty"', 'point 300 of "dot"', 'series "one" is', 'series "three" and "one" have the same color', 'data-axis-max="much"']) expect([sign, told.filter((text) => text.includes(sign)).length]).toEqual([sign, 1]);
+  expect(told).toHaveLength(8);
+  expect(told.filter((text) => text.includes('of "lifted" is 95px'))).toHaveLength(1);
+
+  const weak = run(page(`<p style="color:var(--muted-foreground,${ink("#555", "#444")})">quiet</p>`));
+  expect(weak.value!.problems.map((problem) => [problem.kind, problem.text.split(":")[0]])).toEqual([["contrast", "720-dark, 390-dark"]]);
 }, 60_000);
 
 test("a host's tokens can be put in front, and wrong calls are refused", () => {

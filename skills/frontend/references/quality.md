@@ -54,7 +54,7 @@ A hundred points with fourteen stray colors is not done.
 
 ## 5. Access, as a table
 
-Try it on the running page (WCAG 2.2, level AA) and hand the table over: point, PASS, FAIL or N/A, and how you know. A FAIL is repaired, or stands in section 8 of `DESIGN.md` because the user accepted it.
+`node <visual-qa>/scripts/measure.mjs <address>` measures contrast, headings, widths and the boxes of the states; the rest you try on the running page (WCAG 2.2, level AA). Hand the table over: point, PASS, FAIL or N/A, and how you know. A FAIL is repaired, or stands in section 8 of `DESIGN.md` because the user accepted it.
 
 | Point | Holds when |
 |---|---|

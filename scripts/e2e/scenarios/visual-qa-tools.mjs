@@ -13,6 +13,11 @@ const page = `<!doctype html><meta name="viewport" content="width=device-width">
 <div id="wide"></div><button id="menu" onclick="document.querySelector('#panel').classList.add('open')">Menu</button><div id="panel"></div>
 <script>console.error("told on purpose")</script>`;
 
+// Its head is weak in the dark theme only, a rule of the page forbids styles from outside, and the rows come late.
+const strict = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>s</title><link rel="stylesheet" href="/strict.css"><h1>Rows</h1><p id="head">Name and role</p><button>Add</button><script src="/strict.js"></script></html>`;
+const strictCss = ":root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 sans-serif;background:#fff;color:#111}#head{color:#5a6169}button{border:0;padding:8px 16px;background:#114;color:#fff}button:hover{padding:8px 20px}@media(prefers-color-scheme:dark){body{background:#16181b;color:#eee}}";
+const strictJs = 'setTimeout(() => document.body.append(Object.assign(document.createElement("h3"), { id: "late", textContent: "Came late" })), 300)';
+
 const list = `<!doctype html><meta name="viewport" content="width=device-width"><title>l</title><style>body{margin:0;background:#fff}#box{height:300px;overflow:auto}#rows{height:900px}</style>
 <div id="box"><div id="rows">nothing here</div></div><button id="send" onclick="fetch('/api/send',{method:'POST'})">Send</button><button id="once" onclick="this.disabled=true;fetch('/api/send',{method:'POST'}).then(()=>this.disabled=false)">Once</button>
 <script>const rows=document.querySelector("#rows");rows.textContent="loading";rows.style.background="yellow";fetch("/api/rows").then(a=>{if(!a.ok)throw 0;rows.textContent="there";rows.style.background="green"}).catch(()=>{rows.textContent="failed";rows.style.background="red"})</script>`;
@@ -28,6 +33,11 @@ export default async function scenario(world) {
     response.statusCode = request.url === "/gone" ? 404 : 200;
     response.setHeader("content-type", "text/html");
     if (request.url.startsWith("/api/")) asked.push(`${request.method} ${request.url}`);
+    if (request.url.startsWith("/strict")) {
+      response.setHeader("content-security-policy", "default-src 'none'; style-src 'self'; script-src 'self'");
+      response.setHeader("content-type", { "/strict.css": "text/css", "/strict.js": "text/javascript" }[request.url] ?? "text/html");
+      return response.end({ "/strict.css": strictCss, "/strict.js": strictJs }[request.url] ?? strict);
+    }
     response.end(request.url === "/list" ? list : page);
   });
   await new Promise((done) => app.listen(0, "127.0.0.1", done));
@@ -69,6 +79,11 @@ export default async function scenario(world) {
     const wrong = await node("capture.mjs", ["--out", "wrong", "--page", `list=${url}list`, "--widths", "1440", "--themes", "light", "--flow", "x=held:/api/other"]);
     equal(wrong.code, 1, "a case that was not tried is a failure");
     check(wrong.stdout.includes("flow failed") && wrong.stdout.includes("/api/other"), wrong.stdout);
+
+    const numbers = await node("measure.mjs", [`${url}strict`, "--wait", "#late", "--out", "measure.json"]);
+    equal(numbers.code, 1, `defects are a failure: ${numbers.stderr}`);
+    const measured = JSON.parse(readFileSync(join(world.work, "measure.json"), "utf8"));
+    equal(measured.defects.map(({ kind, at, views }) => [kind, at, views]), [["heading order", "#late", ["390-light", "390-dark", "1440-light", "1440-dark"]], ["contrast", "#head", ["390-dark", "1440-dark"]], ["state box", "button", ["1440-light"]]], "what the pictures do not show");
     const paired = await node("pair.mjs", ["flows/list-1440-light-rows-pending.png", "flows/list-1440-light-rows-settled.png", "pair.png", "--title", "list, 1440"]);
     equal(paired.code, 0, paired.stderr);
     const [pair] = [JSON.parse((await node("visual-qa.mjs", ["image-diff", "pair.png", "pair.png"])).stdout).actual];

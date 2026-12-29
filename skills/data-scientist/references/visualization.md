@@ -1,6 +1,8 @@
 # Charts
 
-A chart answers one question at a glance. Draw it with matplotlib (in the Python kernel, or `uv run --with matplotlib` without one), then look at it before handing it over: a chart nobody has looked at proves nothing.
+A chart answers one question at a glance.
+
+**Where will it be seen?** Beside a reply, use the `visualize` skill: it draws in HTML, since a picture ignores the reader's theme and width. Of this file the table of types and the next paragraph still count there, the matplotlib parts do not. In a file, a document or the kernel, draw it with matplotlib (in the Python kernel, or `uv run --with matplotlib` without one), then look at it before handing it over: a chart nobody has looked at proves nothing.
 
 ## When to draw one
 
@@ -16,6 +18,10 @@ Draw one when the user asked for it. Draw one unasked when the answer is a shape
 | does X go with Y | scatter; a trend line only when it helps the eye |
 | what is the whole made of | stacked or 100 % bars; a pie only for four slices or fewer |
 | many series over time | small multiples instead of one tangle of lines |
+
+## The figures, before the drawing
+
+Read "Figures that hold" in `<visualize>/references/charts.md` (`<visualize>`: the folder of that skill beside this one). It counts for every chart, also for matplotlib: days cut in the reader's time zone, unfinished periods marked, zero told from missing, one figure checked against a second source, totals that equal their parts, small shares taken out of stacked bars. In DuckDB `SET TimeZone = 'Asia/Seoul'` and a `TIMESTAMPTZ` column make `date_trunc('day', …)` cut at that midnight.
 
 ## The bar every chart must clear
 

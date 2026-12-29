@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-21: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-22: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -109,14 +109,14 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/lsp-setup` | finds the languages of a project, installs their language servers (in the project where possible), names the settings entry for the code tools and proves that the server answers |
 | `/browser <request>` | works in your signed-in ego lite, or in a browser of its own for scraping, network capture and traces |
 | `/ultimate-browsing <request>` | gets pages that block programs: a fetch chain with browser fingerprints, dated archive copies and readers for platforms |
-| `/visualize <request>` | builds one offline HTML chart or table, checked light and dark at two widths |
+| `/visualize <request>` | builds one offline HTML chart or table, checked light and dark at two widths, with bars held against their numbers |
 | `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
 | `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
 | `/refactor <target>` | restructures code in small steps, each checked by tests |
 | `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour; a needless test goes only with a proof |
 | `/review-work` | tries finished work for real, then lets one separate reviewer judge it |
 | `/eval-integrity` | judges whether an evaluation, benchmark, A/B test or LLM judge can carry the claim made from it: PASS, FAIL or INCONCLUSIVE, with the evidence and the smallest repair. It only reads |
-| `/visual-qa` | takes pictures of pages (phone and desktop, light and dark) or of a terminal program, and has two reviewers go through a checklist. It can hold, refuse or drop a request and press a button twice, to see whether the page tells the truth then |
+| `/visual-qa` | takes pictures of pages (phone and desktop, light and dark) or of a terminal program, and has two reviewers go through a checklist. It can hold, refuse or drop a request and press a button twice, to see whether the page tells the truth then, and it measures what pictures hide: contrast behind the letters in both themes, the order of headings, the width from phone to desktop, and whether controls keep their size in every state |
 | `/git` | commits in units that belong together, push, worktrees, rebase, search in the history. It was called `/git-master`; the old name still works |
 | `/github` | pull requests, checks and their failed logs, waiting for CI, reviews, merging the commit that was verified, issues, workflow runs |
 

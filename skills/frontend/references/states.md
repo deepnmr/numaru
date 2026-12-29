@@ -24,6 +24,7 @@ The starting values of variables (`[]`, `0`, `null`, `false`) are not answers. G
 - **Failed is not empty.** Nor is it zero, signed out or "not set up". Each of these is untrue and sends people the wrong way. A failed read always has a control beside it that reads again; "reload the page" in a sentence is not one.
 - **The words fit the cause.** Something is missing: say what, and where to get it, without "try again", which cannot help. Someone else has to act: say who. It broke: say so and offer what may work.
 - **All places change together.** Row, count, badge, button, title and message come from one stored fact. Once an action is over, its turning sign, its old error, its old success and its form are gone.
+- **Hidden is hidden.** A class with `display: flex` or `grid` beats the attribute `hidden`: the message "could not be loaded" then stands above a list that did load. Put `[hidden] { display: none !important }` into the base styles; `<visual-qa>/scripts/measure.mjs` finds the rest.
 - **Only the action is blocked,** not the page around it. Who may not add may still read.
 - **What was typed stays** after every refusal, and the field to change is pointed out.
 - **"Exists already" leads there,** to the thing itself.

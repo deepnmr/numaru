@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Looks at an inline page the way a reader gets it: at the reply's width and at 390, light and dark, once more without
 // scripts, with every network request refused. Pictures, the height to show it at, the console, and what breaks the rules.
+// Measured in each view: contrast, cut and overlapping text, and of charts the length of bars and the colors of series.
 //   node preview.mjs <page.html> [--out <folder>] [--widths 720,390] [--themes light,dark] [--tokens <file.css>]
 // --tokens puts a host's custom properties in front of the page, to see it as a host that injects them would.
 // Exit 0 when nothing is wrong, 1 with problems, 2 on a wrong call.
@@ -9,9 +10,12 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, libraryPath } from "../../../src/browser/resolve.ts";
+import { measureText } from "../../visual-qa/scripts/measure.mjs";
+import { readChart } from "./chart.mjs";
 
 /** The custom properties a host injects; they hold in both themes and change live. */
 export const TOKENS = ["--background", "--foreground", "--muted", "--muted-foreground", "--card", "--border", "--primary", "--accent", "--destructive", "--warning", "--success", "--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6", "--font-sans", "--font-mono", "--radius"];
+const MEASURED = new Set(["contrast", "cut", "spill", "overlap", "small"]);
 const usage = "usage: preview.mjs <page.html> [--out <folder>] [--widths 720,390] [--themes light,dark] [--tokens <file.css>]";
 
 function options(argv) {
@@ -95,9 +99,16 @@ async function main() {
 	const heights = {};
 	const messages = [];
 	const blocked = new Set();
+	const measured = { bars: 0, points: 0, series: 0 };
+	const said = new Map();
+	const tell = (kind, label, text) => {
+		const key = `${kind} ${text.replace(/[\d.]+(?=px)/g, "")}`;
+		if (said.has(key)) return said.get(key).views.push(label);
+		said.set(key, { kind, text, views: [label] });
+	};
 	const look = async ({ width, theme, scripts }) => {
 		const label = `${width}-${theme}${scripts ? "" : "-noscript"}`;
-		const context = await browser.newContext({ viewport: { width, height: 600 }, colorScheme: theme, javaScriptEnabled: scripts, deviceScaleFactor: width <= 480 ? 3 : 2 });
+		const context = await browser.newContext({ viewport: { width, height: 600 }, colorScheme: theme, javaScriptEnabled: scripts, bypassCSP: true, deviceScaleFactor: width <= 480 ? 3 : 2 });
 		try {
 			await context.route("**/*", (route) => {
 				const address = route.request().url();
@@ -124,6 +135,13 @@ async function main() {
 			const shot = join(out, `${label}.png`);
 			await view.setViewportSize({ width, height: Math.max(1, Math.min(size.height, 600)) });
 			await view.screenshot({ path: shot, fullPage: true });
+			if (scripts) {
+				await view.setViewportSize({ width, height: 600 });
+				const chart = await view.evaluate(readChart);
+				for (const text of chart.problems) tell("chart", label, text);
+				for (const key of Object.keys(measured)) measured[key] = Math.max(measured[key], chart[key]);
+				for (const { kind, level, at, text } of (await measureText(view)).found) if (level === "defect" && MEASURED.has(kind)) tell(kind, label, `${at}: ${text}`);
+			}
 			pictures.push({ file: shot, width, theme, scripts, height: size.height });
 		} finally {
 			await context.close();
@@ -135,9 +153,10 @@ async function main() {
 	} finally {
 		await browser.close();
 	}
+	for (const { kind, text, views } of said.values()) problems.push({ kind, text: `${views.join(", ")}: ${text}` });
 	for (const address of blocked) problems.push({ kind: "network", text: `the page asked for ${address.slice(0, 200)}` });
 	for (const message of messages) problems.push({ kind: "console", text: `${message.view} ${message.type}: ${message.text}` });
-	const report = { page: file, show: { width: widths[0], height: heights[`${widths[0]}-${themes[0]}`] }, heights, pictures, problems };
+	const report = { page: file, show: { width: widths[0], height: heights[`${widths[0]}-${themes[0]}`] }, heights, measured, pictures, problems };
 	writeFileSync(join(out, "preview.json"), `${JSON.stringify(report, null, 2)}\n`);
 	console.log(JSON.stringify(report, null, 2));
 	process.exitCode = problems.length ? 1 : 0;

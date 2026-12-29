@@ -1,6 +1,6 @@
 # The least a build must reach
 
-Numbers and habits for every page, whatever its style. Read them off the rendered page (computed values), not off the source. `/visual-qa` checks them again.
+Numbers and habits for every page, whatever its style. Read them off the rendered page (computed values), not off the source: `node <visual-qa>/scripts/measure.mjs <address>` does it for sizes, lines, contrast and the boxes of controls. `/visual-qa` checks them again.
 
 Two kinds. Lines with **always** hold under every style; `DESIGN.md` may ask for more, never for less. All others hold until the request, a model to follow, or the style guide or brand you chose says otherwise about that very point. Then write the exception into `DESIGN.md`, so that a reviewer can tell choice from habit.
 

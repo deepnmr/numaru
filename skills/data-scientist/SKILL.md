@@ -29,7 +29,7 @@ Send a cell with `bg_input`: the code, then a line `%%`. Read with `bg_output` u
 - **DuckDB** for work shaped like SQL: files queried in place, joins, aggregation, subqueries, window functions. It reads CSV, Parquet and JSON without loading them, spills to disk beyond its memory limit, and reads remote files with the same syntax.
 - **Polars** for work shaped like a DataFrame: chains of expressions, reshaping, streaming beyond RAM. Read `references/polars-lane.md`; today's API differs from the one most examples remember.
 - **numpy** when the numbers go beyond aggregation: statistical tests, linear algebra, FFT, sampling.
-- **matplotlib** for every chart. Read `references/visualization.md` first; it holds the quality bar and the mandatory look at the picture.
+- **matplotlib** for charts in a file, a document or the kernel. A chart shown beside a reply is drawn in HTML by the `visualize` skill, which follows the reader's theme and width; compute the figures here and hand them over. Either way read `references/visualization.md` first.
 
 Claims that one engine is N times faster depend on data shape, cardinality and hardware. When the choice really matters, measure on the data at hand.
 
@@ -39,7 +39,7 @@ Probe first: `node DIR/scripts/probe.mjs <files>` gives sizes, free memory, free
 
 - **In memory** when the working set stays within about a quarter of free memory *and* more than one query will follow: load once (`CREATE TABLE t AS SELECT …`, or a collected DataFrame), then iterate. One scan up front turns every later query from a rescan into milliseconds.
 - **In place or streaming** for a single pass, or when the data exceeds memory: query the file directly (`FROM 'data.csv'`); beyond memory cap DuckDB and let it spill, or use Polars' streaming engine. **Never** load a dataset larger than memory: swapping stalls the whole machine, streaming only takes longer.
-- **Remote, in place** when the data lives elsewhere: DuckDB reads Parquet and CSV over https and S3 and fetches only the columns and row groups the query needs. Data on a machine you can run commands on: send the query there and bring back the small result. Rule: result much smaller than data, move the query; many local iterations planned, move a pruned copy once.
+- **Remote, in place** when the data lives elsewhere: DuckDB reads Parquet and CSV over https and S3 and fetches only the columns and row groups the query needs. Data in a database: let its own SQL do the aggregation and fetch the result rows, never a dump of the table. Data on a machine you can run commands on: send the query there and bring back the small result. Rule: result much smaller than data, move the query; many local iterations planned, move a pruned copy once.
 
 ## Hard rules
 

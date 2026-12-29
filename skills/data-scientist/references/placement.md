@@ -55,6 +55,7 @@ Delete the spill folder when the work is done.
   ```
 
   Only the referenced columns and the row groups whose statistics can match cross the network, not the file. For private S3 buckets create a secret (`CREATE SECRET (TYPE s3, PROVIDER credential_chain)`) instead of pasting keys into queries.
+- **Data in a database** (Postgres, MySQL, a warehouse): write the aggregation in its SQL and bring back the rows of the answer. Do not dump the table to group it here, and do not run heavy queries on a production server without asking; a replica or a limit on the time (`SET statement_timeout`) is the usual way.
 - **Data on another machine you can run commands on** (a worker with more memory, a host next to the data): run the query there and bring back the aggregate. A group-by result is kilobytes; the source is gigabytes.
 - **Rule:** result much smaller than the data, move the query. Many local iterations over one slice, move a pruned copy of that slice once, then work on it in memory.
 

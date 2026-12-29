@@ -65,7 +65,7 @@ Before you lay out a new page, give every block a job (catch, explain, prove, co
 
 **Build.** Every color, size and distance in code has a name there. Build the smallest parts first and show each with all its states on one page at 390, 768 and 1440. Look at that page before you compose the first real screen. Then run `node DIR/scripts/draft-guard.mjs <changed files or folders>` and repair what it finds until it exits with 0. Only what the user asked for by name may stay; tell them.
 
-**Open it once yourself**, also when somebody else does the visual check: `node <visual-qa>/scripts/capture.mjs --out <folder> --page x=<address>` (`<visual-qa>`: the folder of that skill beside this one), with `--flow` for what loads or saves. `read` the pictures and repair every script error in `problems`. A page that never ran in front of you is not built.
+**Open it once yourself**, also when somebody else does the visual check: `node <visual-qa>/scripts/capture.mjs --out <folder> --page x=<address>` (`<visual-qa>`: the folder of that skill beside this one), with `--flow` for what loads or saves. `read` the pictures and repair every script error in `problems`. A page that never ran in front of you is not built. Then `node <visual-qa>/scripts/measure.mjs <address>`: weak contrast in one theme, a button that grows under the pointer and a page too wide at 768 are in no picture you take. Repair until `defects` is empty.
 
 **Take away.** Ask of each element what one could not do or know without it. No answer: remove it. Rare actions move into a menu or to the thing they act on. Afterwards everything under "must be there" is still there, each with its own control; two fields made into one is a loss, not tidiness.
 

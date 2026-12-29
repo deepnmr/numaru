@@ -1,5 +1,7 @@
 # 기능 판정표 (FEATURES)
 
+> 2026.12.29-22 덧붙임: `visual-qa/scripts/measure.mjs` 가 그려진 화면을 잰다. 글자를 숨긴 화면과 견주어 글자 뒤의 픽셀로 대비를 재고(밝은·어두운 테마), 제목 순서, 글자 크기 단계, 잘리거나 넘치거나 겹친 글, 320~1440 폭, 그리고 hover·focus·누름에서 단추 크기가 그대로인지 본다. `defects` 는 고쳐야 하고 `look` 은 눈으로 본다(종료 코드 0·1·2). `visualize` 의 `preview.mjs` 는 `data-value`·`data-axis-max`·`data-series` 로 막대 길이와 계열 색을 숫자와 견준다. 차트의 숫자 규칙(읽는 사람의 하루, 끝나지 않은 기간, 0과 없음, 둘째 출처, 합계)은 `visualize/references/charts.md` 한 곳에 있고 `data-scientist` 도 그것을 읽는다.
+>
 > 2026.12.29-21 덧붙임: `frontend` 스킬이 코드보다 먼저 화면의 주 행동·우선순위·꼭 있어야 할 것·일부러 뺀 것·상태 표를 정하게 하고, `scripts/draft-guard.mjs` 가 소스에서 한쪽 색 줄, 카드의 강조 테두리, 홍보 문구, 이모지 아이콘, 뜻 없는 배지, 자랑 숫자를 찾는다(종료 코드 0·1·2). 장식 없는 화면이 기본이고 화려한 표면은 요청이 있을 때만 만든다. `visual-qa` 는 `capture.mjs --flow` 로 요청을 붙잡고(held), 거절하고(failed), 끊고(dropped), 두 번 눌러(twice) 찍고, `pair.mjs` 로 고치기 전과 뒤를 나란히 놓는다. 판정에 UNVERIFIED 와 NEEDS HUMAN REVIEW 가 생겼고 검토는 2~3번까지만 돈다.
 > 2026.12.29-20 덧붙임: 새 스킬 `eval-integrity`(명령 `/eval-integrity`)가 평가·벤치마크·A/B 시험·LLM 판정이 주장을 받칠 수 있는지 읽기만 하며 판정한다. `onboarding` 은 지난 세션에서 알아낸 것을 번호 목록으로 보여 주고 고른 것만 기억에 쓴다(전에는 묻지 않고 썼다). init-deep 이 그래프로 돌았는지 짧은 길로 돌았는지도 나눠 말한다.
 > 2026.12.29-19 덧붙임: `programming` 에 시험을 쓰기 전의 네 물음, 아무것도 지키지 않는 시험 15종과 증명 방법(`references/junk-tests.md`), 그런 시험을 찾는 `check-test-junk.mjs`(규칙 7개, JS·TS·Python·Rust·Go), 소스 한 곳을 고장 내 시험이 알아채는지 보고 되돌리는 `mutation-proof.mjs` 가 들어갔다. TypeScript·Rust·Go 검사기도 250줄 넘는 파일을 알린다. `remove-ai-slops` 는 증명된 시험만 지우고, `review-work` 는 순서가 겹치는 경우를 본다. Python 뼈대가 만든 그대로 자기 검사를 통과한다. 누마루가 잠깐 바빴다고 화면 도우미(`screen`)를 죽은 것으로 보고 멈추던 결함을 고쳤다.
