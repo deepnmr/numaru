@@ -68,10 +68,11 @@ const starting: Record<string, { key: string; open: readonly string[] }> = {
   monitor: { key: "op", open: ["file", "list", "stop"] },
   workflow: { key: "action", open: ["attach", "snapshot", "wait", "cancel", "library", "load"] },
   browser: { key: "op", open: ["snapshot", "status"] },
+  screen: { key: "action", open: ["status", "close", "list", "tree", "locate", "menus", "capture", "wait"] },
 };
 
 export const blockedWhileReading =
-  "write, edit, bash commands that do more than read, bg_run, bg_input, monitor commands, task_merge, memory changes, workflow start/retry/amend/send, team_create, session_open, thread_create, thread_handoff, image and html_render output, browser actions other than snapshot and status, and tools of other extensions or MCP servers";
+  "write, edit, bash commands that do more than read, bg_run, bg_input, monitor commands, task_merge, memory changes, workflow start/retry/amend/send, team_create, session_open, thread_create, thread_handoff, image and html_render output, browser actions other than snapshot and status, screen actions other than looking and waiting, and tools of other extensions or MCP servers";
 
 export function changesFiles(tool: string, input: Record<string, unknown>): boolean {
   if (writers.has(tool)) return true;

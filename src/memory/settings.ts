@@ -1,4 +1,6 @@
+import { agreementDefaults, type AgreementSettings } from "./agreements.ts";
 import type { Limits } from "./compile.ts";
+import type { AutoIdentity } from "./files.ts";
 import type { DreamSettings } from "./dream.ts";
 import type { Sandbox } from "./jobs.ts";
 import type { PeopleLimits } from "./people.ts";
@@ -12,11 +14,13 @@ export interface Settings {
   /** Name the notes that match a request. */
   recall: boolean;
   agent: string;
+  autoIdentity: AutoIdentity;
   reflection: { enabled: boolean; trigger: TriggerSettings; category: string; timeoutMinutes: number; sandbox: Sandbox };
   nudge: { enabled: boolean; everyUserTurns: number };
   facts: { enabled: boolean; debounceSettles: number; model: string };
   dream: DreamSettings;
   people: PeopleLimits;
+  agreements: AgreementSettings;
   soul: { editNotice: boolean };
   projection: Limits;
   compileWarnTokens: number;
@@ -28,11 +32,13 @@ export const defaults: Settings = {
   promptBudget: 2000,
   recall: true,
   agent: "auto",
+  autoIdentity: "git",
   reflection: { enabled: true, trigger: { stepCount: 25, onCompaction: true }, category: "quick", timeoutMinutes: 15, sandbox: "auto" },
   nudge: { enabled: true, everyUserTurns: 10 },
   facts: { enabled: true, debounceSettles: 4, model: "" },
   dream: { enabled: true, idleMinutes: 30, minHoursBetween: 24, shutdownLaunch: true, autoSelectMax: 5, autoSelectMaxChars: 150_000 },
   people: { enabled: true, maxEntries: 40, maxEntryChars: 200 },
+  agreements: { ...agreementDefaults },
   soul: { editNotice: true },
   projection: { maxEntriesPerDirectory: 40, maxBytes: 24_576 },
   compileWarnTokens: 30_000,
@@ -46,6 +52,7 @@ const properties = {
   promptBudget: count(200, 20_000, "Characters of the list of saved notes in the prompt"),
   recall: flag("Name saved notes that match a request"),
   agent: { type: "string", minLength: 1, maxLength: 80, description: "auto gives every project folder its own memory; the same name in several projects shares one" },
+  autoIdentity: { type: "string", enum: ["git", "path"], description: "For agent auto: git gives all linked worktrees of a repository the memory of its main checkout; path gives every folder its own" },
   reflection: group({
     enabled: flag("Reflect on finished work in the background"),
     trigger: group({
@@ -77,6 +84,11 @@ const properties = {
     enabled: flag("Keep records about people"),
     maxEntries: count(1, 100, "Lines on one card"),
     maxEntryChars: count(50, 500, "Characters of one line"),
+  }),
+  agreements: group({
+    enabled: flag("Count how often standing agreements with the person were broken"),
+    needsHumanThreshold: count(1, 100, "Breaks after which an agreement needs the person"),
+    maxItems: count(1, 500, "Agreements kept at most"),
   }),
   soul: group({ editNotice: flag("Show when persona, identity or boundaries were changed in the background") }),
   projection: group({

@@ -3,11 +3,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createConnection } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { waiting } from "../../src/core/waiting.ts";
 import type { ThreadsService } from "../../src/services.ts";
 import { main } from "../../src/thread/cli.ts";
 import { createClient } from "../../src/thread/client.ts";
-import { openStore, type Store } from "../../src/thread/db.ts";
+import { databaseFile, openStore, type Store } from "../../src/thread/db.ts";
 import { request } from "../../src/thread/endpoint.ts";
 import { thread } from "../../src/thread/index.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
@@ -150,5 +151,45 @@ test("nmr thread sends under a collapse key, and a wait that runs out or is stop
     expect((await run("read", id)).code).toBe(0);
   } finally {
     console.log = log;
+  }
+});
+
+test("a turn that begins before the engine can list its background work still ends as usual", async () => {
+  const list = fake.api.jobs.list;
+  fake.api.jobs.list = () => {
+    throw new Error("the session has not started yet");
+  };
+  try {
+    ok(await outside.send({ thread: id, text: "go" }));
+    await begin();
+    await fake.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+    await fake.fire("agent_before_settle", { continue: false });
+    fake.idle = true;
+    await fake.fire("agent_settled", { aborted: false });
+    expect(ok(await outside.list()).threads[0]).toMatchObject({ state: "idle" });
+  } finally {
+    fake.api.jobs.list = list;
+  }
+});
+
+test("a new session in a worktree outside a repository is refused before anything is opened", async () => {
+  expect(await call("thread_create", { prompt: "go", worktree: { branch: "night" } })).toMatchObject({ error: { code: "invalid_arguments", details: { reason: "not_a_git_repo" } } });
+  expect(await call("thread_create", { cwd: "missing-folder", worktree: {} })).toMatchObject({ error: { code: "invalid_arguments", details: { reason: "folder_missing" } } });
+  expect(ok(await outside.list({ all_scope: true })).threads).toHaveLength(1);
+});
+
+test("a cancelled call stops waiting for the store that another process holds, and says so", async () => {
+  saveSession(join(fake.home, ".numaru", "agent"), "other", { cwd: fake.home, name: "other" });
+  const other = new DatabaseSync(databaseFile(join(fake.home, ".numaru", "agent")));
+  other.exec("BEGIN IMMEDIATE");
+  try {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    const began = Date.now();
+    const sent = JSON.parse(text(await fake.call("thread_send", { thread: "other", message: "hello" }, stop.signal)));
+    expect([sent.error?.code, sent.error?.details, Date.now() - began < 2000]).toEqual(["overloaded", { budget: "cancelled" }, true]);
+  } finally {
+    other.exec("ROLLBACK");
+    other.close();
   }
 });

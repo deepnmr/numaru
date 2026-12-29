@@ -1,5 +1,6 @@
 // Everything a session can do with another one. The tools, `nmr thread` and the layers above numaru all go through here and
 // differ only in who is calling.
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve as resolvePath } from "node:path";
 import type { ModelRef } from "../contract.ts";
@@ -8,10 +9,11 @@ import { byStart, closest, inScope, isIdStart, projectOf, resolve, workspaceFold
 import { number, text, type Row, type Store } from "./db.ts";
 import { Refused, request, type Address, type Info } from "./endpoint.ts";
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
-import { startHosted, type HostedRequest } from "./hosting.ts";
+import { hostStarter, readLaunch, startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
 import { enqueue, fateOf, findMessage, once, retract, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
 import { createRelay, decision, notAllowed, type HandOver } from "./relay.ts";
+import { makeWorktree, removeWorktree, type ThreadWorktree, type WorktreeRequest } from "./worktree.ts";
 import { findSaved, findSavedByStart, readFacts, readTranscript, type Part, type ReadOptions, type Saved } from "./sessions.ts";
 
 export const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -43,12 +45,16 @@ export interface ThreadRow {
   created_at: string | null;
   updated_at: string | null;
   surface?: Info["surface"];
-  state?: Info["phase"];
+  state?: Info["phase"] | "archived";
   turn_id?: string;
   model?: string | null;
   thinking?: string;
   user_is_writing?: true;
   waiting?: Info["waiting"];
+  /** The session that opened it with thread_create. */
+  created_by?: { thread: string };
+  archived?: true;
+  worktree?: ThreadWorktree;
   error_note?: string;
 }
 const row = (entry: Entry): ThreadRow => ({
@@ -59,7 +65,9 @@ const row = (entry: Entry): ThreadRow => ({
   cwd: entry.cwd,
   created_at: entry.created_at,
   updated_at: entry.updated_at,
-  ...(entry.info ? { surface: entry.info.surface, state: entry.info.phase, turn_id: entry.info.turn_id, model: entry.info.model, thinking: entry.info.thinking } : {}),
+  ...(entry.info ? { surface: entry.info.surface, state: entry.info.archived ? "archived" : entry.info.phase, turn_id: entry.info.turn_id, model: entry.info.model, thinking: entry.info.thinking } : {}),
+  ...(entry.info?.created_by ? { created_by: { thread: entry.info.created_by } } : {}),
+  ...(entry.info?.archived ? { archived: true } : {}),
   ...(entry.info?.user_is_writing ? { user_is_writing: true } : {}),
   ...(entry.info?.waiting.length ? { waiting: entry.info.waiting } : {}),
   ...(entry.note ? { error_note: entry.note } : {}),
@@ -77,9 +85,11 @@ export interface SendInput extends Target {
   collapse_key?: string | undefined;
 }
 
-export const states = ["idle", "mid_turn", "waiting_question", "compacting", "not_answering"] as const;
+export const states = ["idle", "mid_turn", "waiting_question", "compacting", "not_answering", "archived"] as const;
 export interface ListInput {
   all_scope?: boolean | undefined;
+  /** Only the sessions this one opened, in every workspace. */
+  children_of?: string | undefined;
   /** Part of the id, the name or the folder. */
   query?: string | undefined;
   state?: readonly string[] | undefined;
@@ -109,11 +119,15 @@ export interface CreateInput {
   reasoning?: string | undefined;
   /** Its first request. */
   prompt?: string | undefined;
+  /** It works in a new git worktree of the repository at cwd. */
+  worktree?: WorktreeRequest | undefined;
   idempotency_key?: string | undefined;
 }
 /** What the calling session brings along for a new one. */
 export interface CreateFrom {
   agentDir: string;
+  /** Where numaru keeps its worktrees. */
+  configRoot: string;
   model: ModelRef | undefined;
   models: () => readonly ModelRef[];
 }
@@ -140,7 +154,7 @@ export interface CloseInput {
   idempotency_key?: string | undefined;
 }
 
-export function createGateway({ agentDir, store, caller }: { agentDir: string; store: Store; caller: () => Caller }) {
+export function createGateway({ agentDir, store, caller, wakes }: { agentDir: string; store: Store; caller: () => Caller; wakes: () => boolean }) {
   async function entryOf(record: Row): Promise<Entry> {
     const file = text(record.file);
     const facts = file === null ? undefined : readFacts(file);
@@ -256,6 +270,30 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     return ending("ended");
   }
 
+  /**
+   * Starts a closed session without a terminal again, so that it takes what waits for it. One that had a terminal, or is
+   * still running, is left alone. However many messages come, it is started once until it has come up or a minute passed.
+   */
+  async function wakeUp(id: string): Promise<boolean> {
+    if (!wakes()) return false;
+    const row = await store.read((tx) => tx.one("SELECT surface, cwd, file, launch, socket, pid, started FROM sessions WHERE id = ?", id));
+    const launch = readLaunch(text(row?.launch));
+    const cwd = text(row?.cwd);
+    const file = text(row?.file);
+    if (row?.surface !== "hosted" || !launch || !cwd || !file || !existsSync(file)) return false;
+    const pid = number(row.pid);
+    if (row.socket !== null && pid !== null && !(await gone({ pid, started: text(row.started) }))) return false;
+    const now = store.now();
+    const claimed = await store.write(
+      (tx) =>
+        tx.run(
+          "UPDATE sessions SET woken_at = ? WHERE id = ? AND socket IS ? AND (woken_at IS NULL OR woken_at <= ? OR opened_at > woken_at)",
+          ...[now, id, row.socket ?? null, now - limits.hostStartMs],
+        ) === 1,
+    );
+    if (claimed) hostStarter.wake({ agentDir, id, cwd, launch });
+    return claimed;
+  }
   async function deliver(send: SendRequest, entry: Entry): Promise<Sent> {
     if (send.mode === "steer" && !entry.address) return fail("turn_conflict", "The session is not open, so it has no turn to steer.");
     const written = await enqueue(store, send);
@@ -268,7 +306,9 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         // The message is safe in the store; the session finds it by itself or at its next start.
         reached = false;
       }
-    return settleSend(store, send, written.fresh, !reached);
+    const woken = !reached && (await wakeUp(entry.thread_id).catch(() => false));
+    const sent = await settleSend(store, send, written.fresh, !reached);
+    return woken && sent.kind === "ok" ? { ...sent, woken: true } : sent;
   }
   const relay = createRelay(store, {
     async hand(session, answer): Promise<HandOver> {
@@ -311,14 +351,19 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     store,
     relay,
     sessionId,
-    async list({ all_scope: all, query, state, limit }: ListInput = {}): Promise<Outcome<{ threads: ThreadRow[]; scope: "workspace" | "all"; rows_omitted?: number }>> {
+    wakeUp,
+    async list({ all_scope, children_of, query, state, limit }: ListInput = {}): Promise<Outcome<{ threads: ThreadRow[]; scope: "workspace" | "all"; rows_omitted?: number }>> {
       const unknown = state?.filter((word) => !(states as readonly string[]).includes(word)) ?? [];
       if (unknown.length > 0) return fail("invalid_arguments", `These are no states of a session: ${unknown.join(", ")}.`, { allowed: states });
+      // What a session opened may work in a folder of its own, a worktree for one.
+      const parent = children_of === undefined ? undefined : await sessionId(children_of, true);
+      const all = all_scope === true || parent !== undefined;
       const entries = inScope(await open(), scopeOf(all));
       entries.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || a.thread_id.localeCompare(b.thread_id));
       const wanted = query?.toLowerCase();
       const rows = entries.map(row).filter((found) => {
-        if (state && !state.includes(found.state ?? "not_answering")) return false;
+        if (parent !== undefined && found.created_by?.thread !== parent) return false;
+        if (state ? !state.includes(found.state ?? "not_answering") : found.archived) return false;
         return wanted === undefined || [found.thread_id, found.name, found.cwd].some((field) => field?.toLowerCase().includes(wanted));
       });
       const threads = rows.slice(0, limit);
@@ -406,6 +451,13 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         if (!answered.closed) return fail("unsupported", `Session ${id} cannot be closed from outside.`);
         return { kind: "ok", thread_id: id, closed: true, reason: answered.reason, dropped_deliveries, ...(answered.background ? { background: answered.background } : {}) };
       }),
+    /** Sets a session aside: the list leaves it out unless asked for archived ones. */
+    async archive(input: Target & { archived?: boolean | undefined }): Promise<Outcome<{ thread_id: string; archived: boolean }>> {
+      const entry = await running(input);
+      const archived = input.archived !== false;
+      await ask(entry, "archive", { archived });
+      return { kind: "ok", thread_id: entry.thread_id, archived };
+    },
     /** Withdraws a message of the caller that the session has not taken yet. */
     async retract(input: Target & { delivery_id: string }): Promise<Outcome<{ thread_id: string; delivery_id: string; retracted: boolean; reason: "retracted" | "too_late"; status: string }>> {
       const entry = await find(input);
@@ -511,13 +563,23 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         }
         const fork = input.fork_from === undefined ? undefined : await find({ thread: input.fork_from, all_scope: true });
         if (fork && !fork.file) return fail("not_resumable", "That session has nothing saved yet to continue from.");
-        const order: HostedRequest = { agentDir: from.agentDir, model, level: reasoning, cwd: input.cwd ?? caller().cwd, name: name?.trim(), fork: fork?.file ?? undefined, skills };
-        const id = await startHosted(order, async (thread) => (await openById(thread))?.info !== undefined);
+        let cwd = resolvePath(caller().cwd, input.cwd ?? ".");
+        if (!existsSync(cwd)) return fail("invalid_arguments", `There is no folder ${cwd}.`, { reason: "folder_missing", path: cwd });
+        const worktree = input.worktree ? await makeWorktree(cwd, join(from.configRoot, "worktrees", "threads"), input.worktree) : undefined;
+        if (worktree) cwd = worktree.path;
+        const order: HostedRequest = { agentDir: from.agentDir, model, level: reasoning, cwd, name: name?.trim(), fork: fork?.file ?? undefined, skills, openedBy: caller().session };
+        let id: string;
+        try {
+          id = await startHosted(order, async (thread) => (await openById(thread))?.info !== undefined);
+        } catch (error) {
+          if (worktree) await removeWorktree(worktree);
+          throw error;
+        }
         const entry = await openById(id);
-        if (!entry?.info) return fail("host_unavailable", "The new session closed right after its start.");
+        if (!entry?.info) return fail("host_unavailable", "The new session closed right after its start.", worktree ? { worktree } : undefined);
         // The session exists by now, so a refused prompt is part of the answer and no failure of the call.
         const sent = prompt === undefined ? undefined : await answer(() => sendTo(entry, { thread: id, message: prompt }, true));
-        return { kind: "ok", thread: row(entry), ...(skills.length > 0 ? { requested_skills: skills } : {}), ...(sent ? { prompt: sent } : {}) };
+        return { kind: "ok", thread: { ...row(entry), ...(worktree ? { worktree } : {}) }, ...(skills.length > 0 ? { requested_skills: skills } : {}), ...(sent ? { prompt: sent } : {}) };
       }),
     /** Answers a question the session waits for. `person`: the user confirmed it, so a question about permission may be approved. */
     async answer(input: Target & { request_id: string; text: string; person?: boolean | undefined }): Promise<Outcome<{ thread_id: string; request_id: string }>> {

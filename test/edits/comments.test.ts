@@ -76,3 +76,19 @@ test("the result of an edit carries the advice, once per file and turn", async (
   fake.setSettings("comments", { prompt: "Found:\n{{comments}}" });
   expect((await fire("write", { path: "src/a.ts", content: "\n// $& Sum" }))[0]?.content?.[1]?.text).toBe("Found:\n- line 2: // $& Sum");
 });
+
+test("a whole written file is judged with every comment in it, as the original checker does: old ones are told as case 1", async () => {
+  fake = createFake(comments);
+  const old = "// this old comment was already in the file\nconst a = 1;\n";
+  writeFileSync(join(fake.home, "a.ts"), old);
+  writeFileSync(join(fake.home, "a.py"), "x");
+  const fire = (toolName: string, input: unknown) => fake!.fire("tool_result", { toolName, toolCallId: "1", input, content: [{ type: "text", text: "ok" }], isError: false });
+  const [written] = await fire("write", { path: "a.ts", content: old });
+  expect(written?.content?.[1]?.text).toContain("- line 1: // this old comment was already in the file");
+  expect(written?.content?.[1]?.text).toContain("1. It was there before this change: leave it.");
+  await fake.fire("turn_start", {});
+  expect(await fire("edit", { path: "a.ts", edits: [{ oldText: old, newText: old.replace("1", "2") }] })).toEqual([undefined]);
+  expect(await fire("write", { path: "a.ts", content: "const a = 1;\n" })).toEqual([undefined]);
+  const [python] = await fire("write", { path: "a.py", content: 'def f():\n    """Old docstring."""\n    # given\n    return 1  # noqa: E501\n' });
+  expect(python?.content?.[1]?.text).toEndWith('- line 2: """Old docstring."""');
+});

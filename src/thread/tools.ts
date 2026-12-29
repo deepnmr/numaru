@@ -1,6 +1,7 @@
 // The tools of the agent: eleven for the sessions of this computer, eight for the chats a session is bound to. They are
 // deferred: a request carries none of them until the model has looked for one with `tool_search`.
 import { textResult, type JsonSchema, type Tool } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { answer, Refusal, type Failure } from "./errors.ts";
 import { levels, states, type CloseInput, type CreateFrom, type Gateway, type ReadInput, type SendInput, type Target } from "./gateway.ts";
 import * as limits from "./limits.ts";
@@ -52,7 +53,7 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
       searchText: search,
       parameters: { type: "object", additionalProperties: false, required, properties },
       async execute(args, { signal }) {
-        const result = await answer(async () => run(args, signal));
+        const result = await answer(() => withCallSignal(signal, async () => run(args, signal)));
         return textResult(JSON.stringify(result), result, (result as Partial<Failure>).kind === "error");
       },
     });
@@ -72,7 +73,8 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
     [],
     {
       query: words("Only sessions with this in their id, name or folder"),
-      state: { type: "array", minItems: 1, items: { type: "string", enum: states }, description: "Only sessions in one of these states" },
+      state: { type: "array", minItems: 1, items: { type: "string", enum: states }, description: "Only sessions in one of these states; without it every state but archived" },
+      children_of: words("Only the sessions this one opened with thread_create, in every workspace; self for yours. Each row names its opener as created_by"),
       limit: whole("Most sessions to list; rows_omitted counts the others", 1),
       all_scope,
     },
@@ -97,7 +99,7 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
   );
   add(
     "thread_send",
-    "Write to another session. An idle one starts on it at once, a busy one takes it into the running turn, a closed one at its next start. It does not answer by itself: read it with thread_read and wait_ms.",
+    "Write to another session. An idle one starts on it at once, a busy one takes it into the running turn; a closed one without a terminal is started again for it, one with a terminal takes it at its next start. It does not answer by itself: read it with thread_read and wait_ms.",
     "message another session, tell the other session, talk to that session, ask the session called",
     ["thread", "message"],
     { thread, ...delivering },
@@ -119,7 +121,7 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
   );
   add(
     "thread_create",
-    "Open another session beside this one. It has no terminal, outlives yours, and starts on prompt; more goes through thread_send. For a part of your own work use task instead.",
+    "Open another session beside this one. It has no terminal, outlives yours, and starts on prompt; more goes through thread_send. It closes after a while of rest and a message starts it again. For a part of your own work use task instead.",
     "new session, second session in parallel, start another conversation, fork a session",
     [],
     {
@@ -130,6 +132,15 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
       cwd: words("Its folder; default is yours", 4096),
       fork_from: words("Session whose conversation it starts with"),
       skills: { type: "array", minItems: 1, maxItems: 16, items: { type: "string", minLength: 1, maxLength: 64 }, description: "Names of installed skills it follows from the start" },
+      worktree: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          branch: words("New branch it works on; must not exist. Default numaru/thread-<time>", 200),
+          base: words("Commit, branch or tag the branch starts at. Default HEAD", 200),
+        },
+        description: "Start it in a new git worktree of the repository at cwd, on a new branch; thread.worktree in the result names path, branch and base. Nothing is opened when that fails",
+      },
       idempotency_key,
     },
     (args) => gateway().create(args as Parameters<Gateway["create"]>[0], hosted()),

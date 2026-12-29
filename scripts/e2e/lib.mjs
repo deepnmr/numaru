@@ -143,7 +143,8 @@ export class World {
 	}
 
 	cleanup() {
-		rmSync(this.root, { recursive: true, force: true });
+		// Work in the background, such as the extraction of facts, may still be writing.
+		rmSync(this.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 	}
 }
 

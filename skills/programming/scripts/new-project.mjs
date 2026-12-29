@@ -3,20 +3,21 @@
 //   node new-project.mjs python <name> [--path <parent>] [--lib]
 //   node new-project.mjs rust <name> [--path <parent>]
 //   node new-project.mjs go <name> [--path <parent>] [--module <module path>] [--purpose <text>]
-//   node new-project.mjs typescript <name> [--path <parent>]
+//   node new-project.mjs typescript <name> [--path <parent>] [--lint oxc|biome]
 // The project folder is <parent>/<name>; <parent> defaults to the current folder. An existing folder is
 // never touched (exit 1). python needs `uv`, rust needs `cargo` (edition 2024, so Rust >= 1.85), go uses
-// `go mod init` when `go` works and writes a plain go.mod otherwise. Bad usage exits 2.
+// `go mod init` when `go` works and writes a plain go.mod otherwise. typescript lints with oxlint, oxfmt and tsgolint, or
+// with Biome inside a folder that already uses Biome. Bad usage exits 2.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const usage = "usage: new-project.mjs <python|rust|typescript|go> <name> [--path <parent>] [--lib] [--module <path>] [--purpose <text>]";
-const extras = { python: ["lib"], rust: [], go: ["module", "purpose"], typescript: [] };
+const usage = "usage: new-project.mjs <python|rust|typescript|go> <name> [--path <parent>] [--lib] [--module <path>] [--purpose <text>] [--lint oxc|biome]";
+const extras = { python: ["lib"], rust: [], go: ["module", "purpose"], typescript: ["lint"] };
 
 function parse(argv) {
-	const found = { path: ".", lib: false, module: "", purpose: "HTTP", positional: [], seen: [] };
+	const found = { path: ".", lib: false, module: "", purpose: "HTTP", lint: "", positional: [], seen: [] };
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index];
 		if (arg === "-h" || arg === "--help") {
@@ -26,7 +27,7 @@ function parse(argv) {
 		if (arg === "--lib") {
 			found.lib = true;
 			found.seen.push("lib");
-		} else if (["--path", "-p", "--module", "--purpose"].includes(arg)) {
+		} else if (["--path", "-p", "--module", "--purpose", "--lint"].includes(arg)) {
 			const value = argv[++index];
 			if (value === undefined) quit(`${arg} needs a value`);
 			const key = arg === "-p" ? "path" : arg.slice(2);
@@ -316,27 +317,54 @@ function go(name, dir, options) {
 
 // ---------------------------------------------------------------- typescript
 
-/** JSON as Biome formats it: a list of plain values that fits stays on one line. */
+const TS_TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "templates", "ts");
+// template file -> path inside the project; the names are short because a path in the package has at most 100 bytes
+const OXC_FILES = [
+	["oxlintrc.json", ".oxlintrc.json"],
+	["oxfmtrc.json", ".oxfmtrc.json"],
+	...["index.js", "em-dash.js", "suppression.js", "LICENSE"].map((file) => [`plugin/${file}`, `lint/oxlint-plugin/${file}`]),
+];
+// The versions the templates were run with; JS plugins of oxlint are experimental, so an upgrade is tried first.
+const OXC = { oxfmt: "0.83.0", oxlint: "1.98.0", "oxlint-tsgolint": "7.1.2000" };
+
+/** The Biome configuration of a folder the new project goes into, or above it: such a workspace stays with Biome. */
+function biomeAbove(start) {
+	for (let at = resolve(start); ; at = dirname(at)) {
+		const found = ["biome.json", "biome.jsonc"].map((file) => join(at, file)).find((file) => existsSync(file));
+		if (found) return found;
+		if (dirname(at) === at) return undefined;
+	}
+}
+
+/** JSON as Biome and oxfmt format it: a list of plain values that fits stays on one line. */
 const json = (value) => `${JSON.stringify(value, null, 2).replace(/\[\n\s+([^[\]{}]+?)\n\s+\]/g, (whole, items) => {
 	const line = `[${items.replace(/\n\s+/g, " ")}]`;
 	return line.length <= 80 ? line : whole;
 })}\n`;
 
-function typescript(name, dir) {
+function typescript(name, dir, options) {
+	if (options.lint && !["oxc", "biome"].includes(options.lint)) quit(`--lint takes oxc or biome, not ${options.lint}`);
+	const workspace = biomeAbove(options.path);
+	const lint = options.lint || (workspace ? "biome" : "oxc");
+	const tools =
+		lint === "oxc"
+			? { check: "oxlint --type-aware --deny-warnings && oxfmt --check && tsc --noEmit && bun test", fix: "oxlint --fix && oxfmt", packages: OXC }
+			: { check: "biome check . && tsc --noEmit && bun test", fix: "biome check --write .", packages: { "@biomejs/biome": "^2.6.0" } };
 	const manifest = {
 		name,
 		version: "0.0.1",
 		private: true,
 		type: "module",
 		scripts: {
-			check: "biome check . && tsc --noEmit && bun test",
-			"check:fix": "biome check --write .",
+			check: tools.check,
+			"check:fix": tools.fix,
 			dev: "bun --hot src/index.ts",
 			start: "bun src/index.ts",
 			test: "bun test",
 		},
-		devDependencies: { "@biomejs/biome": "^2.6.0", "@types/bun": "latest", typescript: "^7.1.2" },
+		// In the order oxfmt keeps a manifest in.
 		dependencies: { hono: "^5.0.3", zod: "^4.0.0" },
+		devDependencies: { "@types/bun": "latest", ...tools.packages, typescript: "^7.1.2" },
 	};
 	const compilerOptions = {
 		// strictness
@@ -344,6 +372,7 @@ function typescript(name, dir) {
 		exactOptionalPropertyTypes: true,
 		noUncheckedIndexedAccess: true,
 		noFallthroughCasesInSwitch: true,
+		noPropertyAccessFromIndexSignature: true,
 		forceConsistentCasingInFileNames: true,
 		// modules
 		module: "ESNext",
@@ -396,11 +425,13 @@ function typescript(name, dir) {
 	mkdirSync(join(dir, "src"), { recursive: true });
 	writeFileSync(join(dir, "package.json"), json(manifest));
 	writeFileSync(join(dir, "tsconfig.json"), json({ compilerOptions, include: ["src/**/*.ts"], exclude: ["node_modules", "dist"] }));
-	writeFileSync(join(dir, "biome.json"), json(biome));
+	if (lint === "biome") writeFileSync(join(dir, "biome.json"), json(biome));
+	else for (const [template, target] of OXC_FILES) write(join(dir, target), readFileSync(join(TS_TEMPLATES, template), "utf8"));
 	writeFileSync(join(dir, "src", "index.ts"), entry);
 	writeFileSync(join(dir, "src", "index.test.ts"), entryTest);
 	writeFileSync(join(dir, ".gitignore"), ["node_modules/", "dist/", "*.tsbuildinfo", ".env", ".env.*", ""].join("\n"));
 	console.log(`✓ Created: ${dir}`);
+	console.log(lint === "oxc" ? "  lint: oxlint (type-aware with oxlint-tsgolint) and oxfmt" : `  lint: Biome${workspace && !options.lint ? `, as the workspace already uses it (${workspace})` : ""}`);
 	console.log(`  cd ${name} && bun install && bun run check`);
 }
 

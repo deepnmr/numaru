@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { dirname, join } from "node:path";
-import { readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { memory, projectKey } from "../../src/memory/index.ts";
 import type { MemoryService } from "../../src/services.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
@@ -135,4 +136,32 @@ test("a search shows the place of the match also after letters that grow in lowe
   const service = fake.shared.service<MemoryService>("memory");
   service.save({ name: "dotted", description: "Dotted", body: `${"İ".repeat(100)} zebra here` });
   expect(service.search("zebra")[0]!.excerpt).toContain("zebra here");
+});
+
+test("a memory file that is a link, or lies below one, is never read by the search, the recall or read", async () => {
+  fake = createFake(memory);
+  await fake.call("memory", { op: "save", name: "plain-note", description: "Plain", body: "harmless" });
+  const service = fake.shared.service<MemoryService>("memory");
+  const repo = dirname(dirname(service.list()[0]!.path));
+  const outside = join(fake.home, "outside");
+  mkdirSync(join(outside, "deep"), { recursive: true });
+  writeFileSync(join(outside, "leak.md"), "---\ndescription: Leak\n---\nOUTSIDE-WORD");
+  writeFileSync(join(outside, "deep", "leak.md"), "---\ndescription: Leak\n---\nOUTSIDE-WORD");
+  mkdirSync(join(repo, "reference"), { recursive: true });
+  writeFileSync(join(repo, "reference", "kept.md"), "---\ndescription: Kept\n---\nOUTSIDE-WORD inside");
+  mkdirSync(join(repo, "people", "deep"), { recursive: true });
+  writeFileSync(join(repo, "people", "deep", "leak.md"), "---\ndescription: Leak\n---\nx");
+  execFileSync("git", ["-C", repo, "add", "-A"]);
+  execFileSync("git", ["-C", repo, "commit", "-q", "--no-verify", "-m", "by hand"]);
+  // Committed as plain files, then made links on disk.
+  rmSync(join(repo, "reference", "kept.md"));
+  symlinkSync(join(outside, "leak.md"), join(repo, "reference", "kept.md"));
+  rmSync(join(repo, "people", "deep"), { recursive: true });
+  symlinkSync(join(outside, "deep"), join(repo, "people", "deep"));
+  symlinkSync(join(outside, "leak.md"), join(repo, "notes", "linked-note.md"));
+  const everything = JSON.stringify([service.search("OUTSIDE-WORD", 100), service.documents?.(), service.list()]);
+  expect(everything).not.toContain("OUTSIDE-WORD");
+  expect(everything).toContain("plain-note");
+  for (const name of ["reference/kept", "people/deep/leak", "linked-note"]) expect(text(await fake.call("memory", { op: "read", name }))).not.toContain("OUTSIDE-WORD");
+  expect(text(await fake.call("memory", { op: "search", query: "OUTSIDE-WORD" }))).not.toContain("OUTSIDE-WORD inside");
 });

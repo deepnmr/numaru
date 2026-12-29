@@ -174,6 +174,27 @@ export function describeRungs(active: string, given: Settings["profiles"], { kno
 }
 const table = (rows: readonly RungView[]) => rows.map(({ model, state, excludedBy: by }) => `  ${state.padEnd(11)} ${model}${by ? ` (exclude: ${by})` : ""}`);
 
+/** The engine's words for a provider without any login; a login that could not be checked fails otherwise. */
+const noLogin = (error: unknown) =>
+  (error as { code?: unknown } | undefined)?.code === "LAYER_MODEL_NOT_FOUND" || /\bno api key for\b|has no credentials|^no model /i.test(error instanceof Error ? error.message : String(error));
+
+/**
+ * Sets a model: undefined when it took, "" when the provider has no login, else why its login could not be checked. The
+ * engine does not refresh a login here and does not mark a check that failed for a moment, so such a failure gets one
+ * more try before the profile goes on.
+ */
+export async function settled(set: () => Promise<void>, pauseMs = 500): Promise<string | undefined> {
+  for (let attempt = 0; ; attempt++)
+    try {
+      await set();
+      return undefined;
+    } catch (error) {
+      if (noLogin(error)) return "";
+      if (attempt > 0) return (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200);
+      await new Promise((done) => setTimeout(done, pauseMs));
+    }
+}
+
 /** True when the command line itself names a model. */
 export function namesModel(argv: readonly string[]): boolean {
   const end = argv.indexOf("--");
@@ -219,12 +240,13 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
           return;
         }
         const refused: string[] = [];
+        const unsure: string[] = [];
         for (const { model, level, skipped } of found.choices) {
           const name = `${model.provider}/${model.id}`;
-          try {
-            await session.model.set(model);
-          } catch {
+          const problem = await settled(() => session.model.set(model));
+          if (problem !== undefined) {
             refused.push(name);
+            if (problem !== "") unsure.push(`${name} (${problem})`);
             continue;
           }
           const left = [...skipped, ...refused];
@@ -237,7 +259,8 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
           return;
         }
         const rows = detailed ? table(describeRungs(found.name, settings().profiles, offered, undefined)) : [];
-        ui.notify([`Model profile ${found.title}: no login works for ${refused.join(", ")}. The model stays as it is.`, ...rows].join("\n"), "warning");
+        const doubt = unsure.length > 0 ? ` The login could not be checked for ${unsure.join(", ")}; that may pass, and the next start tries again.` : "";
+        ui.notify([`Model profile ${found.title}: no login works for ${refused.join(", ")}.${doubt} The model stays as it is.`, ...rows].join("\n"), "warning");
         api.emit("model_profile", { profile: found.name, model: null, skipped: refused });
       }
       api.on("session_start", async ({ reason }, context) => {

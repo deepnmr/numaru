@@ -1,5 +1,6 @@
 // Decides when a background job over the memory runs. One runs at a time, one more can wait, and after repeated
 // failures the automatic ones pause. The state is on disk, so every session sees the same.
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
@@ -130,7 +131,9 @@ export class Schedule {
     });
   }
   private start(state: State, request: Request, now: number): Run {
-    state.count++;
+    // A count that was lost must not give a new run the id, and so the folder, of an earlier one.
+    const used = ["runs", "results"].flatMap((folder) => (existsSync(join(this.dir, folder)) ? readdirSync(join(this.dir, folder)) : [])).map((name) => parseInt(name.slice(4)) || 0);
+    state.count = Math.max(state.count, ...used) + 1;
     state.active = { id: `run-${state.count}`, request, reservedAt: new Date(now).toISOString(), launcher: process.pid };
     return state.active;
   }

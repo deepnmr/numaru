@@ -1,6 +1,7 @@
 // A session bound to a conversation somewhere else: a chat, a page, any program that carries text. Nothing here speaks to a
 // platform. A connecting program reads the outbox of a binding, posts it, acknowledges it, and hands back what people wrote.
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { outsideCall } from "../core/call-signal.ts";
 import { number, text, touchOutbox, type Row, type Store, type Tx } from "./db.ts";
 import { fail, LockWait, Refusal, type Outcome } from "./errors.ts";
 import * as limits from "./limits.ts";
@@ -205,7 +206,7 @@ export function createRelay(store: Store, ports: RelayPorts) {
   /** A change that has to land although nobody waits for it any more. */
   async function insist(change: (tx: Tx) => void): Promise<void> {
     try {
-      await store.write(change);
+      await outsideCall(() => store.write(change));
     } catch (error) {
       if (!(error instanceof LockWait)) throw error;
       setTimeout(() => void insist(change).catch(() => {}), limits.lockRetryMs).unref();

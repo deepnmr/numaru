@@ -6,7 +6,9 @@ import type { FeatureModule } from "../../src/contract.ts";
 import { waiting } from "../../src/core/waiting.ts";
 import { goal } from "../../src/goal/index.ts";
 import { parseCounts, parseStatus, readDiff, readState } from "../../src/panel/git.ts";
-import { createPanel, helpersFrom, visible } from "../../src/panel/index.ts";
+import { claims } from "../../src/claims/index.ts";
+import { createPanel, goalTokens, helpersFrom, visible } from "../../src/panel/index.ts";
+import { ulw } from "../../src/ulw/index.ts";
 import { blocks, columnWidth, draw, layout, type Facts, type Helper } from "../../src/panel/sections.ts";
 import { show } from "../../src/panel/view.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
@@ -288,4 +290,50 @@ test("a dismissed view leaves nothing behind", async () => {
   fake.hasUI = true;
   await show(fake.context(), "v", "title", [{ text: "a" }], 24);
   expect(fake.widgets.size).toBe(0);
+});
+
+test("the goal tells its run and the tokens it cost without the cache; the session tells claims without a check", () => {
+  const goalOf = (more: object) => ({ goal: { objective: "Ship it", state: "active" as const, reason: undefined, createdAt: "2026-12-28T11:00:00Z" }, paused: false, automaticTurns: 0, ...more });
+  const texts = shown({ goal: goalOf({ tokens: 12_300, run: { goals: 5, complete: 2, open: 4, working: "Parser", runnable: true } }), unchecked: [{ sentence: "All tests pass." }] });
+  expect(texts[0]).toEndWith("claims  1 without a check");
+  expect(texts[1]).toBe("GOAL  active · 1h00\nShip it\nrun     2/5 goals · 4 criteria open\nnow     Parser\ntokens  12.3K excl. cache");
+  const stuck = blocks(facts({ goal: goalOf({ tokens: 0, run: { goals: 3, complete: 1, open: 2, runnable: false } }) }), { goal: true }, 60)[0]!;
+  expect(stuck.map(({ text }) => text)).toEqual(["GOAL  active · 1h00", "Ship it", "run     1/3 goals · 2 criteria open", "now     it waits for you"]);
+  expect(stuck[3]!.color).toBe("warning");
+  const long = blocks(facts({ goal: goalOf({ goal: { objective: "Make the parser accept trailing commas in every list of the configuration file and say so", state: "active", reason: undefined, createdAt: "2026-12-28T11:00:00Z" } }) }), { goal: true }, 40)[0]!;
+  expect(long.slice(1).map((row) => draw(row, 40).trimEnd())).toEqual(["Make the parser accept trailing commas", "in every list of the configuration file…"]);
+  expect(shown({ goal: goalOf({}), unchecked: [] })).toEqual(["SESSION\nelapsed 1m05", "GOAL  active · 1h00\nShip it", "~/work"]);
+});
+
+test("a goal costs the counted answers from its start to its end, and nothing when the engine gave no counts", () => {
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  const goalSet = { objective: "x", state: "active" as const, reason: undefined, createdAt: at(0) };
+  const answer = (minutes: number, data: unknown) => ({ id: String(minutes), type: "numaru:usage", timestamp: at(minutes), data });
+  const answers = [answer(-1, { input: 999, output: 1 }), answer(1, { input: 100, output: 20, cacheRead: 5000 }), answer(2, { input: 30, output: 5 }), answer(5, { input: 7, output: 7 }), answer(3, null)];
+  const mark = (minutes: number, state: string, createdAt = at(0)) => ({ id: `g${minutes}`, type: "numaru:goal", timestamp: at(minutes), data: { goal: { ...goalSet, state, createdAt }, paused: false } });
+  expect(goalTokens(goalSet, [mark(0, "active")], answers)).toBe(169);
+  expect(goalTokens(goalSet, [mark(0, "active"), mark(1, "complete", at(-5)), mark(3, "complete")], answers)).toBe(155);
+  expect(goalTokens(goalSet, [], [answer(1, { input: "many" })])).toBeUndefined();
+});
+
+test("the panel reads the ulw-loop run and the claims of the session from their features", async () => {
+  await start({ enabled: true }, goal, ulw, claims);
+  await fake!.call("goal_set", { objective: "Ship it" });
+  fake!.context().session.entries.append("numaru:usage", { input: 400, output: 100, cacheRead: 9000 });
+  await fake!.call("ulw_loop", { op: "create", brief: "Ship it", goals: [{ title: "First", objective: "Do it", successCriteria: [{ scenario: "curl /health", expectedEvidence: "200" }] }] });
+  await fake!.fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "Done. All tests pass." }] } });
+  await fake!.fire("agent_before_settle", { continue: false, outcome: "completed" });
+  await fake!.fire("turn_end", {});
+  await settle();
+  expect(panelText()).toContain("claims  1 without a check");
+  expect(panelText()).toContain("run     0/1 goals · 1 criteria open");
+  expect(panelText()).toContain("tokens  500 excl. cache");
+  let lines: string[] = [];
+  fake!.answers.select = (title, options) => {
+    if (title === "Show") return options.find((option) => option.startsWith("claims"));
+    lines = bare(fake!.widgets.get("panel-view") ?? []);
+    return undefined;
+  };
+  await fake!.run("side-panel-show");
+  expect(lines.join("\n")).toContain("- All tests pass.\n  (no check ran before it)");
 });

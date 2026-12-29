@@ -7,7 +7,7 @@ import { LockTimeout, withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { softPressure, systemFiles, systemSize, writerTrailer } from "./compile.ts";
-import { guardFile } from "./confine.ts";
+import { guardFile, limitsShown } from "./confine.ts";
 import { audit, readUsage } from "./dream.ts";
 import { colors, failureCause, maskSecrets } from "./files.ts";
 import { Journal } from "./journal.ts";
@@ -19,6 +19,18 @@ import { commitEdits, describeLeftOut, screen, type Kind } from "./screen.ts";
 import { Schedule, type JobFailure, type Outcome, type Request, type Reserved, type Run, type TriggerSettings } from "./schedule.ts";
 
 const orphanMs = 15 * 60_000;
+/** How long a checked branch waits for the memory to be committed before the run counts as failed. */
+const holdMs = 15 * 60_000;
+
+/** A branch that passed its checks and waits for its merge. */
+interface Held {
+  tip: string;
+  paths: string[];
+  leftOut?: number;
+  detail?: string;
+  since: number;
+}
+type Taken = Partial<Result> & Pick<Result, "outcome"> & { validated?: Omit<Held, "since"> };
 const keptRuns = 20;
 const keptResults = 100;
 const staleMs = 7 * 86_400_000;
@@ -141,6 +153,8 @@ export class Tidy {
           tokenTarget: dream && request.origin === "pressure" ? target : undefined,
           pointer: readFileSync(join(worktree, ".git"), "utf8"),
           config: gitConfig(repo),
+          // The outcome must name this worktree and the proof of its last attempt.
+          bound: true,
         }),
       );
       const transcript = join(dir, "transcript.json");
@@ -232,9 +246,9 @@ export class Tidy {
       () => {
         if (existsSync(join(dir, "final.json"))) return;
         const ledger = readJsonFile(join(dir, "ledger.json"));
-        const outcome = readJsonFile(join(dir, "outcome.json"));
+        const outcome = this.outcome(id);
         const startedAt = isRecord(ledger) ? String(ledger.startedAt) : new Date().toISOString();
-        if (!isRecord(ledger) || !isRecord(outcome)) {
+        if (!isRecord(ledger) || !outcome) {
           this.settle(id, startedAt, { outcome: "failed", reason: "interrupted", detail: "The job was cut off before it could report." });
           return;
         }
@@ -248,31 +262,52 @@ export class Tidy {
           });
           return;
         }
-        let taken: ReturnType<Tidy["take"]>;
+        let taken: Taken;
+        const held = isRecord(ledger.held) ? (ledger.held as unknown as Held) : undefined;
         try {
-          taken = this.take(ledger);
+          taken = held ? this.integrate(ledger, held) : this.take(ledger, outcome);
         } catch (error) {
           // Another session is writing; this job is taken up again. Anything else would fail the same way each time.
           if (error instanceof LockTimeout) throw error;
           taken = { outcome: "failed", reason: "take", detail: error instanceof Error ? error.message : String(error) };
         }
-        this.settle(id, startedAt, { ...model, ...taken });
+        // Changes somebody left in the memory are no fault of the job: its checked branch waits, and only the merge is tried again.
+        const since = held?.since ?? Date.now();
+        if (taken.outcome === "parent_dirty" && taken.validated && Date.now() - since < holdMs) {
+          writePrivateFile(join(dir, "ledger.json"), JSON.stringify({ ...ledger, held: { ...taken.validated, since } }));
+          if (!held)
+            this.o.warn(
+              `What ${id} found waits, because the memory has changes nobody committed. Take them over with /memfs adopt or undo them (/memfs diff shows them); the merge is tried again until ${new Date(since + holdMs).toLocaleTimeString()}.`,
+            );
+          this.watch(id);
+          return;
+        }
+        const { validated: _validated, ...result } = taken;
+        this.settle(id, startedAt, { ...model, ...result });
       },
       { waitMs: 2000 },
     );
   }
 
   private messageFile = (id: string) => join(this.runDir(id), "tmp", "commit-message.txt");
+  /** The outcome the supervisor of this run published; one left by an earlier run under the same id does not count. */
+  private outcome(id: string): Record<string, unknown> | undefined {
+    const dir = this.runDir(id);
+    const [ledger, outcome] = [readJsonFile(join(dir, "ledger.json")), readJsonFile(join(dir, "outcome.json"))];
+    if (!isRecord(outcome)) return undefined;
+    return !isRecord(ledger) || ledger.bound !== true || outcome.worktree === ledger.worktree ? outcome : undefined;
+  }
 
   /** Commits the work of a job, checks it and merges what is sound. */
-  private take(ledger: Record<string, unknown>): Partial<Result> & Pick<Result, "outcome"> {
+  private take(ledger: Record<string, unknown>, outcome: Record<string, unknown>): Taken {
     const { repo } = this;
     const [id, base, worktree] = [String(ledger.id), String(ledger.base), String(ledger.worktree)];
     const refuse = (detail: string, reason = "invalid_result") => ({ outcome: "failed" as const, reason, detail });
     if (!existsSync(worktree)) return refuse("The working folder of the job is gone.");
     if (readFileSync(join(worktree, ".git"), "utf8") !== ledger.pointer || gitConfig(repo) !== ledger.config)
       return refuse("The job changed the administration of git.");
-    if (!existsSync(guardFile(this.messageFile(id)))) return refuse("The limits of the job were not in force, so nothing it changed was kept.", "unlimited");
+    const guard = guardFile(this.messageFile(id));
+    if (!(ledger.bound === true ? limitsShown(guard, outcome.proof) : existsSync(guard))) return refuse("The limits of the job were not in force, so nothing it changed was kept.", "unlimited");
     const request = isRecord(ledger.request) ? ledger.request : {};
     const kind = kindOf(request);
     commitEdits(worktree, kind, this.messageFile(id));
@@ -285,13 +320,23 @@ export class Tidy {
     const less = leftOut.length > 0 ? { leftOut: leftOut.length, detail: describeLeftOut(leftOut) } : {};
     if (paths.length === 0) return { outcome: "no_changes", ...less };
     if (typeof request.target === "string" && paths.some((path) => path !== request.target)) return refuse(`The job changed more than ${request.target}.`, "invalid_target");
-    return repo.lock((): Partial<Result> & Pick<Result, "outcome"> => {
+    return this.integrate(ledger, { tip, paths, ...less });
+  }
+  /** Merges a branch that passed its checks. */
+  private integrate(ledger: Record<string, unknown>, validated: Omit<Held, "since">): Taken {
+    const { repo } = this;
+    const id = String(ledger.id);
+    const kind = kindOf(isRecord(ledger.request) ? ledger.request : {});
+    const { tip, paths } = validated;
+    const less = validated.leftOut ? { leftOut: validated.leftOut, detail: validated.detail ?? "" } : {};
+    if (!repo.has(tip)) return { outcome: "failed", reason: "take", detail: "The checked branch of the job is gone." };
+    return repo.lock((): Taken => {
       const known = repo.run(["merge-base", "--is-ancestor", tip, "HEAD"], { accept: "any" }).code === 0;
       if (!known) {
         try {
           repo.requireClean();
         } catch (error) {
-          return { outcome: "parent_dirty", reason: "parent_dirty", detail: error instanceof Error ? error.message : String(error) };
+          return { outcome: "parent_dirty", reason: "parent_dirty", detail: error instanceof Error ? error.message : String(error), validated: { tip, paths, ...less } };
         }
         const merged = repo.run(["merge", "--no-ff", "--no-verify", "--quiet", "-m", `merge(${kind}): ${id}`, "-m", `${writerTrailer}: ${kind}\nNumaru-Run: ${id}`, tip], { accept: "any" });
         if (merged.code !== 0) {
@@ -361,11 +406,11 @@ export class Tidy {
       const dir = this.runDir(active.id);
       const carried = active.supervisor !== undefined && processAlive(active.supervisor) && now < (active.deadlineAt ?? 0) + graceMs + 60_000;
       const starting = active.supervisor === undefined && processAlive(active.launcher) && now - Date.parse(active.reservedAt) < orphanMs;
-      if (existsSync(join(dir, "outcome.json")) || (!carried && !starting)) {
+      if (this.outcome(active.id) || (!carried && !starting)) {
         ensurePrivateDir(dir);
         this.finish(active.id);
         // Settled on disk, yet still booked as running: the session ended between the two.
-        if (this.schedule.state().active?.id === active.id) this.schedule.complete(active.id, "failed", undefined, this.o.settings().trigger);
+        if (existsSync(join(dir, "final.json")) && this.schedule.state().active?.id === active.id) this.schedule.complete(active.id, "failed", undefined, this.o.settings().trigger);
       } else this.watch(active.id);
     }
     this.sweep(now);

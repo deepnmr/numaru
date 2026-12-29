@@ -21,6 +21,8 @@ export interface TurnResult {
   error: string | undefined;
   /** Size of the conversation as the provider counted it. */
   tokens: number;
+  /** The process did not run the model it was given: the next candidate of the category may. */
+  unavailable?: boolean;
 }
 export interface Resident {
   /** Sends one message and settles when the resident has finished with it. */
@@ -38,6 +40,8 @@ export const startResident: StartResident = (options) => {
     command,
     [
       ...args,
+      // An extension of the person could take the name of one of the five tools; only the host of the layers loads.
+      ...["--no-extensions", "--extension", "builtin:layers"],
       ...["--mode", "rpc", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve", "--offline"],
       ...["--tools", workerTools.map((tool) => tool.name).join(",")],
       ...["--thinking", "low", "--system-prompt", options.instructions],
@@ -52,6 +56,9 @@ export const startResident: StartResident = (options) => {
 
   let current: { done(result: TurnResult): void; error: string | undefined; tokens: number } | undefined;
   let ended: string | undefined;
+  // Before the first message: did the engine open the model it was given? It may take another one, or none.
+  const pin = Promise.withResolvers<string | undefined>();
+  const wanted = options.model && `${options.model.provider}/${options.model.id}`;
   let running = false;
   let unanswered = 0;
   let stderr = "";
@@ -65,6 +72,7 @@ export const startResident: StartResident = (options) => {
   };
   const end = (reason: string) => {
     ended ??= reason;
+    pin.resolve(`The resident ended before it said which model it runs. ${reason}`);
     finish(ended);
   };
   async function reply(id: string, title: unknown): Promise<void> {
@@ -79,7 +87,10 @@ export const startResident: StartResident = (options) => {
     send({ type: "extension_ui_response", id, value: JSON.stringify(answer) });
   }
   const receive = (record: Record<string, unknown>) => {
-    if (record.type === "extension_ui_request" && typeof record.id === "string") {
+    if (record.type === "response" && record.command === "get_state") {
+      const model = isRecord(record.data) && isRecord(record.data.model) ? `${String(record.data.model.provider)}/${String(record.data.model.id)}` : undefined;
+      pin.resolve(record.success === false || (wanted !== undefined && model !== wanted) ? `The resident opened ${model ?? "no model"} instead of ${wanted ?? "a model"}.` : undefined);
+    } else if (record.type === "extension_ui_request" && typeof record.id === "string") {
       if (!["input", "confirm", "select", "editor"].includes(String(record.method))) return;
       // Anything else a helper process asks for is refused.
       if (record.method === "input") void reply(record.id, record.title);
@@ -112,9 +123,16 @@ export const startResident: StartResident = (options) => {
   child.on("error", (error) => end(error.message));
   child.on("close", (code) => end(`The resident process ended (${code}). ${stderr.trim()}`.trim()));
 
+  send({ type: "get_state" });
+  let pinned = false;
   return {
-    turn(message) {
-      if (ended !== undefined) return Promise.resolve({ error: ended, tokens: 0 });
+    async turn(message) {
+      if (!pinned) {
+        const refused = await pin.promise;
+        if (refused !== undefined) return { error: refused, tokens: 0, unavailable: true };
+        pinned = true;
+      }
+      if (ended !== undefined) return { error: ended, tokens: 0 };
       return new Promise((done) => {
         current = { done, error: undefined, tokens: 0 };
         unanswered++;

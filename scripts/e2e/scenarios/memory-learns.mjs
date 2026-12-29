@@ -87,7 +87,7 @@ export default async function scenario(world) {
     check(readFileSync(join(repo, "people", "human", "observations.md"), "utf8").includes("Prefers short answers"), "a fact about the person is in their record");
     check(!git("log", "-p").includes("bad date"), "a record with a wrong date is refused");
     const offered = world.modelLog().filter((row) => row.kind === "request" && row.lastText.includes('"primaryHuman"'))[0].tools;
-    equal(offered, ["record_fact"], "the extraction has one tool");
+    equal(offered, ["record_fact", "record_agreement"], "the extraction has its two tools");
 
     await turn("And I like short answers");
     await until("the reflection", () => existsSync(join(repo, "reference", "deploy.md")));

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { childEnvironment } from "../core/child-environment.ts";
 import { heldElsewhere, ownMark } from "../core/process.ts";
 import { isRecord } from "../core/private-files.ts";
@@ -420,9 +421,9 @@ export const team: FeatureModule = {
       if (shared.hasService("workers")) workers().suspend("team:");
     });
 
-    const answer = async (run: () => ToolResult | Promise<ToolResult>): Promise<ToolResult> => {
+    const answer = async (signal: AbortSignal | undefined, run: () => ToolResult | Promise<ToolResult>): Promise<ToolResult> => {
       try {
-        return await run();
+        return await withCallSignal(signal, async () => run());
       } catch (error) {
         if (error instanceof TeamError) return textResult(`${error.code}: ${error.message}`, { code: error.code }, true);
         return textResult(error instanceof Error ? error.message : String(error), undefined, true);
@@ -453,8 +454,8 @@ export const team: FeatureModule = {
           anyOf: [{ type: "object", properties: { name: text, members: { anyOf: [{ type: "array", items: memberSchema }, memberSchema] } } }, { type: "string", maxLength: 1000000 }],
         },
       }),
-      execute: (args) =>
-        answer(async () => {
+      execute: (args, { signal }) =>
+        answer(signal, async () => {
           const name = typeof args.team_name === "string" ? args.team_name : undefined;
           if (args.inline_spec === undefined && name === undefined) throw new TeamError("INVALID_ARGUMENTS", "Pass inline_spec or team_name.");
           const cwd = session().cwd();
@@ -477,8 +478,8 @@ export const team: FeatureModule = {
       name: "team_delete",
       description: "End a team for good: stops members that are still at work, closes their processes and removes the mailboxes and the task list.",
       parameters: object({ team_run_id: text, force: { type: "boolean", description: "Accepted for clarity; members at work are stopped either way" } }, ["team_run_id"]),
-      execute: (args) =>
-        answer(async () => {
+      execute: (args, { signal }) =>
+        answer(signal, async () => {
           const id = String(args.team_run_id);
           const stopped = await remove(id);
           return textResult(`Team ${id} is deleted. ${stopped.length === 0 ? "No member was at work." : `Stopped while at work: ${stopped.join(", ")}.`}`, { team_run_id: id, cancelled_task_ids: stopped });
@@ -494,8 +495,8 @@ export const team: FeatureModule = {
       name: "task_create",
       description: "Add a piece of work to the shared list of a team, open for a member to take. This starts nobody; helpers are started with task or team_create.",
       parameters: object({ ...run, subject: text, description: text, blocked_by: { type: "array", maxItems: 100, items: text, description: "Tasks that must be completed first" } }, ["team_run_id", "subject", "description"]),
-      execute: (args) =>
-        answer(async () => {
+      execute: (args, { signal }) =>
+        answer(signal, async () => {
           const task = await listOf(args.team_run_id).create({
             subject: String(args.subject),
             description: String(args.description),
@@ -508,8 +509,8 @@ export const team: FeatureModule = {
       name: "task_list",
       description: "Show the shared list of a team, all of it or by status or owner. What a helper is doing right now is shown by task_output.",
       parameters: object({ ...run, status, owner: text }, ["team_run_id"]),
-      execute: (args) =>
-        answer(() => {
+      execute: (args, { signal }) =>
+        answer(signal, () => {
           const tasks = listOf(args.team_run_id).list({
             ...(typeof args.status === "string" ? { status: args.status } : {}),
             ...(typeof args.owner === "string" ? { owner: args.owner } : {}),
@@ -521,8 +522,8 @@ export const team: FeatureModule = {
       name: "task_get",
       description: "Show one entry of a team's shared list with its description.",
       parameters: object({ ...run, ...taskId }, ["team_run_id", "task_id"]),
-      execute: (args) =>
-        answer(() => {
+      execute: (args, { signal }) =>
+        answer(signal, () => {
           const task = listOf(args.team_run_id).get(String(args.task_id));
           return textResult(`${line(task)}\n${brief(task.description, 1000)}`, task);
         }),
@@ -532,8 +533,8 @@ export const team: FeatureModule = {
       description:
         "Move an entry of a team's shared list: pending, claimed, in_progress, completed, in that order, or deleted. Claiming fails while another holds it or a task it waits for is open; only the owner moves it on.",
       parameters: object({ ...run, ...taskId, status, owner: { ...text, description: `Member it belongs to; ${leadName} when left out` } }, ["team_run_id", "task_id", "status"]),
-      execute: (args) =>
-        answer(async () => {
+      execute: (args, { signal }) =>
+        answer(signal, async () => {
           const task = await listOf(args.team_run_id).update(String(args.task_id), args.status as TeamTaskStatus, typeof args.owner === "string" ? args.owner : leadName);
           return textResult(`Now:\n${line(task)}`, task);
         }),

@@ -4,7 +4,9 @@ import { join, resolve } from "node:path";
 import type { Api, Context, Shared } from "../contract.ts";
 import { isLocked } from "../core/lock.ts";
 import { isRecord } from "../core/private-files.ts";
-import { isNote, systemFiles, systemSize } from "./compile.ts";
+import { cut, foldCase } from "../core/rank.ts";
+import { ackAgreement, addAgreement, agreementsPath, cleanText, dropAgreement, listAgreements, readLedger, renderLedger, textProblem, type Agreement } from "./agreements.ts";
+import { isNote, sessionTrailer, systemFiles, systemSize, writerTrailer } from "./compile.ts";
 import { audit, pack, rankConversations, readUsage, recent } from "./dream.ts";
 import { FactsQueue, factsReport } from "./facts.ts";
 import { MemoryError, maskSecrets, parseFile, repoPath, scalar, shortHash, shortSha } from "./files.ts";
@@ -423,6 +425,33 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
     }
   });
 
+  const agreementsUsage = "Usage: /agreements [list] | add [--project] <rule> | ack <id> | drop <id>";
+  command("agreements", "Standing agreements with you and how often each was broken: list, add [--project] <rule>, ack <id> resets a count, drop <id> removes one.", (args, context) => {
+    const [verb = "list", ...rest] = args.split(/\s+/).filter(Boolean);
+    const repo = existing();
+    const before = repo.read(agreementsPath);
+    const items = readLedger(before).items;
+    if (verb === "list" && rest.length === 0) return listAgreements(items);
+    let next: Agreement[] | undefined;
+    if (verb === "add") {
+      const project = rest[0] === "--project";
+      const text = cleanText((project ? rest.slice(1) : rest).join(" "));
+      const problem = textProblem(text);
+      if (problem) throw new MemoryError(`${problem}.\n${agreementsUsage}`);
+      next = addAgreement(items, text, project ? "project" : "global", new Date().toISOString().slice(0, 10));
+    } else if ((verb === "ack" || verb === "drop") && rest.length === 1) {
+      next = (verb === "ack" ? ackAgreement : dropAgreement)(items, rest[0]!);
+      if (!next) throw new MemoryError(`No agreement has the id ${rest[0]}.`);
+    } else throw new MemoryError(agreementsUsage);
+    const session = context.session.id();
+    const written = repo.write(() => new Map([[agreementsPath, renderLedger(before, next)]]), `/agreements ${verb}${verb === "add" ? "" : ` ${rest[0]}`}`, {
+      [writerTrailer]: "human-command",
+      ...(session ? { [sessionTrailer]: session } : {}),
+    });
+    host.showAgain();
+    return `${written ? `Committed ${shortSha(written.sha)}.` : "Nothing needed to change."}\n${listAgreements(readLedger(repo.read(agreementsPath)).items)}`;
+  });
+
   command("facts", "Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again.", (args) => {
     const parsed = parseArgs(args);
     known(parsed, "conversation");
@@ -455,7 +484,7 @@ interface Hit {
 /** Every word and phrase must occur. Early and long matches rank first, then the newest. */
 export function searchSessions(dir: string, query: string, hidden: boolean, limit = 100): Hit[] {
   const quotes = (query.match(/"/g) ?? []).length;
-  const normal = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+  const normal = (text: string) => foldCase(text.replace(/\s+/g, " ").trim());
   // An unclosed quotation mark is an ordinary character.
   const terms = quotes % 2 === 1 ? query.split(/\s+/).map((text) => ({ text, phrase: false })) : [...query.matchAll(/"([^"]*)"|([^\s"]+)/g)].map((match) => ({ text: match[1] ?? match[2]!, phrase: match[1] !== undefined }));
   const needles = terms.map((term) => ({ ...term, text: normal(term.text) })).filter((term) => term.text);
@@ -490,12 +519,12 @@ export function searchSessions(dir: string, query: string, hidden: boolean, limi
         .filter((part): part is string => typeof part === "string")
         .join(" ");
       const text = source.replace(/\s+/g, " ").trim();
-      const low = text.toLowerCase();
+      const low = foldCase(text);
       const places = needles.map((needle) => low.indexOf(needle.text));
       if (places.includes(-1)) continue;
       const score = places.reduce((sum, at, i) => sum + (needles[i]!.phrase ? at * 0.1 : at + Math.max(0, 50 - needles[i]!.text.length)), 0);
       const start = Math.max(0, Math.min(...places) - 60);
-      const excerpt = maskSecrets(text.slice(start, start + 180));
+      const excerpt = maskSecrets(cut(text, start, start + 180));
       hits.push({ session, at: String(entry.timestamp ?? ""), role: String(role), excerpt: `${start > 0 ? "..." : ""}${excerpt}${start + 180 < text.length ? "..." : ""}`, score });
     }
   }

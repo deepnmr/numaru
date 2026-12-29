@@ -46,9 +46,10 @@ export async function prGuard(gh, { repo, number }) {
 export async function passGuard(gh, place, number, head, override) {
 	const verdict = await guardOf(gh, place, number, head);
 	if (verdict.ok) return undefined;
-	if (!override) throw new GitHubError("forbidden", verdict.refusals.join("; "), "merge after the freeze ends, or, on the user's word, pass --override-guard with the reason");
+	const reason = override?.trim();
+	if (!reason) throw new GitHubError("forbidden", verdict.refusals.join("; "), "merge after the freeze ends, or, on the user's word, pass --override-guard with the reason");
 	const login = (await gh.rest("GET", "user")).login;
-	await gh.rest("POST", `repos/${place.full}/issues/${number}/comments`, { body: { body: `Merged past the merge guard by @${login}: ${override}\n\n${verdict.refusals.map((entry) => `- ${entry}`).join("\n")}` } });
+	await gh.rest("POST", `repos/${place.full}/issues/${number}/comments`, { body: { body: `Merged past the merge guard by @${login}: ${reason}\n\n${verdict.refusals.map((entry) => `- ${entry}`).join("\n")}` } });
 	return verdict.refusals;
 }
 

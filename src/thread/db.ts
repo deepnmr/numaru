@@ -5,7 +5,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { ensurePrivateDir } from "../core/private-files.ts";
-import { LockWait } from "./errors.ts";
+import { callSignal } from "../core/call-signal.ts";
+import { CancelledWait, LockWait } from "./errors.ts";
 import { lockWaitMs } from "./limits.ts";
 
 export type Value = string | number | null;
@@ -79,6 +80,15 @@ const schema: readonly string[][] = [
     // Writers of version 1 leave the key empty, which means no collapse, so they may go on using the store.
     `INSERT OR REPLACE INTO meta (key, value) VALUES ('reader_floor', '1')`,
   ],
+  [
+    // How a session without a terminal is started again, and when a message last did that. Older writers leave both alone.
+    `ALTER TABLE sessions ADD COLUMN launch TEXT`,
+    `ALTER TABLE sessions ADD COLUMN woken_at INTEGER`,
+  ],
+  [
+    // The session that opened this one with thread_create.
+    `ALTER TABLE sessions ADD COLUMN created_by TEXT`,
+  ],
 ];
 
 type Sqlite = typeof import("node:sqlite");
@@ -111,11 +121,13 @@ export function openStore(agentDir: string, now: () => number = Date.now): Store
 
   async function patiently<T>(work: () => T, waitMs: number): Promise<T> {
     const until = Date.now() + waitMs;
+    const signal = callSignal();
     for (let delay = 5; ; delay = Math.min(100, delay * 2)) {
       try {
         return work();
       } catch (error) {
         if (!busy(error)) throw error;
+        if (signal?.aborted) throw new CancelledWait("The call was cancelled while it waited for the message store. Nothing was changed.");
         if (Date.now() + delay > until) throw new LockWait(`Another process has kept the message store locked for ${Math.round(waitMs / 1000)} seconds. Nothing was changed.`);
       }
       await pause(delay);

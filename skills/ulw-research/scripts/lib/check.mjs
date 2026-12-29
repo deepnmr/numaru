@@ -2,6 +2,7 @@
 // in figures.json: calculated with its formula, assumed or counted with a reason.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { numerals } from "./conversion.mjs";
 import { calculate, datesIn, literalsIn, numbersIn, roundsTo, sameDate, sameValue, significant } from "./figures.mjs";
 import { sourcesOf } from "./keep.mjs";
 import { flat, sentencesOf } from "./report.mjs";
@@ -96,6 +97,15 @@ function operands(name, number, result, numbers, figures) {
 	return problems;
 }
 
+/** The numbers of a source that the conversion of its page changed: no reader of the page saw them. */
+function alteredIn(task, source, numbers) {
+	const file = join(task, "sources", source.id, "conversion.json");
+	if (!existsSync(file)) return [];
+	const altered = JSON.parse(readFileSync(file, "utf8")).altered ?? [];
+	const lineOf = (at) => source.text.slice(0, at).split("\n").length;
+	return numbers.filter((number) => altered.some((one) => one.line === lineOf(number.at) && numerals(number.text).some(({ text }) => text === one.number)));
+}
+
 /** The number of a source that was probably meant: the same unit, less than a tenth away. */
 function nearest(number, sources) {
 	const value = number.readings[0].value;
@@ -108,7 +118,11 @@ function nearest(number, sources) {
 
 /** `{ problems, sentences, counts, own }`; nothing is wrong when `problems` is empty. */
 export function check(task, source, { page }) {
-	const sources = sourcesOf(task).map((one) => ({ ...one, ...read(one.text), plain: flat(one.text) }));
+	const sources = sourcesOf(task).map((one) => {
+		const found = read(one.text);
+		const altered = alteredIn(task, one, found.numbers);
+		return { ...one, ...found, numbers: found.numbers.filter((number) => !altered.includes(number)), altered, plain: flat(one.text) };
+	});
 	const problems = sources.filter((one) => one.changed).map((one) => `${one.id} (${one.origin}) is no longer what was kept: keep it again with --replace`);
 	const { figures, problems: wrong } = declared(task, sources.flatMap((one) => one.numbers));
 	problems.push(...wrong);
@@ -162,6 +176,8 @@ export function check(task, source, { page }) {
 				declaredAs: (figure) => (figure.number && agrees(number)(figure.number)) || (figure.date && year(figure.date)),
 				missing: () => {
 					const unlike = sources.flatMap((one) => one.numbers.filter((known) => sameValue(number, known)).map((known) => `${one.id} has it as ${known.unit}`))[0];
+					const changed = sources.find((one) => one.altered.some(agrees(number)));
+					if (changed) return `${number.text} stands only where the conversion of ${changed.id} changed a number of the page (conversion_altered_number, ${join("sources", changed.id, "conversion.json")}). Write a verified text of the page and keep it again with --text and --replace.`;
 					return unlike ? `${number.text} is written as ${number.unit}; ${unlike}.` : `${number.text} is in no source.${nearest(number, sources)}`;
 				},
 			});

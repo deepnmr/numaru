@@ -12,7 +12,7 @@ import { openStore } from "./db.ts";
 import { fail } from "./errors.ts";
 
 const usage = `Usage:
-  nmr thread list [--query <text>] [--state <a,b>] [--limit <n>] [--all-scope]
+  nmr thread list [--query <text>] [--state <a,b>] [--children-of <session>] [--limit <n>] [--all-scope]
   nmr thread send <session> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--collapse-key <key>]
   nmr thread send --binding <id> [<session>] <text> [--mode auto|follow_up] [--author-id <id> --author-name <name> [--author-user-id <id>]]
   nmr thread read <session> [--max-bytes <n>] [--limit <n>] [--cursor <c> | --from-start] [--wait-ms <n>]
@@ -20,6 +20,7 @@ const usage = `Usage:
   nmr thread interrupt <session> [--turn <id>]
   nmr thread close <session> [--force | --graceful [--wait-ms <n>]]
   nmr thread retract <session> <delivery_id>
+  nmr thread archive <session> [--undo]
   nmr thread bind <session> --platform <p> --account <id> --chat <id> [--thread <id>] [--root-message <id>] [--progress-message <id>]
                   [--direction in|out|both] [--inbound-mode auto|follow_up] [--events <a,b>] [--policy <id>] [--ttl <seconds>|none]
   nmr thread unbind <binding> --revision <n>
@@ -41,11 +42,12 @@ const keyed = { "idempotency-key": text };
 const author = { "author-id": text, "author-name": text, "author-user-id": text };
 const place = { platform: text, account: text, chat: text, thread: text };
 const commands: Record<string, { options: ParseArgsOptionsConfig; words: [number, number]; needs?: string[] }> = {
-  list: { options: { ...named, query: text, state: text, limit: text }, words: [0, 0] },
+  list: { options: { ...named, query: text, state: text, limit: text, "children-of": text }, words: [0, 0] },
   send: { options: { ...named, ...keyed, ...author, mode: text, "expected-turn": text, binding: text, "collapse-key": text }, words: [1, 2] },
   interrupt: { options: { ...named, ...keyed, turn: text }, words: [1, 1] },
   close: { options: { ...named, ...keyed, force: flag, graceful: flag, "wait-ms": text }, words: [1, 1] },
   retract: { options: { ...named }, words: [2, 2] },
+  archive: { options: { ...named, undo: flag }, words: [1, 1] },
   read: { options: { ...named, "max-bytes": text, cursor: text, limit: text, "from-start": flag, "wait-ms": text, delivery: text }, words: [1, 1] },
   bind: {
     options: { ...named, ...keyed, ...place, "root-message": text, "progress-message": text, direction: text, "inbound-mode": text, events: text, policy: text, ttl: text },
@@ -105,7 +107,7 @@ function prepare(args: string[]): (threads: ReturnType<typeof createClient>, sig
   switch (name) {
     case "list": {
       const limit = positive("--limit", value.limit);
-      return (threads) => threads.list(given({ all_scope, query: value.query, state: value.state?.split(",").map((word) => word.trim()), limit }));
+      return (threads) => threads.list(given({ all_scope, query: value.query, state: value.state?.split(",").map((word) => word.trim()), limit, children_of: value["children-of"] }));
     }
     case "read": {
       const options = given({
@@ -153,6 +155,8 @@ function prepare(args: string[]): (threads: ReturnType<typeof createClient>, sig
     }
     case "retract":
       return (threads) => threads.retract({ thread: words[0]!, delivery_id: words[1]!, all_scope });
+    case "archive":
+      return (threads) => threads.archive({ thread: words[0]!, archived: values.undo !== true, all_scope });
     case "bind": {
       const way = pick("--direction", value.direction, ["in", "out", "both"]) ?? "both";
       return (threads) =>

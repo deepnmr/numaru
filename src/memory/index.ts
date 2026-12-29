@@ -5,20 +5,22 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { textResult, type Context, type FeatureModule, type ModelRef } from "../contract.ts";
 import { workerRole } from "../core/launch.ts";
+import { oneShot } from "../core/notice.ts";
 import { planQueries, rank } from "../core/rank.ts";
-import { isRecord } from "../core/private-files.ts";
+import { isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
+import { agreementsPath, agreementsViolation, readLedger, type Agreement } from "./agreements.ts";
 import type { MemoryHealthService, MemoryStateService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
 import { registerCommands } from "./commands.ts";
 import { changeLine, changesSince, compile, expiries, isNote, sessionTrailer, softPressure, soulEdit, soulPaths, touchesSoul, type Limits } from "./compile.ts";
 import { dreamRefusal, pack, rankConversations, UsageCounter } from "./dream.ts";
 import { editOps, planEdit, separateArguments, Unchanged } from "./edit.ts";
 import { extractFacts, FactsQueue } from "./facts.ts";
-import { globalId, MemoryError, shortSha, unverified } from "./files.ts";
+import { globalId, identityOf, MemoryError, shortSha, unverified } from "./files.ts";
 import { runFacts, runTidy, type RunFacts, type RunTidy } from "./jobs.ts";
 import { Journal, SessionFile } from "./journal.ts";
 import { advice, Tidy, type Result } from "./reflect.ts";
 import { dropAbandoned, type Repo } from "./repo.ts";
-import { retain, retentionDue, runtimeCheck, sweepHost } from "./retention.ts";
+import { retain, retentionDue, runtimeCheck, sweepHost, widest, type RuntimeLimits } from "./retention.ts";
 import { partOf, type Origin, type Part, type Request, type Reserved } from "./schedule.ts";
 import { createMemory, parseNote, validName, type Scope } from "./service.ts";
 import { defaults, effective, schema, type Settings } from "./settings.ts";
@@ -74,7 +76,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         const id = sessionId();
         return id ? { [sessionTrailer]: id } : {};
       };
-      const service = createMemory(shared.configRoot(), cwd, { agent: () => settings().agent, trailers });
+      const service = createMemory(shared.configRoot(), cwd, { agent: () => settings().agent, auto: () => settings().autoIdentity, trailers });
       shared.provide<MemoryService>("memory", service);
       const helper = Boolean(process.env[workerRole]);
       const warn = (message: string) => here().ui.notify(message, "warning");
@@ -212,11 +214,39 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
           moved = true;
         }
         if (moved) save();
+        for (const item of flaggedSinceTold()) {
+          lines.push(`- Agreement NEEDS-HUMAN (broken x${item.n}): "${item.text}" Do not break it again in this session; if the task needs that, stop and ask your person.`);
+          here().ui.notify(`! Agreement keeps being broken: "${item.text}" was broken ${item.n} times. /agreements ack ${item.id} resets it; /agreements drop ${item.id} removes it.`, "warning");
+        }
         if (recall && prompt?.trim()) {
           const found = rank(service.documents(), planQueries([prompt.slice(0, 8000)]), 3);
           if (found.length > 0) lines.push("Possibly relevant to this request:", ...found.map(nameLine));
         }
         return lines.length === 0 ? "" : ["<memory_notice>", ...lines, "</memory_notice>"].join("\n");
+      }
+      /**
+       * Agreements that came to need the person since they were last told, each once. One that the person reset leaves
+       * the record, so that it is told again when it is flagged again.
+       */
+      function flaggedSinceTold(): Agreement[] {
+        if (!settings().agreements.enabled || helper) return [];
+        const own = service.repo("project");
+        const rev = own.exists() ? own.head() : undefined;
+        if (!rev) return [];
+        let flagged: Agreement[];
+        try {
+          flagged = readLedger(own.show(rev, agreementsPath)).items.filter((item) => item.status === "needs-human");
+        } catch {
+          // A broken file is a matter for /doctor and the commit check.
+          return [];
+        }
+        const file = join(own.runtime, "agreements-flagged.json");
+        const saved = readJsonFile(file);
+        const told = isRecord(saved) && Array.isArray(saved.told) ? saved.told.filter((id): id is string => typeof id === "string") : [];
+        const fresh = flagged.filter((item) => !told.includes(item.id));
+        const now = flagged.map((item) => item.id).sort();
+        if (fresh.length > 0 || JSON.stringify(now) !== JSON.stringify([...told].sort())) writePrivateFile(file, `${JSON.stringify({ told: now })}\n`);
+        return fresh;
       }
       const session = new SessionFile();
       api.on("before_agent_start", (event) => {
@@ -335,7 +365,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       function launchFacts(): void {
         if (extracting || stopped.signal.aborted) return;
         const { signal } = stopped;
-        extracting = extractFacts({ repo: repo(), prepare: () => void service.ensure("project"), models: factsModels, people: () => settings().people, run: jobs.facts, signal })
+        extracting = extractFacts({ repo: repo(), prepare: () => void service.ensure("project"), models: factsModels, people: () => settings().people, agreements: () => settings().agreements, run: jobs.facts, signal })
           .catch((error: unknown) => signal.aborted || quietly(() => { throw error; }))
           .finally(() => (extracting = undefined));
       }
@@ -410,6 +440,9 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         used = false;
         stopped = new AbortController();
         for (const left of quietly(() => (repo(), service.repo("global"), service.leftOut)) ?? []) warn(`An old note was not taken over: ${left}`);
+        for (const told of service.moved.splice(0))
+          if (oneShot(context)) process.stderr.write(`numaru: Memory: ${told}\n`);
+          else context.ui.notify(`Memory: ${told}`, "info");
         if (!context.ui.hasUI) return;
         showStatusQuietly();
         // Long after the start, so that packing never competes with the first request.
@@ -431,9 +464,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         const conversation = sessionId();
         if (own.exists() && retentionDue(own))
           await retain(own, runtime, { reflectionEnabled: reflection.enabled, deadline: Date.now() + runtime.passBudgetMs, signal, ...(conversation ? { live: conversation } : {}) });
-        // Other memories are looked after with the general settings: the project ones belong to their own folder.
-        const general = effective(shared.settings<Partial<Settings>>("memory"), "").runtime;
-        if (!signal.aborted) await sweepHost(shared.configRoot(), { hosted: new Set([own.id, globalId]), limits: general, signal });
+        if (!signal.aborted) await sweepHost(shared.configRoot(), { hosted: new Set([own.id, globalId]), ...othersLimits(shared.settings<Partial<Settings>>("memory")), signal });
       }
       api.on("agent_settled", (event, context) => {
         quietly(() => {
@@ -591,6 +622,10 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
                   () => {
                     const changes = planEdit(target, op, args);
                     unchangedSinceRead(target, changes.keys());
+                    if (changes.has(agreementsPath)) {
+                      const broken = agreementsViolation(target.read(agreementsPath), changes.get(agreementsPath) ?? undefined);
+                      if (broken) throw new MemoryError(`${broken}. The person changes agreements with /agreements.`);
+                    }
                     return changes;
                   },
                   reason,
@@ -681,6 +716,21 @@ function health({ repo, tidy, settings }: Host): ReturnType<MemoryHealthService[
     { name: "memory-facts", ...facts },
     { name: "memory-runtime", ...runtimeCheck(own.runtime, settings().runtime) },
   ];
+}
+
+/**
+ * The limits for memories of other projects: those of the project a memory belongs to, the general ones for the rest. A
+ * project whose folder is gone cannot be told apart, so its limits widen those of every memory.
+ */
+function othersLimits(stored: Partial<Settings>): { limits: RuntimeLimits; own: Map<string, RuntimeLimits> } {
+  const projects = Object.keys(stored.projects ?? {}).map((folder) => {
+    const project = effective(stored, folder);
+    return { id: existsSync(folder) ? identityOf(project.agent, folder, project.autoIdentity) : undefined, runtime: project.runtime };
+  });
+  const limits = projects.filter(({ id }) => id === undefined).reduce((wide, { runtime }) => widest(wide, runtime), effective(stored, "").runtime);
+  const own = new Map<string, RuntimeLimits>();
+  for (const { id, runtime } of projects) if (id !== undefined) own.set(id, widest(own.get(id) ?? limits, runtime));
+  return { limits, own };
 }
 
 const stampOf = (file: string): string | undefined => {

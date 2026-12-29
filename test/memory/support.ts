@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { guardFile } from "../../src/memory/confine.ts";
+import { guardFile, showLimits } from "../../src/memory/confine.ts";
 import { createMemoryFeature } from "../../src/memory/index.ts";
 import type { JobResult, RunFacts, TidySpec } from "../../src/memory/jobs.ts";
 import { Repo } from "../../src/memory/repo.ts";
@@ -28,14 +28,15 @@ export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unk
         seen.jobs.push(spec);
         const git = (...args: string[]) => execFileSync("git", args, { cwd: spec.worktree, encoding: "utf8", stdio: "pipe" });
         mkdirSync(dirname(spec.message), { recursive: true });
-        writeFileSync(guardFile(spec.message), "");
+        const proof = `proof-${seen.jobs.length}`;
+        showLimits(guardFile(spec.message), proof);
         const result = options.work?.(spec, git) ?? {};
         const { promise, resolve } = Promise.withResolvers<void>();
         ends.push(() => {
           if (result !== "lost") {
             writeFileSync(join(spec.dir, "stdout.log"), result.report ?? "");
             writeFileSync(join(spec.dir, "stderr.log"), result.stderr ?? "");
-            writeFileSync(join(spec.dir, "outcome.json"), JSON.stringify({ code: result.code ?? 0, signal: null, timedOut: result.timedOut ?? false, model: "fake/main" }));
+            writeFileSync(join(spec.dir, "outcome.json"), JSON.stringify({ code: result.code ?? 0, signal: null, timedOut: result.timedOut ?? false, model: "fake/main", proof, worktree: spec.worktree }));
           }
           resolve();
         });

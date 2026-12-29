@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ModelRef } from "../../src/contract.ts";
-import { createProfile, describeRungs, namesModel, parseRung, resolveProfile, fittingLevel } from "../../src/models/profile.ts";
+import { createProfile, describeRungs, namesModel, parseRung, resolveProfile, fittingLevel, settled } from "../../src/models/profile.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
 let fake: Fake | undefined;
@@ -130,4 +130,28 @@ test("the command lists the profiles and uses one in a terminal too", async () =
   await fake!.run("profile", "wrong");
   expect(fake!.notes.at(-1)).toMatchObject({ type: "warning" });
   expect(fake!.model).toEqual(ref("b/two"));
+});
+
+test("a login that could not be checked gets one more try; a provider without a login is passed over at once", async () => {
+  const tries = (...outcomes: (Error | undefined)[]) => {
+    let at = 0;
+    const set = async () => {
+      const outcome = outcomes[at++];
+      if (outcome) throw outcome;
+    };
+    return { set, count: () => at };
+  };
+  const missing = tries(Object.assign(new Error("model a/one has no credentials"), { code: "LAYER_MODEL_NOT_FOUND" }));
+  expect(await settled(missing.set, 1)).toBe("");
+  expect(missing.count()).toBe(1);
+  const none = tries(new Error("No API key for a/one"));
+  expect(await settled(none.set, 1)).toBe("");
+  const check = Object.assign(new Error("API key auth check failed for provider a\nat line 3"), { name: "ModelsError", code: "auth" });
+  const passing = tries(check, undefined);
+  expect(await settled(passing.set, 1)).toBeUndefined();
+  expect(passing.count()).toBe(2);
+  const lasting = tries(check, check);
+  expect(await settled(lasting.set, 1)).toBe("API key auth check failed for provider a");
+  expect(lasting.count()).toBe(2);
+  expect(await settled(tries(undefined).set, 1)).toBeUndefined();
 });

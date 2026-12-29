@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { withCallSignal } from "../../src/core/call-signal.ts";
+import { databaseFile } from "../../src/thread/db.ts";
 import { answer } from "../../src/thread/errors.ts";
 import { enqueue, settleSend, type SendRequest } from "../../src/thread/messages.ts";
 import { createRelay, type BindInput, type HandOver, type Relay } from "../../src/thread/relay.ts";
@@ -184,4 +187,18 @@ test("a completion is written when the work ends, for the run that promised it",
   ok(await relay.unbind("p", id, 1));
   await relay.complete("s", "completed", last);
   expect((await relay.outbox(id)).rows).toHaveLength(2);
+});
+
+test("a change that has to land keeps waiting for the lock when the call that made it was cancelled", async () => {
+  const { binding_id: id } = await bind("s", "c");
+  ok(await report("s", "question", "Go?", { request_id: "r" }));
+  const other = new DatabaseSync(databaseFile(w.dir));
+  other.exec("BEGIN IMMEDIATE");
+  setTimeout(() => other.exec("COMMIT"), 200);
+  try {
+    await withCallSignal(AbortSignal.abort(), () => relay.closeQuestion("s", "r"));
+    expect((await relay.outbox(id)).rows.find((row) => row.event === "question")).toMatchObject({ question_state: "answered", answer_state: "delivered" });
+  } finally {
+    other.close();
+  }
 });

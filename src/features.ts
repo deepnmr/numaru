@@ -34,6 +34,7 @@ import { herdr } from "./herdr/index.ts";
 import { thread } from "./thread/index.ts";
 import { panel } from "./panel/index.ts";
 import { feedback } from "./feedback/index.ts";
+import { evidence } from "./evidence/index.ts";
 import { upper } from "./upper/index.ts";
 import { admin } from "./admin/index.ts";
 
@@ -72,6 +73,7 @@ export const features: readonly FeatureModule[] = [
 	thread,
 	panel,
 	feedback,
+	evidence,
 	upper,
 	admin,
 ];

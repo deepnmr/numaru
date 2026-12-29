@@ -540,3 +540,19 @@ test("in a stopped run a retry only stages the node, and resume runs it", async 
   await settled();
   expect(it.played.slice(count).map((item) => item.said[0]?.slice(0, 12))).toContain("TASK: bad. S");
 });
+
+test("a cancelled call does not wait for the lock of a run that another process holds", async () => {
+  const { start, fake } = open();
+  const run = await start(node("a"));
+  const sleeper = Bun.spawn(["sleep", "30"]);
+  try {
+    const lock = join(fake.home, ".numaru", "graph", "session-1", run, ".lock");
+    writeFileSync(lock, `${sleeper.pid} 00000000-0000-4000-8000-000000000000 ${birthOf(sleeper.pid)} ${Date.now()}`);
+    const began = Date.now();
+    const cancelled = text(await fake.call("workflow", { action: "cancel", run_id: run, reason: "x" }, AbortSignal.abort()));
+    expect([cancelled, Date.now() - began < 500]).toEqual([`The call was cancelled while it waited for ${lock}. Nothing was changed.`, true]);
+    expect(text(await fake.call("workflow", { action: "cancel", run_id: run, reason: "x" }))).toStartWith(`Process ${sleeper.pid} (sleep) has held`);
+  } finally {
+    sleeper.kill();
+  }
+});

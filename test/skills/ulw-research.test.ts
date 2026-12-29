@@ -33,6 +33,18 @@ function kept() {
   expect(run("keep", "task", "trial.md", "prices.csv").code).toBe(0);
   writeFileSync(join(dir, "task", "brief.md"), settledBrief());
 }
+/** The two facts of the trial the reports below show, and a report made from placeholders by fill. */
+function facts() {
+  expect(run("fact", "add", "task", "--source", "S1", "--find", "Water use fell by", "--label", "saving").code).toBe(0);
+  expect(run("fact", "add", "task", "--source", "S1", "--find", "We assigned", "--label", "households").code).toBe(0);
+}
+function filled(source: string, out = "report.md") {
+  const from = out.replace(/\.(\w+)$/, ".src.$1");
+  write(from, source);
+  const done = run("fact", "fill", "task", from, "--out", out);
+  expect([done.code, done.out]).toEqual([0, expect.stringContaining("FILLED")]);
+  return run("check", "task", out);
+}
 function check(report: string, figures?: unknown) {
   write("report.md", report);
   if (!existsSync(join(dir, "task", "brief.md"))) {
@@ -266,8 +278,9 @@ test("corrections of language go in one by one, and none that touches a fact", (
 
 test("nothing goes out before every sentence was read, and a changed sentence is read again", () => {
   kept();
-  const report = "# Water\n\nWater use fell by 11.4% in 212 households. The effect is smaller in houses.\n\nIt was published in March 2026.";
-  expect(check(report).out).toContain("3 of 3 sentences are unread");
+  facts();
+  const report = "# Water\n\nWater use fell by {{F1:saving}} in {{F2:households}} households. The effect is smaller in houses.\n\nIt was published in March 2026.";
+  expect(filled(report).out).toContain("3 of 3 sentences are unread");
   const list = readFileSync(join(dir, "task", "reading.md"), "utf8");
   expect(list).toContain("3. The effect is smaller in houses.");
   expect(list).toContain('- doubt lost: "may be smaller in houses" became');
@@ -286,7 +299,7 @@ test("nothing goes out before every sentence was read, and a changed sentence is
   expect([third.code, third.out]).toEqual([1, expect.stringContaining("sentence 3, doubt lost, named by both readers")]);
   expect(third.out).toContain("one that drifts twice: put the quote in its place");
   expect(run("handover", "task", "report.md", "--unread", "no time")).toMatchObject({ code: 1, out: expect.stringContaining("say something else than their source: 3") });
-  expect(check(report.replace("is smaller", "may be smaller")).out).toContain("1 of 3 sentences are unread");
+  expect(filled(report.replace("is smaller", "may be smaller")).out).toContain("1 of 3 sentences are unread");
   expect(readFileSync(join(dir, "task", "reading.md"), "utf8")).not.toContain("2. Water use");
   write("answer.txt", '3 same\nmissing | "over 14 weeks"\nmissing | "for ten years"\nmissing: none\n');
   expect(run("read", "task", "report.md", "--by", "second", "answer.txt")).toMatchObject({ code: 0, out: expect.stringMatching(/leaves out what S1 says: "over 14 weeks"[^]*by reader, second/) });
@@ -297,13 +310,18 @@ test("nothing goes out before every sentence was read, and a changed sentence is
   write("trial.md", `${trial}\nLater note.\n`);
   run("keep", "task", "--replace", "trial.md");
   expect(run("handover", "task", "report.md").out).toContain("3 of 3 sentences were not read");
+  // The rows were read from the copy before; the new one has to back them again.
+  expect(run("handover", "task", "report.md", "--unread", "a quick answer").out).toContain("snapshot_hash_mismatch");
+  for (const id of ["F1", "F2"]) expect(run("fact", "retract", "task", id, "--reason", "the source was kept again").code).toBe(0);
+  facts();
+  filled(report.replace("is smaller", "may be smaller").replace("F1:saving", "F3:saving").replace("F2:households", "F4:households"));
   expect(run("handover", "task", "report.md", "--unread", "a quick answer").out).toContain("the rest not: a quick answer");
 });
 
 test("a drift only one of the two readers names is a warning; the strong reader answers only for what was flagged", () => {
   kept();
-  const report = "# Water\n\nWater use fell by 11.4% in 212 households. The effect may be smaller in houses.\n\nIt was published in March 2026.";
-  check(report);
+  facts();
+  filled("# Water\n\nWater use fell by {{F1:saving}} in {{F2:households}} households. The effect may be smaller in houses.\n\nIt was published in March 2026.");
   write("cheap.txt", '2 drift: wider group | "212 households"\n3 drift: doubt lost | "The effect may be smaller in houses."\n4 same\n');
   expect(run("read", "task", "report.md", "--by", "quick", "cheap.txt").code).toBe(1);
   write("strong.txt", '2 same\n3 drift: certainty added | "The effect may be smaller in houses."\n4 drift: doubt lost | "Published 3 March 2026."\n');
@@ -341,7 +359,8 @@ test("check, read and handover wait for a settled brief and write nothing before
 
 test("a file made from the report goes out only when it is younger than a report that is in order", () => {
   kept();
-  write("report.html", "<h1>Water</h1><p>Use fell by 11.4% in all.</p>");
+  facts();
+  filled("<h1>Water</h1><p>Use fell by {{F1:saving}} in all.</p>", "report.html");
   write("report.pdf", "%PDF-1.7");
   const go = () => run("handover", "task", "report.pdf", "--from", "report.html", "--unread", "quick");
   expect(go()).toMatchObject({ code: 0 });
@@ -363,8 +382,154 @@ test("a wrong call is told apart from a wrong report", () => {
   expect(run().error).toContain("faithful.mjs handover <task folder>");
 });
 
-test("the texts name the commands and the kinds of drift as the program knows them", () => {
+test("the texts name the commands and the kinds of drift as the program knows them", async () => {
   const rules = readFileSync(join(skill, "references", "faithful.md"), "utf8");
   for (const row of EXAMPLES) expect(rules).toContain(`| ${row.join(" | ")} |`);
-  for (const command of ["keep", "check", "read", "handover", "polish"]) expect(rules).toContain(`faithful.mjs ${command} `);
+  for (const command of ["keep", "check", "read", "handover", "polish", "fact add", "fact quote", "fact fill", "fact verify", "probe"]) expect(rules).toContain(`faithful.mjs ${command} `);
+  const { CODES } = await import(join(skill, "scripts", "lib", "codes.mjs"));
+  for (const code of ["value_mismatch", "untraceable_number", "quote_unbound", "qualifier_dropped", "unit_mismatch", "snapshot_hash_mismatch", "brief_changed", "unresolved_placeholder"]) expect([code, rules.includes(`\`${code}\``), code in CODES]).toEqual([code, true, true]);
+});
+
+const rows = () => (existsSync(join(dir, "task", "fact-ledger.json")) ? json("task/fact-ledger.json").rows : []);
+test("a fact is the number right after its anchor in one sentence of a source, and a place that is not one writes nothing", () => {
+  kept();
+  const add = (...args: string[]) => run("fact", "add", "task", ...args);
+  const saving = add("--source", "S1", "--find", "water use FELL by", "--label", "saving");
+  expect([saving.code, saving.out]).toEqual([0, expect.stringContaining("F1 saving: 11.4% (measured, S1 line 2)")]);
+  expect(saving.out).toContain("fell by [11.4]% (95% interval");
+  expect(rows()[0]).toMatchObject({ fact_id: "F1", kind: "measured", value: 11.4, raw: "11.4", unit: "%", quote: "Water use fell by 11.4% (95% interval 3.1% to 19.7%) over 14 weeks.", source_id: "S1" });
+  for (const [args, code] of [
+    [["--source", "S1", "--find", "in", "--label", "x"], "fact_ambiguous"],
+    [["--source", "S1", "--find", "Bergen by lot", "--label", "x"], "fact_not_located"],
+    [["--source", "S1", "--find", "never written", "--label", "x"], "fact_not_located"],
+    [["--source", "S9", "--find", "fell by", "--label", "x"], "fact_not_located"],
+    [["--source", "S1", "--find", "fell by", "--label", "x", "--unit-expected", "kg"], "unit_mismatch"],
+    [["--source", "S1", "--find", "fell by", "--label", "Not A Label"], "unresolved_placeholder"],
+  ] as [string[], string][])
+    expect([args.join(" "), add(...args)]).toEqual([args.join(" "), expect.objectContaining({ code: 1, out: expect.stringContaining(code) })]);
+  expect(rows()).toHaveLength(1);
+  expect(add("--assumed", "130", "--unit", "litres", "--label", "use").out).toContain("needs --rationale");
+  expect(add("--assumed", "130", "--unit", "litres", "--rationale", "use without the filter", "--label", "use").out).toContain("F2 use: 130 litres (assumed)");
+  const quote = run("fact", "quote", "task", "--source", "S1", "--match", "may be smaller", "--label", "limit");
+  expect(quote.out).toContain('Q1 limit: "The effect may be smaller in houses." (S1, line 2)');
+  expect(run("fact", "quote", "task", "--source", "S1", "--match", "may be smaller", "--label", "cut", "--cut-from", "smaller", "--cut-to", "may")).toMatchObject({ code: 1, out: expect.stringContaining("quote_anchor_unresolved") });
+  expect(run("fact", "quote", "task", "--source", "S1", "--match", "may be smaller", "--label", "cut", "--cut-from", "may", "--cut-to", "houses").out).toContain('Q2 cut: "may be smaller in houses"');
+});
+
+test("derive calculates from rows exactly, puts together only what goes together, and the brief can forbid numbers of one's own", () => {
+  kept();
+  const add = (find: string, name: string, source = "S1") => run("fact", "add", "task", "--source", source, "--find", find, "--label", name);
+  add("interval", "low");
+  add("interval 3.1% to", "high");
+  add("We assigned", "households");
+  const derive = (formula: string, unit: string, name = "width") => run("fact", "derive", "task", "--formula", formula, "--unit", unit, "--label", name);
+  expect(derive("F2 - F1", "pp").out).toContain("F4 width: 16.6 pp (derived) = F2 - F1");
+  expect(rows()[3]).toMatchObject({ exact: "83/5", derived_from: ["F2", "F1"] });
+  expect(derive("F2 - F1", "%").out).toContain("incompatible_operands");
+  expect(derive("F2 + F3", "%").out).toContain("incompatible_operands");
+  expect(derive("F9 * 2", "%").out).toContain("F9 is no active row");
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief().replace("own calculations: allowed, marked", "own calculations: no, only their numbers"));
+  expect(derive("F2 / 2", "%", "half").out).toContain("derived_not_allowed");
+  write("report.src.md", "The interval is {{F4:width}} wide.");
+  expect(run("fact", "fill", "task", "report.src.md", "--out", "report.md").out).toContain("derived_not_allowed");
+});
+
+test("fill renders every placeholder, or writes nothing when one is wrong", () => {
+  kept();
+  facts();
+  run("fact", "add", "task", "--source", "S2", "--find", "cartridge", "--label", "cartridge");
+  run("fact", "quote", "task", "--source", "S1", "--match", "may be smaller", "--label", "limit");
+  write("report.src.md", '# Water\n\nUse fell by {{F1:saving}} in {{ F2:households }} homes; a cartridge costs {{F3:cartridge:value}} EUR. They write: {{Q1:limit}} And: "{{Q1:limit}}"\n');
+  const done = run("fact", "fill", "task", "report.src.md", "--out", "report.md");
+  expect(done.out).toContain("FILLED: 5 placeholders");
+  expect(readFileSync(join(dir, "report.md"), "utf8")).toBe('# Water\n\nUse fell by 11.4% in 212 homes; a cartridge costs 18.50 EUR. They write: "The effect may be smaller in houses." And: "The effect may be smaller in houses."\n');
+  run("fact", "retract", "task", "F2", "--reason", "wrong row");
+  for (const [source, code] of [
+    ["{{F7:saving}}", "the ledger has no F7"],
+    ["{{F1:savings}}", "pointer_label_mismatch"],
+    ["{{F2:households}}", "F2 was retracted"],
+    ["{{F1:saving}} %", "unit_duplicated"],
+    ["{{F1:saving:round}}", "is no placeholder"],
+    ["{{Q1:limit:value}}", "a quotation has no :value"],
+  ] as [string, string][]) {
+    write("other.src.md", `Text ${source} here.`);
+    const refused = run("fact", "fill", "task", "other.src.md", "--out", "other.md");
+    expect([source, refused.code, refused.out]).toEqual([source, 1, expect.stringContaining(code)]);
+    expect(existsSync(join(dir, "other.md"))).toBe(false);
+  }
+  write("other.src.md", "Fine {{F1:saving}}, wrong {{F7:x}}.");
+  expect(run("fact", "fill", "task", "other.src.md", "--out", "other.md").out).toContain("other.md was not written");
+  expect(Object.keys(json("task/fills.json"))).toEqual([join(dir, "report.md")]);
+  expect(run("fact", "fill", "task", "report.src.md", "--out", "report.src.md").code).toBe(2);
+});
+
+test("verify finds a value changed by hand, a typed number, an unbound quotation, a dropped bound, a changed source and brief", () => {
+  write("trial.md", `${trial}\nUp to 40% of homes had flats.\n`);
+  write("prices.csv", prices);
+  run("keep", "task", "trial.md", "prices.csv");
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief());
+  facts();
+  run("fact", "add", "task", "--source", "S1", "--find", "Up to", "--label", "flats");
+  run("fact", "add", "task", "--source", "S2", "--find", "cartridge", "--label", "cartridge");
+  const verify = (file = "report.md") => run("fact", "verify", "task", file);
+  filled("Use fell by {{F1:saving}} in {{F2:households}} homes, and {{F3:flats:q}} of them were flats. A cartridge costs {{F4:cartridge:value}} EUR, published 3 March 2026.");
+  expect(verify()).toMatchObject({ code: 0, out: expect.stringContaining("VERIFIED: 4 filled") });
+  expect(json("task/fidelity-defects.json")).toMatchObject({ record_kind: "fidelity", artifact_sha256: new Bun.CryptoHasher("sha256").update(readFileSync(join(dir, "report.md"))).digest("hex"), counts: { blocker: 0, major: 0, minor: 0 } });
+  const codes = () => (json("task/fidelity-defects.json").defects as { code: string }[]).map(({ code }) => code);
+  write("report.md", readFileSync(join(dir, "report.md"), "utf8").replace("11.4%", "11.5%"));
+  expect(verify().code).toBe(1);
+  expect(codes()).toEqual(["value_mismatch", "untraceable_number"]);
+  filled('Use fell by {{F1:saving}} in 212 homes, and {{F3:flats}} of them were flats. They say "the effect may be smaller in houses" [S1]. It fell by {{F1:saving:value}} kg.');
+  verify();
+  expect(codes().sort()).toEqual(["qualifier_dropped", "quote_unbound", "unit_mismatch", "untraceable_number"]);
+  filled("Use fell by {{F1:saving:value}} in {{F2:households}} homes; a cartridge costs {{F4:cartridge:value}}.");
+  verify();
+  expect(json("task/fidelity-defects.json").defects).toEqual([expect.objectContaining({ code: "unit_unbound", severity: "minor" })]);
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief("28 December 2026"));
+  verify();
+  expect(codes()).toContain("brief_changed");
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief());
+  write("trial.md", `${trial}\nA later line.\n`);
+  run("keep", "task", "--replace", "trial.md");
+  expect(verify().out).toContain("snapshot_hash_mismatch");
+  write("left.md", "Use fell by {{F1:saving}}.");
+  expect(verify("left.md").out).toContain("unresolved_placeholder");
+});
+
+test("a page whose conversion changed a number is told at keep, and neither fact add nor check takes that number", () => {
+  const page = "<html><body><p>Use fell by 12<sup>3</sup> percent in 2025.</p><table><tr><td>1,200</td><td>3,400</td></tr></table><p>See <a href=\"https://example.org/r/2019\">the 2019 report</a>.</p></body></html>";
+  write("page.html", page);
+  write("glued.md", "Use fell by 123 percent in 2025.\n\n| 1,2003,400 |\n\nSee [the 2019 report](https://example.org/r/2019).\n");
+  const kept = run("keep", "task", "page.html", "--text", "glued.md");
+  expect(kept.out).toContain("the conversion of the page changed 3 numbers (sources/S1/conversion.json): 123 on line 1, 1,2003 on line 2, 400 on line 2");
+  expect(json("task/sources/S1/conversion.json")).toMatchObject({ record_kind: "source_conversion", altered: [{ number: "123", line: 1 }, { number: "1,2003", line: 2 }, { number: "400", line: 2 }], lost: ["12", "3", "1,200", "3,400"] });
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief());
+  expect(run("fact", "add", "task", "--source", "S1", "--find", "Use fell by", "--label", "use")).toMatchObject({ code: 1, out: expect.stringContaining("conversion_altered_number (blocker): S1, line 1: 123") });
+  expect(check("Use fell by 123 percent [S1].").out).toContain("conversion of S1 changed a number of the page (conversion_altered_number");
+  expect(run("probe", "page.html", "glued.md")).toMatchObject({ code: 1, out: expect.stringContaining("ALTERED: 3 numbers") });
+  write("verified.md", "Use fell by 12^3 percent in 2025.\n\n| 1,200 | 3,400 |\n\nSee [the 2019 report](https://example.org/r/2019).\n");
+  expect(run("probe", "page.html", "verified.md").code).toBe(0);
+  expect(run("keep", "task", "page.html", "--text", "verified.md", "--replace").out).not.toContain("changed");
+  expect(run("fact", "add", "task", "--source", "S1", "--find", "Use fell by", "--label", "use").out).toContain("F1 use: 12");
+  // The text this program makes of a page keeps a raised digit apart, and cells apart.
+  write("own.html", page);
+  run("keep", "task", "own.html");
+  expect(json("task/sources/S2/conversion.json").altered).toEqual([]);
+});
+
+test("a report goes out only after its numbers and quotations were filled from the ledger", () => {
+  kept();
+  write("report.md", "Water use fell by 11.4% in 212 households [S1].");
+  run("check", "task", "report.md");
+  write("answer.txt", "1 same\n");
+  run("read", "task", "report.md", "--by", "reader", "answer.txt");
+  const typed = run("handover", "task", "report.md");
+  expect([typed.code, typed.out]).toEqual([1, expect.stringContaining("2 fidelity defects (untraceable_number)")]);
+  expect(typed.out).toContain("come from the ledger: fact add, fact quote, then fact fill");
+  expect(run("check", "task", "report.md").out).toContain("The numbers and quotations of a report come from the ledger");
+  facts();
+  filled("Water use fell by {{F1:saving}} in {{F2:households}} households [S1].");
+  run("read", "task", "report.md", "--by", "reader", "answer.txt");
+  expect(run("handover", "task", "report.md").code).toBe(0);
+  expect(json("task/handover.json").fidelity).toMatchObject({ filled: 2, blocker: 0, major: 0 });
 });

@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.30-2: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.30-3: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -113,6 +113,7 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/ultimate-browsing <request>` | gets pages that block programs: a fetch chain with browser fingerprints, dated archive copies and readers for platforms |
 | `/visualize <request>` | builds one offline HTML chart or table, checked light and dark at two widths, with bars held against their numbers |
 | `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
+| `/threads <request>` | works with several of your other sessions at once: one message to each, a wait for every answer, one line per session. Without a request it is a menu to write to, stop, close or archive one |
 | `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
 | `/refactor <target>` | restructures code in small steps, each checked by tests |
 | `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour; a needless test goes only with a proof |
@@ -125,7 +126,11 @@ Procedures the agent follows when a request fits, or when you type the command. 
 The other built-in skills are commands as well: `/plan-work`, `/verify-work`, `/debugging`, `/large-research`, `/code-review`, `/dag-library`.
 Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 
-- **`/bug-report`** writes a problem report to a file on this computer after showing it to you. Nothing is sent.
+- **`/bug`** writes a problem report to a file on this computer after showing it to you. Nothing is sent.
+- **Settings by request.** Ask for a change, for example "no more than three helpers at once": the agent proposes it, you confirm it on the screen,
+  and `/settings-revert` takes it back. Only listed settings can be changed this way, never permissions, trust, programs or where data goes.
+- **`/agreements`** keeps what you agreed with the agent and tells when it was
+  broken three times.
 - **`models.exclude`** names models that numaru never picks, by name or pattern.
 - **Commits made with the git skill end with the line "Made with numaru" and a link.** Change it with `{"skills":{"commitFooter":"..."}}`; an
   empty text adds none. Author and committer are always you.
@@ -178,12 +183,13 @@ The agent can work with your other open sessions through its `thread_...` tools.
 called docs whether it is done" or "open a second session for the tests and tell it to start".
 
 - **Read and write.** It sees which sessions are open, reads what was said there, and sends messages. An idle session starts on a
-  message at once; a busy one takes it into the running turn; a closed one gets it at its next start, within a day. While you
+  message at once; a busy one takes it into the running turn; a closed one that had no terminal is started again
+  for it (`thread.wake`), one that had a terminal gets it when you open it, within a day. While you
   are writing something in a terminal, messages for that session wait until you have sent or deleted it. It can wait until
   the other session is done and then read the answer.
-- **Change.** It can interrupt a session, rename it, and switch its model or thinking level, also of one in another terminal.
+- **Change.** It can interrupt a session together with the background work of its turn, take back a message nobody has read yet, rename a session, and switch its model or thinking level, also of one in another terminal.
 - **Sessions without a terminal.** A session the agent opens this way runs on when yours ends, closes after 15 idle minutes,
-  and can be continued with `nmr --session <id>`. It does not inherit `--yolo`. A question it asks is taken back after ten minutes.
+  starts again when a message comes, may work in a git worktree of its own, and can be continued with `nmr --session <id>`. It does not inherit `--yolo`. A question it asks is taken back after ten minutes.
 - **Chats.** A session can be bound to a chat thread. numaru contains no connection to a chat platform; a program of yours
   carries the texts with `nmr thread`.
 

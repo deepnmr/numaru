@@ -17,6 +17,24 @@ export const inputsVariable = "NUMARU_MEMORY_INPUTS";
 /** The file that says the limits were in force: the engine goes on, with a warning only, when a layer does not load. */
 export const guardVariable = "NUMARU_MEMORY_GUARD";
 export const guardFile = (message: string) => join(dirname(message), "limits-in-force");
+/** A new value for each attempt, which the supervisor reports with its outcome: the proof of one attempt is no proof of another. */
+export const proofVariable = "NUMARU_MEMORY_PROOF";
+
+// The engine's write tool makes files that the owner can write, under the umask of the supervisor (0600), and has no
+// way to change a mode: a job without its limits cannot make a file of mode 0400, even when it learned the value.
+const proofMode = 0o400;
+export function showLimits(file: string, proof: string): void {
+  writeFileSync(file, proof, { mode: proofMode, flag: "wx" });
+}
+export function limitsShown(file: string, proof: unknown): boolean {
+  try {
+    const info = lstatSync(file);
+    if (!info.isFile() || info.nlink !== 1 || (process.platform !== "win32" && (info.mode & 0o777) !== proofMode)) return false;
+    return typeof proof === "string" && proof.length > 0 && readFileSync(file, "utf8") === proof;
+  } catch {
+    return false;
+  }
+}
 
 const own = ["list_files", "search_files", "revert_file", "delete_file"];
 export const jobTools = ["read", "edit", "write", ...own];
@@ -136,5 +154,5 @@ export function confine(api: Api, env: NodeJS.ProcessEnv = process.env): void {
     return `Deleted ${path}.`;
   });
   // Last: whatever failed above must not count as a limit.
-  if (env[guardVariable]) writeFileSync(env[guardVariable], "", { mode: 0o600 });
+  if (env[guardVariable]) showLimits(env[guardVariable], env[proofVariable] ?? "");
 }

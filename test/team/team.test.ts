@@ -303,3 +303,27 @@ test("a member whose process was put to rest is idle: it is not waited for, and 
   expect(played.length).toBe(before + 1);
   await call("team_delete", { team_run_id: id });
 });
+
+test("a cancelled call does not wait for the list or the mailbox that another process holds", async () => {
+  const { fake, call, create } = await lead();
+  const id = await create();
+  const sleeper = Bun.spawn(["sleep", "30"]);
+  const held = () => `${sleeper.pid} 00000000-0000-4000-8000-000000000000 ${birthOf(sleeper.pid)} ${Date.now()}`;
+  const cwd = join(fake.home, ".numaru", "teams", id);
+  process.env[memberVariable] = JSON.stringify({ dir: cwd, name: "ana", members: ["ana", "bo"] });
+  const member = createFake(teamMember);
+  try {
+    writeFileSync(join(cwd, ".tasks.lock"), held());
+    const began = Date.now();
+    expect(text(await fake.call("task_create", { team_run_id: id, subject: "s", description: "d" }, AbortSignal.abort()))).toContain("The call was cancelled while it waited");
+    mkdirSync(join(cwd, "inbox", "bo"), { recursive: true });
+    writeFileSync(join(cwd, "inbox", "bo", ".lock"), held());
+    expect(text(await member.call("task_send", { to: "bo", message: "x" }, AbortSignal.abort()))).toContain("The call was cancelled while it waited");
+    expect(Date.now() - began).toBeLessThan(1000);
+    expect((await call("task_list", { team_run_id: id })).text).toStartWith("0 task(s)");
+  } finally {
+    sleeper.kill();
+    delete process.env[memberVariable];
+    member.dispose();
+  }
+});

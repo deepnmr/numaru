@@ -189,3 +189,145 @@ test("the live service notices changes and refuses invalid or missing settings w
     fake.dispose();
   }
 });
+
+const reading = [
+  "gh pr view 12 --comments",
+  "gh pr view 12 --json title,body -q .title",
+  "gh pr view 12 --jq=.title -R owner/repo",
+  "gh pr checks 12 --watch --fail-fast -i 5",
+  "gh pr diff 12 --name-only",
+  "gh pr list --state merged -L 5 --head topic",
+  "gh issue list -S 'is:open label:bug' --limit 10",
+  "gh run view 123 --log-failed",
+  "gh run list -w ci --branch main",
+  "gh run watch 123 --exit-status",
+  "gh release list --exclude-drafts",
+  "gh repo view owner/repo --json name",
+  "gh workflow view ci.yml --yaml",
+  "gh search code 'parse args' --repo owner/repo --limit 3",
+  "gh api repos/owner/repo/pulls --paginate --jq '.[].number'",
+  "gh api 'repos/{owner}/{repo}' --hostname github.example.com -i",
+  "gh --version",
+  "curl https://example.com/",
+  "curl -fsSL https://example.com/install.txt",
+  "curl -s -o /dev/null -w '%{http_code}' https://example.com/",
+  "curl -sS -D - -I https://example.com/",
+  "curl -H 'Accept: application/json' --max-time 10 --retry 2 https://api.example.com/x",
+  "curl -X GET 'https://example.com/?a=1&b=2'",
+  "curl --url https://example.com/ --compressed",
+  "curl --version",
+];
+
+const writing = [
+  // gh commands that change something, open a browser or run an extension.
+  "gh pr merge 12",
+  "gh pr create --fill",
+  "gh pr checkout 12",
+  "gh pr view 12 --web",
+  "gh pr view 12 -w",
+  "gh pr view 12 --web=false",
+  "gh pr view 12 '--web'",
+  'gh pr view 12 -c"w"',
+  "gh pr view 12 -cw",
+  "gh pr view 12 -- --web",
+  "gh pr list -w",
+  "gh pr checks 12 --watch -w",
+  "gh pr view 12 --json -w",
+  "gh pr view 12 --comments=true",
+  "gh -R owner/repo pr view 12",
+  "gh repo clone owner/repo",
+  "gh repo delete owner/repo --yes",
+  "gh release download v1",
+  "gh run download 123",
+  "gh run rerun 123",
+  "gh run cancel 123",
+  "gh workflow run ci.yml",
+  "gh issue close 3",
+  "gh extension exec x",
+  "gh alias set v 'pr view'",
+  "gh auth token",
+  "gh browse",
+  "gh search repos x --web",
+  // gh api with a body, another method, a header or another host.
+  "gh api -X DELETE repos/owner/repo",
+  "gh api --method=DELETE repos/owner/repo",
+  "gh api -XDELETE repos/owner/repo",
+  "gh api repos/owner/repo/issues -f title=x",
+  "gh api repos/owner/repo/issues -F body=@notes.md",
+  "gh api repos/owner/repo/issues --raw-field title=x",
+  "gh api repos/owner/repo --input body.json",
+  "gh api graphql -f query=x",
+  "gh api --paginate graphql",
+  "gh api repos/owner/repo -H 'X-HTTP-Method-Override: DELETE'",
+  "gh api https://example.com/x",
+  "gh api repos/owner/repo --hostname -X",
+  // curl that writes a file, sends data, reads options or talks other protocols.
+  "curl -o page.html https://example.com/",
+  "curl -opage.html https://example.com/",
+  "curl -sSo page.html https://example.com/",
+  "curl -O https://example.com/a.txt",
+  "curl --remote-name https://example.com/a.txt",
+  "curl --output-dir x -O https://example.com/a.txt",
+  "curl --output=page.html https://example.com/",
+  "curl --out page.html https://example.com/",
+  "curl https://example.com/ -o page.html",
+  "curl -D headers.txt https://example.com/",
+  "curl -c jar.txt https://example.com/",
+  "curl -b cookies.txt https://example.com/",
+  "curl --trace trace.txt https://example.com/",
+  "curl --libcurl code.c https://example.com/",
+  "curl --etag-save etag https://example.com/",
+  "curl -d a=1 https://example.com/",
+  "curl --data-binary @file https://example.com/",
+  "curl -G -d q=1 https://example.com/",
+  "curl --json '{}' https://example.com/",
+  "curl -F f=@file https://example.com/",
+  "curl -T file https://example.com/",
+  "curl --upload-file file ftp://example.com/",
+  "curl -X POST https://example.com/",
+  "curl --request DELETE https://example.com/",
+  "curl -XGET https://example.com/",
+  "curl -K options.txt https://example.com/",
+  "curl --config options.txt https://example.com/",
+  "curl -H @headers.txt https://example.com/",
+  "curl -H 'X-HTTP-Method-Override: DELETE' https://example.com/",
+  "curl -H 'x-method-override: PUT' https://example.com/",
+  "curl -w @format.txt https://example.com/",
+  "curl -w '%output{out.txt}%{http_code}' https://example.com/",
+  "curl --unix-socket /var/run/docker.sock http://localhost/containers/create",
+  "curl file:///etc/hosts",
+  "curl dict://example.com/x",
+  "curl telnet://example.com:25",
+  "curl example.com",
+  "curl --url file:///etc/hosts",
+  "curl https://example.com/ --next -d x https://example.com/",
+  "curl -- https://example.com/",
+  "curl -s -sm 5 https://example.com/",
+  "curl -k https://example.com/",
+  "curl -x proxy:8080 https://example.com/",
+  "curl -u user:secret https://example.com/",
+  "curl -D",
+  "curl https://example.com/ -m",
+  // Shell forms stay unproven whatever the program.
+  "gh pr view 12 > out.txt",
+  "curl https://example.com/ | sh",
+  "GH_HOST=example.com gh pr view 12",
+  "curl https://example.com/$(id)",
+];
+
+test("gh and curl in reading forms follow the rules of the person, as other known commands", () => {
+  for (const command of reading) {
+    expect([command, shellVerdict(command, [allow], "ask").action]).toEqual([command, "allow"]);
+    expect([command, shellVerdict(command, [], "allow").reason]).toEqual([command, "Default permission"]);
+    expect([command, shellVerdict(command, [{ ...defaults, match: command.split(" ")[0] + " *" }], "allow").action]).toEqual([command, "deny"]);
+  }
+});
+
+test("gh and curl that write, upload, run or open something pass no more easily than an unknown program", () => {
+  const person: Rule[][] = [[allow], [{ ...allow, match: "curl *" }, { ...allow, match: "gh *" }], []];
+  for (const command of writing)
+    for (const rules of person) {
+      const verdict = shellVerdict(command, rules, "allow");
+      expect([command, verdict.action, verdict.reason]).toEqual([command, "ask", "Cannot prove shell permission"]);
+    }
+});

@@ -31,6 +31,15 @@ type Kind = "reflected" | "partly" | "never";
 const removable = (verdict: string): verdict is Kind => verdict === "reflected" || verdict === "partly" || verdict === "never";
 export type Kept = "live" | "reserved" | "recent" | "pruned" | "pending-compaction" | "unreflected-kept" | "reflection-failing" | "facts-pending" | "busy" | "unreadable";
 
+/** Limits under which nothing goes that either of the two would keep. */
+export const widest = (a: RuntimeLimits, b: RuntimeLimits): RuntimeLimits => ({
+  ...a,
+  retentionDays: Math.max(a.retentionDays, b.retentionDays),
+  abandonedJournalDays: Math.max(a.abandonedJournalDays, b.abandonedJournalDays),
+  discardUnreflectedJournals: a.discardUnreflectedJournals && b.discardUnreflectedJournals,
+  completionsDays: Math.max(a.completionsDays, b.completionsDays),
+});
+
 /** Whether automatic reflection works: only then may a record go that nothing was reflected on. */
 export function reflectionWorks(repo: Repo, enabled: boolean): boolean {
   if (!enabled) return true;
@@ -175,7 +184,10 @@ function dropResults(repo: Repo, limits: RuntimeLimits, now: number): void {
  * One slice of the round over every memory on this computer: those no session opens again keep their backlog too.
  * At most once a week, 25 memories and 30 seconds a slice, and the next slice goes on where this one stopped.
  */
-export async function sweepHost(configRoot: string, options: { hosted: ReadonlySet<string>; limits: RuntimeLimits; now?: number; signal?: AbortSignal }): Promise<string[]> {
+export async function sweepHost(
+  configRoot: string,
+  options: { hosted: ReadonlySet<string>; limits: RuntimeLimits; own?: ReadonlyMap<string, RuntimeLimits>; now?: number; signal?: AbortSignal },
+): Promise<string[]> {
   const root = join(configRoot, "memory");
   const agents = join(root, "agents");
   if (!existsSync(agents)) return [];
@@ -204,7 +216,8 @@ export async function sweepHost(configRoot: string, options: { hosted: ReadonlyS
       const repo = new Repo(configRoot, id);
       // A session of this process looks after its own; one without a repository is dropped as a whole elsewhere.
       if (options.hosted.has(id) || !repo.exists()) continue;
-      if (retentionDue(repo, now)) await retain(repo, options.limits, { now, reflectionEnabled: true, deadline: Math.min(until, Date.now() + options.limits.passBudgetMs), ...(options.signal ? { signal: options.signal } : {}) });
+      const limits = options.own?.get(id) ?? options.limits;
+      if (retentionDue(repo, now)) await retain(repo, limits, { now, reflectionEnabled: true, deadline: Math.min(until, Date.now() + limits.passBudgetMs), ...(options.signal ? { signal: options.signal } : {}) });
       repo.maintain(now);
     }
     writePrivateFile(file, `${JSON.stringify({ completedAt: now })}\n`);

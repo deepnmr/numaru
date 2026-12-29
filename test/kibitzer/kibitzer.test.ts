@@ -273,3 +273,37 @@ test("what the judge sees has shorter keys masked too", async () => {
   expect(seen.turns[0]).toContain("[masked:key]");
   expect(seen.turns[0]).not.toContain(key);
 });
+
+test("a model the engine would not open gives way to the next one in the same wake, and stays out", async () => {
+  const chain = [
+    { provider: "fake", id: "gone" },
+    { provider: "fake", id: "here" },
+  ];
+  const models = { name: "models", setup: (_api: unknown, shared: { provide(name: string, service: unknown): void }) => shared.provide("models", { chain: () => chain }) };
+  const started: string[] = [];
+  const turns: string[] = [];
+  const feature = createKibitzer((options) => {
+    started.push(options.model?.id ?? "");
+    const unavailable = options.model?.id === "gone";
+    return {
+      turn: async (message) => (turns.push(`${options.model?.id}: ${message.slice(0, 20)}`), unavailable ? { error: "The resident opened fake/main instead of fake/gone.", tokens: 0, unavailable } : { error: undefined, tokens: 30_000 }),
+      steer() {},
+      abort() {},
+      close() {},
+    };
+  });
+  fake = createFake(models as never, memory, feature);
+  fake.models = [...chain, { provider: "fake", id: "main" }] as never;
+  const notes = fake.shared.service<MemoryService>("memory");
+  notes.save({ name: "alpha-note", description: "alpha subsystem trouble", body: "x" });
+  notes.save({ name: "beta-note", description: "beta subsystem trouble", body: "x" });
+  await fake.fire("before_agent_start", { prompt: "alpha note", systemPrompt: "" });
+  await Bun.sleep(15);
+  expect(started).toEqual(["gone", "here"]);
+  expect(turns[0]!.slice(6)).toBe(turns[1]!.slice(6));
+  // The full conversation hands over to a new resident, which starts on the model that answered.
+  await fake.fire("before_agent_start", { prompt: "beta note", systemPrompt: "" });
+  await Bun.sleep(15);
+  expect(started).toEqual(["gone", "here", "here"]);
+  expect(fake.notes.filter(({ type }) => type === "warning")).toEqual([]);
+});

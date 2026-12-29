@@ -42,7 +42,7 @@ export default async function lockNeedsProof(world) {
 		// Written now, so that the process is older than its lock.
 		leave(text, 0);
 		const refused = await save("third-note");
-		check(refused.includes(`Process ${owner.pid} has held`), `the owner is named: ${refused}`);
+		check(refused.includes(`Process ${owner.pid} (sleep) has held`), `the owner is named: ${refused}`);
 		equal(readFileSync(lock, "utf8"), text, "the owner keeps its lock");
 		equal(saved(), 2, "nothing was written meanwhile");
 	} finally {

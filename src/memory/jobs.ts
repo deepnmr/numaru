@@ -1,6 +1,6 @@
 // The processes behind the background jobs: another nmr with one task, few tools, and a time limit.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Api, FeatureModule, ModelRef } from "../contract.ts";
@@ -9,14 +9,18 @@ import { launchInvocation, memoryRole } from "../core/launch.ts";
 import { writePrivateFile } from "../core/private-files.ts";
 import { baseVariable, confine, guardFile, guardVariable, inputsVariable, jobTools, kindVariable, messageVariable, withoutCredentials } from "./confine.ts";
 import { MemoryError } from "./files.ts";
-import { parseFact } from "./facts.ts";
+import { parseRecord, recordLimits } from "./agreements.ts";
+import { parseFact, type Payload } from "./facts.ts";
 import { factsPersona } from "./prompts.ts";
 import type { Kind } from "./screen.ts";
 
 export const graceMs = 5000;
 const outputVariable = "NUMARU_MEMORY_OUT";
+const inputVariable = "NUMARU_MEMORY_IN";
 /** Left by a fact extraction that ended itself after a call was refused twice. */
 export const endedFile = (output: string) => `${output}.ended`;
+/** Where a fact extraction keeps the agreements it recorded. */
+export const agreementsFile = (output: string) => `${output}.agreements`;
 /** Failures that another model may not have. */
 export const blockedPattern =
   "\\b(?:401|402|403|408|429|5\\d\\d)\\b|rate.?limit|usage.?limit|quota|overloaded|unavailable|unauthori[sz]ed|api key|not found|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|connection";
@@ -38,9 +42,11 @@ export const runFacts: RunFacts = ({ dir, input, output, model, deadlineMs, sign
   const persona = join(dir, "instructions.md");
   writePrivateFile(persona, factsPersona);
   const { command, args, env } = launchInvocation("off", process.argv, ["--no-session"]);
-  const child = spawn(command, [...args, ...common, "--offline", "--tools", "record_fact", "--system-prompt", persona, ...modelFlag(model), `@${input}`], {
+  // Agreements are counted only when the payload brings them.
+  const tools = (JSON.parse(readFileSync(input, "utf8")) as Payload).agreements === undefined ? "record_fact" : "record_fact,record_agreement";
+  const child = spawn(command, [...args, ...common, "--offline", "--tools", tools, "--system-prompt", persona, ...modelFlag(model), `@${input}`], {
     cwd: dir,
-    env: { ...withoutCredentials(env), [memoryRole]: "facts", [outputVariable]: output },
+    env: { ...withoutCredentials(env), [memoryRole]: "facts", [outputVariable]: output, [inputVariable]: input },
     stdio: ["ignore", "ignore", "pipe"],
     shell: false,
   });
@@ -236,6 +242,20 @@ export const memoryJob: FeatureModule = {
     let ended = false;
     // A model that sends a refused call again would send it until the time limit.
     const refused = new Set<string>();
+    const output = process.env[outputVariable] ?? "";
+    const refuse = (args: unknown, reason: string, abort: () => void) => {
+      const call = JSON.stringify(args, (_key, value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value));
+      if (!refused.has(call)) {
+        refused.add(call);
+        return textResult(`Not kept: ${reason} Correct this call or leave it out; the same call is not taken.`, undefined, true);
+      }
+      ended = true;
+      // The engine counts the stop as a failure; this file says that it was meant.
+      writeFileSync(endedFile(output), "", { mode: 0o600 });
+      abort();
+      return textResult(`Not kept: ${reason} This same call was refused before, so the run ends here; what was kept so far stays.`, undefined, true);
+    };
+    const over = () => textResult("This run has ended; call nothing more.", undefined, true);
     api.registerTool({
       name: "record_fact",
       description: "Keep one lasting fact from the conversations in the message.",
@@ -256,22 +276,54 @@ export const memoryJob: FeatureModule = {
         },
       },
       async execute(args, context) {
-        if (ended) return textResult("This run has ended; call record_fact no more.", undefined, true);
+        if (ended) return over();
         try {
-          appendFileSync(process.env[outputVariable] ?? "", `${JSON.stringify(parseFact(args))}\n`, { mode: 0o600 });
+          appendFileSync(output, `${JSON.stringify(parseFact(args))}\n`, { mode: 0o600 });
           return textResult(`Kept (${++count}).`);
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          const call = JSON.stringify(args, (_key, value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value));
-          if (!refused.has(call)) {
-            refused.add(call);
-            return textResult(`Not kept: ${reason} Correct this call or leave the fact out; the same call is not taken.`, undefined, true);
-          }
-          ended = true;
-          // The engine counts the stop as a failure; this file says that it was meant.
-          writeFileSync(endedFile(process.env[outputVariable] ?? ""), "", { mode: 0o600 });
-          context.session.abort();
-          return textResult(`Not kept: ${reason} This same call was refused before, so the run ends here; the facts kept so far stay.`, undefined, true);
+          return refuse(args, error instanceof Error ? error.message : String(error), () => context.session.abort());
+        }
+      },
+    });
+    let payload: Payload | undefined;
+    let agreements = { count: 0, bytes: 0 };
+    api.registerTool({
+      name: "record_agreement",
+      description: "Record that the person stated a new standing rule of how the agent works, or corrected the agent again where an agreement of the payload already says so.",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        required: ["action", "date", "source"],
+        properties: {
+          action: { type: "string", enum: ["new", "reaffirm"] },
+          id: { type: "string", description: "For reaffirm: the id of the agreement in the payload" },
+          applies: { type: "string", enum: ["global", "project"], description: "For new" },
+          text: { type: "string", description: "The rule, one imperative sentence of at most 240 characters" },
+          date: { type: "string", description: "YYYY-MM-DD" },
+          source: {
+            type: "object",
+            additionalProperties: false,
+            required: ["sessionId", "messageId"],
+            properties: {
+              sessionId: { type: "string", description: "conversation of the entry with the person's correction" },
+              messageId: { type: "string", description: "message of that request of the person" },
+            },
+          },
+        },
+      },
+      async execute(args, context) {
+        if (ended) return over();
+        try {
+          payload ??= JSON.parse(readFileSync(process.env[inputVariable] ?? "", "utf8")) as Payload;
+          if (!payload.agreements) throw new Error("agreements are turned off.");
+          const record = parseRecord(args, payload, new Set(payload.agreements.map((item) => item.id)));
+          const line = `${JSON.stringify(record)}\n`;
+          if (agreements.count >= recordLimits.count || agreements.bytes + Buffer.byteLength(line) > recordLimits.bytes) throw new Error(`one run records at most ${recordLimits.count} agreements.`);
+          appendFileSync(agreementsFile(output), line, { mode: 0o600 });
+          agreements = { count: agreements.count + 1, bytes: agreements.bytes + Buffer.byteLength(line) };
+          return textResult(`Recorded (${agreements.count}).`);
+        } catch (error) {
+          return refuse(args, error instanceof Error ? error.message : String(error), () => context.session.abort());
         }
       },
     });

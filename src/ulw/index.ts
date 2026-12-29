@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Context, FeatureModule, ModelRef, Session } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { isRecord, readPrivateText } from "../core/private-files.ts";
 import { refused } from "../core/refusal.ts";
@@ -66,6 +67,18 @@ const criteria = { type: "array", minItems: 1, maxItems: 30, items: criterion };
 export function rulesFor(model: ModelRef | undefined): "default" | "gpt" {
   const name = model ? model.id.slice(model.id.lastIndexOf("/") + 1).toLowerCase() : "";
   return name.includes("gpt") || /^deepseek-(?:v4(?:[.-]1|p1)-)?flash(?:$|[-:@])/.test(name) ? "gpt" : "default";
+}
+
+/** How far the ulw-loop run of a session is, for the panel. Service name "ulwRun". */
+export interface UlwRunState {
+  goals: number;
+  complete: number;
+  /** Success criteria that have no passing proof yet. */
+  open: number;
+  /** The goal at work, if one is. */
+  working?: string;
+  /** A goal can still be worked on without the user. */
+  runnable: boolean;
 }
 
 export const ulw: FeatureModule = {
@@ -225,6 +238,22 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       continues: () => quietly(() => decide(api.context().session)) !== undefined,
     });
 
+    shared.provide("ulwRun", {
+      current(): UlwRunState | undefined {
+        const plan = quietly(() => loopOf(api.context().session).load());
+        if (!plan) return undefined;
+        const goals = plan.goals.filter((goal) => goal.steering !== "superseded");
+        const working = goals.find((goal) => goal.status === "in_progress");
+        return {
+          goals: goals.length,
+          complete: goals.filter((goal) => goal.status === "complete").length,
+          open: goals.flatMap((goal) => goal.criteria).filter((criterion) => criterion.status !== "pass").length,
+          ...(working ? { working: working.title } : {}),
+          runnable: runnable(plan),
+        };
+      },
+    });
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     let shown = false;
     const footer = (context: Context) => {
@@ -321,9 +350,9 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       context.session.sendMessage({ type: "ulw-continue", text: open.message, display: false }, { triggerTurn: true });
     });
 
-    const answer = async (run: () => Promise<unknown>) => {
+    const answer = async (signal: AbortSignal | undefined, run: () => Promise<unknown>) => {
       try {
-        const value = await run();
+        const value = await withCallSignal(signal, run);
         return textResult(JSON.stringify(value, null, 1), value);
       } catch (error) {
         if (error instanceof UlwError) return textResult(`${error.code}: ${error.message}`, { code: error.code }, true);
@@ -392,7 +421,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
           successCriteria: criteria,
         },
       },
-      execute: (args, context) => answer(() => loopOf(context.session).run(String(args.op), args)),
+      execute: (args, context) => answer(context.signal, () => loopOf(context.session).run(String(args.op), args)),
     });
     api.registerTool({
       name: "ulw_work",
@@ -411,7 +440,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
         },
       },
       execute: (args, context) =>
-        answer(async () => {
+        answer(context.signal, async () => {
           const works = worksOf(context.session);
           const note = typeof args.text === "string" ? args.text : undefined;
           switch (args.op) {

@@ -286,10 +286,10 @@ test("a store of a newer numaru is used only when it says so", async () => {
   ok(await send(w.store, agent("a"), "b"));
   expect(await w.store.read((tx) => tx.one("SELECT value FROM meta WHERE key = 'reader_floor'"))).toEqual({ value: "1" });
   await w.store.write((tx) => tx.all("PRAGMA user_version = 9"));
-  await w.store.write((tx) => tx.run("UPDATE meta SET value = '3' WHERE key = 'reader_floor'"));
+  await w.store.write((tx) => tx.run("UPDATE meta SET value = '5' WHERE key = 'reader_floor'"));
   const older = openStore(w.dir);
   await expect(older.read((tx) => tx.one("SELECT 1 AS yes"))).rejects.toThrow("newer numaru");
-  await w.store.write((tx) => tx.run("UPDATE meta SET value = '2' WHERE key = 'reader_floor'"));
+  await w.store.write((tx) => tx.run("UPDATE meta SET value = '4' WHERE key = 'reader_floor'"));
   expect(await older.read((tx) => tx.one("SELECT count(*) AS n FROM messages")?.n)).toBe(1);
   older.close();
 });

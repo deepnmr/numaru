@@ -73,6 +73,10 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       let carried = "";
       let wakes = 0;
       let failures = 0;
+      /** Models the engine did not open when a resident asked for them, and the one the resident runs. */
+      const refused = new Set<string>();
+      let used: ModelRef | undefined;
+      const keyOf = (model: ModelRef | undefined) => (model ? `${model.provider}/${model.id}` : "");
       let last: { at: string; failed: boolean } | undefined;
       let retryAt = 0;
       let told = false;
@@ -267,9 +271,11 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           carried = "";
           wakes++;
           const first = resident === undefined;
-          const model = chain[failures % chain.length];
+          const open = chain.filter((model) => !refused.has(keyOf(model)));
+          const ladder = open.length > 0 ? open : chain;
+          let model = resident ? used : ladder[failures % ladder.length];
           resident ??= start({ cwd: session.cwd(), model, instructions, answer });
-          const active = resident;
+          let active = resident;
           const current = {
             accepted: [] as Nudge[],
             calls: 0,
@@ -290,7 +296,22 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           };
           turn = current;
           current.arm();
-          const result = await active.turn(show(first, events, batch));
+          const message = show(first, events, batch);
+          let result = await active.turn(message);
+          // The same wake goes on with the next candidate. One the engine would not open stays out for the session,
+          // unless all were refused: then the whole chain is tried again, so the failure is told and not hidden.
+          const tried = new Set([keyOf(model)]);
+          while (result.unavailable && !stopped.signal.aborted) {
+            refused.add(keyOf(model));
+            const candidate = ladder.find((item) => !tried.has(keyOf(item)));
+            if (!candidate) break;
+            tried.add(keyOf(candidate));
+            dismiss();
+            model = candidate;
+            resident = active = start({ cwd: session.cwd(), model, instructions, answer });
+            result = await active.turn(message);
+          }
+          if (!result.unavailable) used = model;
           clearTimeout(timer);
           turn = undefined;
           if (stopped.signal.aborted) return;

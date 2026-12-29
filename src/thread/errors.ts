@@ -93,6 +93,8 @@ export class Refusal extends Error {
 }
 /** Another process kept the write lock past the limit; nothing was changed. */
 export class LockWait extends Error {}
+/** The call was cancelled while it waited for the write lock; nothing was changed. */
+export class CancelledWait extends LockWait {}
 
 /** Turns what a call threw into an answer. */
 export async function answer<T>(work: () => Promise<T>): Promise<T | Failure> {
@@ -100,6 +102,7 @@ export async function answer<T>(work: () => Promise<T>): Promise<T | Failure> {
     return await work();
   } catch (error) {
     if (error instanceof Refusal) return error.failure;
+    if (error instanceof CancelledWait) return fail("overloaded", error.message, { budget: "cancelled" }, "The call was cancelled. Call again only if it is still wanted.");
     if (error instanceof LockWait) return fail("overloaded", error.message, { budget: "store_lock" });
     return fail("internal_error", error instanceof Error ? error.message : String(error));
   }

@@ -137,7 +137,7 @@ test("a waiting request whose run is long gone is set aside, and a /reflect afte
   };
   expect(schedule.dropStale()).toBe(false);
   edit((state) => Object.assign(state.active, { launcher: dead, reservedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), deadlineAt: Date.now() - 2 * 86_400_000 }));
-  expect(schedule.dropStale(Date.now() - 86_400_000)).toBe(false);
+  expect(schedule.dropStale(Date.now() - 86_400_000 - 60_000)).toBe(false);
   expect(schedule.dropStale()).toBe(true);
   expect(schedule.state().pending).toBeUndefined();
   expect(schedule.state().active).toBeDefined();

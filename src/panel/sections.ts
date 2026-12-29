@@ -1,7 +1,7 @@
 // The lines of the panel. Every section returns nothing when it has nothing to say, so that a quiet session has a short one.
 import type { Goal, KibitzerState, MemoryState } from "../services.ts";
 import type { ChangedFile, GitState } from "./git.ts";
-import { bar, clean, cut, duration, money, pad, tokens, widthOf } from "./text.ts";
+import { bar, clean, cut, duration, money, pad, tokens, widthOf, wrapText } from "./text.ts";
 import type { Quota, UsageEntry } from "./usage.ts";
 
 export type Color = "accent" | "muted" | "warning" | "error" | "success";
@@ -22,6 +22,19 @@ export interface Helper {
   turns?: number | undefined;
   model?: string | undefined;
 }
+/** How far the ulw-loop run of the goal is. */
+export interface RunState {
+  goals: number;
+  complete: number;
+  open: number;
+  working?: string | undefined;
+  runnable: boolean;
+}
+/** A claim of an answer that no check of the session supports. */
+export interface Unchecked {
+  sentence: string;
+  reason?: string | undefined;
+}
 export interface Facts {
   now: number;
   startedAt: number;
@@ -32,7 +45,8 @@ export interface Facts {
   /** Tokens of the last request; undefined until one was answered after the start or a compaction. */
   context?: number | undefined;
   window?: number | undefined;
-  goal?: { goal: Goal; paused: boolean; automaticTurns: number } | undefined;
+  goal?: { goal: Goal; paused: boolean; automaticTurns: number; tokens?: number | undefined; run?: RunState | undefined } | undefined;
+  unchecked?: readonly Unchecked[] | undefined;
   helpers: readonly Helper[];
   tools: readonly { name: string; detail: string }[];
   git?: GitState | undefined;
@@ -42,6 +56,7 @@ export interface Facts {
 }
 
 const labelWidth = 8;
+const objectiveRows = 2;
 const toolRows = 6;
 const fileRows = 8;
 const codes: Record<Color, string> = { accent: "36", muted: "2", warning: "33", error: "31", success: "32" };
@@ -58,7 +73,7 @@ const gauge = (label: string, percent: number, width: number, color: Color = "ac
 const ago = (at: string, now: number) => `${duration(now - Date.parse(at))} ago`;
 
 const sections: Record<SectionName, (facts: Facts, width: number) => Row[]> = {
-  session({ model, totals, startedAt, now }) {
+  session({ model, totals, startedAt, now, unchecked = [] }) {
     const used = totals.input + totals.output;
     return [
       heading("SESSION", used > 0 ? `${money(totals.cost)} · ${tokens(used)}` : ""),
@@ -66,16 +81,19 @@ const sections: Record<SectionName, (facts: Facts, width: number) => Row[]> = {
       field("elapsed", duration(now - startedAt), "muted"),
       ...(used > 0 ? [field("tokens", `in ${tokens(totals.input)} · out ${tokens(totals.output)}`, "muted")] : []),
       ...(used > 0 && totals.cacheShare !== undefined ? [field("cache", `${Math.round(totals.cacheShare * 100)}% hit`, "muted")] : []),
+      ...(unchecked.length > 0 ? [field("claims", `${unchecked.length} without a check`, "warning")] : []),
     ];
   },
-  goal({ goal: state, now }) {
+  goal({ goal: state, now }, width) {
     if (!state) return [];
-    const { goal, paused, automaticTurns } = state;
+    const { goal, paused, automaticTurns, tokens: spent = 0, run } = state;
     const label = goal.state === "active" && paused ? "paused" : goal.state;
     const color: Color = label === "active" ? "accent" : label === "blocked" ? "warning" : label === "complete" ? "success" : "muted";
     return [
       { text: `GOAL  ${label}${label === "active" ? ` · ${duration(now - Date.parse(goal.createdAt))}` : ""}`, color },
-      { text: goal.objective },
+      ...objective(goal.objective, width),
+      ...(run ? runRows(run) : []),
+      ...(spent > 0 ? [field("tokens", `${tokens(spent)} excl. cache`, "muted")] : []),
       ...(automaticTurns > 0 ? [field("loops", `${automaticTurns} by itself`, "muted")] : []),
     ];
   },
@@ -144,6 +162,19 @@ const marks: Record<Helper["state"], [string, Color | undefined]> = {
   interrupted: ["-", "muted"],
 };
 export const active = ({ state }: Helper): boolean => state === "queued" || state === "running";
+
+function runRows({ goals, complete, open, working, runnable }: RunState): Row[] {
+  const stuck = !runnable && complete < goals;
+  return [
+    field("run", `${complete}/${goals} goals · ${open} criteria open`, stuck ? "warning" : "muted"),
+    ...(working ? [field("now", working, "muted")] : stuck ? [field("now", "it waits for you", "warning")] : []),
+  ];
+}
+/** Two lines of the objective; /side-panel-show has all of it. */
+function objective(text: string, width: number): Row[] {
+  const lines = wrapText(text, width);
+  return lines.length <= objectiveRows ? lines.map((line) => ({ text: line })) : [...lines.slice(0, objectiveRows - 1), `${lines[objectiveRows - 1]} ${lines[objectiveRows]}`].map((line) => ({ text: line }));
+}
 
 function untilReset(at: number | undefined, now: number): string {
   if (at === undefined) return "";

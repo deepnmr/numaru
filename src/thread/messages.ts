@@ -77,6 +77,8 @@ export type Sent = Outcome<{
   deduplicated: boolean;
   /** The session already holds the sender's earlier message under the same collapse_key; this text was not delivered. */
   collapsed?: true;
+  /** The session was closed and has been started again for this message. */
+  woken?: true;
 }>;
 
 export const openStates = "('queued','admitting','admitted')";
@@ -490,8 +492,11 @@ export function sweep(store: Store, tx: Tx): void {
     tx.run("DELETE FROM cursors WHERE binding NOT IN (SELECT id FROM bindings)"),
     tx.run("DELETE FROM arms WHERE binding NOT IN (SELECT id FROM bindings WHERE status = 'active')"),
     tx.run(
+      // A session without a terminal stays known for a month after its last start, so that a message can start it again.
       `DELETE FROM sessions WHERE id IN (SELECT id FROM sessions s WHERE socket IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE target = s.id)
-       AND NOT EXISTS (SELECT 1 FROM bindings WHERE session = s.id) AND NOT EXISTS (SELECT 1 FROM outbox WHERE session = s.id) LIMIT ?)`,
+       AND NOT EXISTS (SELECT 1 FROM bindings WHERE session = s.id) AND NOT EXISTS (SELECT 1 FROM outbox WHERE session = s.id)
+       AND NOT (launch IS NOT NULL AND coalesce(opened_at, 0) > ?) LIMIT ?)`,
+      old,
       batch,
     ),
   ];

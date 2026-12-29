@@ -40,6 +40,16 @@ export interface TodoItem {
 	state: "open" | "doing" | "done" | "dropped";
 }
 
+/** Service name: "ulwRun". How far the ulw-loop run of the session is. */
+export interface UlwRunService {
+	current(): { goals: number; complete: number; open: number; working?: string; runnable: boolean } | undefined;
+}
+
+/** Service name: "claims". Claims of the session that no check supports, judged anew on each call, the latest twenty. */
+export interface ClaimsService {
+	flagged(): { claim: { kind: string; sentence: string }; status: string; reason?: string }[];
+}
+
 /** Service name: "todo". */
 export interface TodoService {
 	list(): TodoItem[];
@@ -349,7 +359,10 @@ interface ThreadKey {
  * every call answers with data. The fields are those of `nmr thread ... --json`.
  */
 export interface ThreadsService {
-	list(input?: ThreadScope & { query?: string | undefined; state?: readonly string[] | undefined; limit?: number | undefined }): Promise<ThreadOutcome<{ threads: object[]; rows_omitted?: number }>>;
+	/** Without `state` every session but archived ones. `children_of`: only those that session opened, in every workspace. */
+	list(
+		input?: ThreadScope & { query?: string | undefined; state?: readonly string[] | undefined; limit?: number | undefined; children_of?: string | undefined },
+	): Promise<ThreadOutcome<{ threads: object[]; rows_omitted?: number }>>;
 	/**
 	 * The latest part of a conversation, or what lies after or before a cursor. `seq` only orders the items. `truncated`:
 	 * there is more in the direction of reading. `next_cursor` leads to what comes later, also when nothing has come yet.
@@ -392,7 +405,7 @@ export interface ThreadsService {
 				/** Replaces the earlier message of this caller under the same key that the session has not read yet. Not with binding_id. */
 				collapse_key?: string | undefined;
 			},
-	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean; collapsed?: true }>>;
+	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean; collapsed?: true; woken?: true }>>;
 	/** Stops the running turn and the background work it started. */
 	interrupt(
 		input: ThreadScope & ThreadKey & { thread: string; turn_id?: string | undefined },
@@ -401,6 +414,8 @@ export interface ThreadsService {
 	close(
 		input: ThreadScope & ThreadKey & { thread: string; force?: boolean | undefined; graceful?: boolean | undefined; wait_ms?: number | undefined },
 	): Promise<ThreadOutcome<{ thread_id: string; closed: boolean; reason: string; dropped_deliveries: string[]; deduplicated: boolean }>>;
+	/** Sets a session aside, or with `archived: false` back; `list` leaves archived ones out unless asked for them. */
+	archive(input: ThreadScope & { thread: string; archived?: boolean | undefined }): Promise<ThreadOutcome<{ thread_id: string; archived: boolean }>>;
 	/** Withdraws a message of this caller that the session has not begun on. */
 	retract(input: ThreadScope & { thread: string; delivery_id: string }): Promise<ThreadOutcome<{ thread_id: string; delivery_id: string; retracted: boolean; reason: "retracted" | "too_late"; status: string }>>;
 	bind(

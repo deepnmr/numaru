@@ -34,6 +34,7 @@ test("the conversation keeps its last 50 messages, cuts long ones in the middle 
   expect(lines.join("\n")).not.toContain("memory note");
   expect(lines.at(-1)).toBe(`toolResult: ${"h".repeat(1200)} [500 characters cut] ${"t".repeat(1200)}`);
   expect(transcriptText([{ role: "user", text: "x".repeat(2400), model: undefined }])).toBe(`user: ${"x".repeat(2400)}`);
+  expect(transcriptText([{ role: "assistant", text: " \n", model: undefined }])).toBe("assistant: (no text)");
 });
 
 test("logs give the last quarter of an hour, 200 lines per file at most, and only fields that hold no content", () => {
@@ -79,13 +80,13 @@ test("the report is shown before it is written, written only to a private file, 
     fake!.answers.select = (_title, options) => (asked.push([...options]), answers.shift());
   };
   choose("Cancel");
-  await fake.run("bug-report", `it broke, my key is ${key}`);
+  await fake.run("bug", `it broke, my key is ${key}`);
   expect(reports(fake)).toEqual([]);
   expect(fake.notes.at(-1)!.message).toBe("No report was written.");
   expect(asked[0]).toEqual(["Write the report file", "See exactly what is written", "Cancel"]);
 
   choose("See exactly what is written", "Write the report file");
-  await fake.run("bug-report", `it broke, my key is ${key}`);
+  await fake.run("bug", `it broke, my key is ${key}`);
   const [name] = reports(fake);
   const shown = fake.notes.at(-2)!.message;
   const written = readFileSync(join(folder(fake), name!), "utf8");
@@ -93,16 +94,18 @@ test("the report is shown before it is written, written only to a private file, 
   expect(written).not.toContain(key);
   for (const heading of ["## Description", "## App and system", "## This conversation (last 50 messages)", "## Settings"]) expect(written).toContain(heading);
   expect(written).toContain('"trustedWorkspaces"');
+  // The engine of the fake carries the brand of the layer, as the real one does.
+  expect(written).toContain(`numaru 0.1.0 · engine 0.1.0 (layer API 1.4.0) · node ${process.versions.node} · bun ${process.versions.bun}`);
   expect(statSync(join(folder(fake), name!)).mode & 0o777).toBe(0o600);
   expect(statSync(folder(fake)).mode & 0o777).toBe(0o700);
   expect(fake.notes.at(-1)!.message).toContain(join(folder(fake), name!));
 
   fake.answers.input = "  ";
   choose("Write the report file");
-  await fake.run("bug-report", "");
+  await fake.run("bug", "");
   expect(reports(fake)).toHaveLength(1);
   fake.hasUI = false;
-  await fake.run("bug-report", "no screen");
+  await fake.run("bug", "no screen");
   expect(reports(fake)).toHaveLength(1);
   expect(fake.notes.at(-1)).toMatchObject({ type: "warning" });
 });

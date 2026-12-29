@@ -1,4 +1,4 @@
-// `/bug-report`: a problem report written to a file on this computer, shown in full before it is written. Nothing is
+// `/bug`: a problem report written to a file on this computer, shown in full before it is written. Nothing is
 // sent; the person decides where the file goes.
 import { randomBytes } from "node:crypto";
 import { arch, platform, release } from "node:os";
@@ -10,8 +10,9 @@ import { heldElsewhere, ownMark } from "../core/process.ts";
 import { blankSecrets, logText, mask, messageLimit, transcriptText } from "./collect.ts";
 import { createCrashMarker } from "./crash.ts";
 
-/** The engine's terminal takes `/bug` for its own report to the upstream project, even in a build that has none. */
-export const command = "bug-report";
+export const command = "bug";
+/** The name of numaru 2026.12.30-1. An engine before mitdol 2026.12.30-2 keeps `/bug` for itself, so this one stays. */
+export const formerCommand = "bug-report";
 const write = "Write the report file";
 const look = "See exactly what is written";
 const cancel = "Cancel";
@@ -65,7 +66,8 @@ export function createFeedback(now: () => Date = () => new Date()): FeatureModul
           {
             title: "App and system",
             text: [
-              `${api.layer.name} ${api.layer.version} · ${api.engine.displayName} ${api.engine.version} (layer API ${api.engine.apiVersion}) · node ${process.versions.node} · bun ${process.versions.bun ?? "none"}`,
+              // A branded engine shows the name of the layer; "engine" keeps the two versions apart.
+              `${api.layer.name} ${api.layer.version} · engine ${api.engine.displayName === api.layer.name ? "" : `${api.engine.displayName} `}${api.engine.version} (layer API ${api.engine.apiVersion}) · node ${process.versions.node}${process.versions.bun ? ` · bun ${process.versions.bun}` : ""}`,
               `${platform()} ${release()} · ${arch()} · ${Intl.DateTimeFormat().resolvedOptions().locale} · ${context.mode}`,
               `written ${at.toISOString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
             ].join("\n"),
@@ -82,9 +84,9 @@ export function createFeedback(now: () => Date = () => new Date()): FeatureModul
         return found;
       }
 
-      api.registerCommand(command, {
+      const report = {
         description: `Write a problem report to a file on this computer, after you have seen it. Nothing is sent: /${command} [what went wrong]`,
-        async run(args, context) {
+        async run(args: string, context: Context) {
           const { ui } = context;
           if (!ui.hasUI) {
             ui.notify(`/${command} needs a screen to show the report before it is written.`, "warning");
@@ -99,12 +101,12 @@ export function createFeedback(now: () => Date = () => new Date()): FeatureModul
             masked += clean.masked;
             return `## ${title}\n\n${clean.text}`;
           });
-          const report = [`# Problem report of ${api.layer.name}`, "This file was written on this computer and sent nowhere. Look it over before you hand it to anybody.", ...parts].join("\n\n");
+          const text = [`# Problem report of ${api.layer.name}`, "This file was written on this computer and sent nowhere. Look it over before you hand it to anybody.", ...parts].join("\n\n");
           const notice = `The report holds your description, versions of the programs, the last ${messageLimit} messages of this conversation and your settings. ${masked} value(s) that looked like a password, key or token were masked. It goes into a file on this computer; nothing is sent.`;
           for (;;) {
             const choice = await ui.select(notice, [write, look, cancel]);
             if (choice === look) {
-              ui.notify(report, "info");
+              ui.notify(text, "info");
               continue;
             }
             if (choice !== write) return ui.notify("No report was written.", "info");
@@ -113,7 +115,7 @@ export function createFeedback(now: () => Date = () => new Date()): FeatureModul
           const stamp = now().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
           const path = join(ensurePrivateDir(folder()), `report-${stamp}-${randomBytes(3).toString("hex")}.md`);
           try {
-            writePrivateFile(path, `${report}\n`);
+            writePrivateFile(path, `${text}\n`);
           } catch (error) {
             ui.notify(`The report could not be written: ${error instanceof Error ? error.message : String(error)}`, "error");
             return;
@@ -121,7 +123,9 @@ export function createFeedback(now: () => Date = () => new Date()): FeatureModul
           stopped = [];
           ui.notify(`The report is in ${path}. Nothing was sent; attach the file to an issue or a message yourself if you want to.`, "info");
         },
-      });
+      };
+      api.registerCommand(command, report);
+      api.registerCommand(formerCommand, { ...report, description: `The same as /${command}, by its former name` });
     },
   };
 }

@@ -1,6 +1,6 @@
 // A session without a terminal on the real engine: made by another session, outlives it, works by the skill it was given,
 // can be renamed and stopped, answers through a chat what it asks, copies a conversation, and ends when it has nothing to do.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
@@ -18,6 +18,7 @@ export default async function scenario(world) {
     { match: "^look", toolCalls: [call("tool_search", { query: "session", limit: 17 })] },
     { match: "^make it", toolCalls: [call("thread_create", { name: "helper", skills: ["night-shift"], prompt: "FIRST-REQUEST", model: "script/third", reasoning: "low" })] },
     { match: "^copy it", toolCalls: [call("thread_create", { name: "copy", fork_from: "helper" })] },
+    { match: "^make a tree", toolCalls: [call("thread_create", { name: "tree", worktree: { branch: "night/work" } })] },
     { match: "^rename it", toolCalls: [call("thread_rename", { thread: "helper", name: "night helper" })] },
     { match: "^think", toolCalls: [call("thread_set_reasoning", { thread: "helper", level: "max" })] },
     { match: "^stop it", toolCalls: [call("thread_interrupt", { thread: "night helper" })] },
@@ -57,6 +58,22 @@ export default async function scenario(world) {
     const copy = helper("copy").thread_id;
     equal(threadCommand(world, "close", "copy"), { status: 0, kind: "ok", thread_id: copy, closed: true, reason: "closed", dropped_deliveries: [], background: [], deduplicated: false }, "the copy is closed");
     await until("the copy has ended", () => helper("copy") === undefined);
+
+    // A session in a worktree of its own, listed with the others its maker opened.
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: world.work, encoding: "utf8" }).trim();
+    git("init", "-q");
+    writeFileSync(join(world.work, "README"), "here\n");
+    git("add", "README");
+    git("commit", "-q", "-m", "first");
+    check((await say("make a tree")).includes("night/work"), "the session is made in a worktree");
+    const everywhere = () => threadCommand(world, "list", "--all-scope").threads;
+    const tree = everywhere().find((row) => row.name === "tree");
+    equal(execFileSync("git", ["branch", "--show-current"], { cwd: tree.cwd, encoding: "utf8" }).trim(), "night/work", "on its own branch");
+    const makerId = everywhere().find((row) => row.surface === "program").thread_id;
+    equal(threadCommand(world, "list", "--children-of", makerId).threads.map(({ name }) => name).sort(), ["helper", "tree"], "the sessions its maker opened");
+    const closedTree = threadCommand(world, "close", tree.thread_id, "--all-scope");
+    equal(closedTree.closed, true, `the worktree session is closed: ${JSON.stringify(closedTree)}`);
+    await until("it has ended", () => !everywhere().some((row) => row.name === "tree"));
     await say("rename it");
     await until("the new name shows", () => helper("night helper"));
 
@@ -89,7 +106,11 @@ export default async function scenario(world) {
     await maker.close();
     check(helper("night helper") !== undefined, "the maker is gone, the session is not");
     await until("the idle sessions end", () => threadCommand(world, "list").threads.length === 0);
-    equal(threadCommand(world, "send", id, "later").delivery.kind, "queued_offline", "and can still be written to");
+    const later = threadCommand(world, "send", id, "later");
+    equal([later.delivery.kind, later.woken], ["queued_offline", true], "and a message starts it again");
+    await until("it reads the message", () => threadCommand(world, "read", id).items.some(({ role, content }) => role === "assistant" && content.includes("later")));
+    equal(threadCommand(world, "close", id).closed, true, "until it is closed");
+    await until("it has ended", () => threadCommand(world, "list").threads.length === 0);
   } finally {
     if (maker.child.exitCode === null) await maker.close();
   }

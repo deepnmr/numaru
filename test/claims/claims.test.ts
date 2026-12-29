@@ -71,6 +71,41 @@ test("only checks that a command really runs count, through wrappers three deep,
   expect(kinds("cd /tmp/p/sub && bun test", { scripts: {}, folder: "/tmp/p" })).toEqual(["test"]);
 });
 
+test("a check that a program runs in a temporary copy says nothing of this tree, however the copy is named", () => {
+  const here = { scripts: {}, folder: "/home/p" };
+  for (const line of [
+    "pushd /tmp/old && bun test",
+    "make -C /tmp/old test",
+    "npm --prefix /tmp/old test",
+    "npm test --prefix=/tmp/old",
+    "pnpm -C /tmp/old test",
+    "yarn --cwd /tmp/old test",
+    "bun --cwd=/tmp/old test",
+    "go -C /tmp/old test ./...",
+    "cargo test --manifest-path /tmp/old/Cargo.toml",
+    'cd "$TMPDIR/old" && bun test',
+    "cd ${TMPDIR}/old && bun test",
+  ])
+    expect([line, kinds(line, here)]).toEqual([line, []]);
+  expect(kinds("pushd /tmp/old; popd; bun test", here)).toEqual(["test"]);
+  expect(kinds("make -C /srv/work/sub test", here)).toEqual(["test"]);
+});
+
+test("a temporary folder that TMPDIR puts in the home folder is one too, named by the variable or by its path", () => {
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = "/srv/work/.tmp/";
+  try {
+    const here = { scripts: {}, folder: "/srv/work/project" };
+    for (const line of ['cd "$TMPDIR/old" && bun test', "cd /srv/work/.tmp/old && bun test", "make -C /srv/work/.tmp test"]) expect([line, kinds(line, here)]).toEqual([line, []]);
+    expect(kinds("cd /srv/work/.tmpfiles && bun test", here)).toEqual(["test"]);
+    // A project that lies in the temporary folder checks itself there.
+    expect(kinds("cd /srv/work/.tmp/project/sub && bun test", { scripts: {}, folder: "/srv/work/.tmp/project" })).toEqual(["test"]);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+  }
+});
+
 test("a claim is supported by a passing check after the last edit, and not by none, a failure or an older pass", () => {
   const [claim] = claims("All tests pass.");
   const pass = { at: 2, call: "c2", kind: "test" as const, outcome: "passed" as const };

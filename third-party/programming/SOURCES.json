@@ -45,5 +45,32 @@
 				"sha256": "10f59061a9e1f958d8446944662066306078b83f49400f772a9cc9c60be1caac"
 			}
 		}
+	},
+	"t3code-oxlint": {
+		"repository": "https://github.com/pingdotgg/t3code",
+		"commit": "d7f3b72548a205de52c851a540471607f56ec889",
+		"license": "MIT",
+		"files": {
+			"LICENSE": {
+				"from": "LICENSE",
+				"sha256": "935d8f2af0c703f9c39517ee57cc4930b19d02d533be930b63f0e82f93614b43"
+			},
+			"no-em-dash-copy.ts": {
+				"from": "oxlint-plugin-t3code/rules/no-em-dash-copy.ts",
+				"sha256": "45b62c65bfe48b65efec787524da06ef61d0bc93a5c5fbd5bbd5baa7d32e793c"
+			},
+			"no-em-dash-copy.test.ts": {
+				"from": "oxlint-plugin-t3code/rules/no-em-dash-copy.test.ts",
+				"sha256": "7b38edb79b009828acd1b648d66fa30358874fcf414a1846c98149ad6a8846ff"
+			},
+			"require-suppression-reason.ts": {
+				"from": "oxlint-plugin-t3code/rules/require-suppression-reason.ts",
+				"sha256": "2febc4768cf7544ad78e5603831b0a8ed1b3783e49f2d6847953772f1926c2d1"
+			},
+			"require-suppression-reason.test.ts": {
+				"from": "oxlint-plugin-t3code/rules/require-suppression-reason.test.ts",
+				"sha256": "c56173c6459c6e1654a588217ca8903eb5020817a31dfb9f72fbdf19247b7fae"
+			}
+		}
 	}
 }

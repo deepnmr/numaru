@@ -219,7 +219,7 @@ export function planQueries(prompts: readonly string[], toolTexts: readonly stri
 
 const excerptChars = 200;
 /** Lower case with the same UTF-16 length, so that a place found in it is the same place in the text. */
-function foldCase(text: string): string {
+export function foldCase(text: string): string {
   const lower = text.toLowerCase();
   if (lower.length === text.length) return lower;
   let folded = "";
@@ -231,7 +231,7 @@ function foldCase(text: string): string {
 }
 const surrogate = (code: number, low: boolean) => code >= (low ? 0xdc00 : 0xd800) && code <= (low ? 0xdfff : 0xdbff);
 /** Never cuts a character made of two UTF-16 units in half. */
-function cut(text: string, start: number, end: number): string {
+export function cut(text: string, start: number, end: number): string {
   let from = start;
   let to = Math.min(end, text.length);
   if (from > 0 && from < to && surrogate(text.charCodeAt(from), true) && surrogate(text.charCodeAt(from - 1), false)) from++;

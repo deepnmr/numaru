@@ -6,6 +6,7 @@ import { skills } from "../../src/skills/index.ts";
 import { setupFeatures } from "../../src/shared.ts";
 import type { SkillsService } from "../../src/services.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
+import { bundledVariable } from "../../src/skills/index.ts";
 
 const bundled = fileURLToPath(new URL("../../skills/", import.meta.url));
 let fake: Fake;
@@ -17,8 +18,8 @@ afterEach(() => fake.dispose());
 const said = () => fake.sent.at(-1)!.text;
 
 test("every built-in skill is a command, and those that make sense alone run without a request", async () => {
-  // /handoff is a command of the goal feature.
-  for (const name of readdirSync(bundled).filter((entry) => entry !== "handoff")) expect([name, fake.commands.has(name)]).toEqual([name, true]);
+  // /handoff is a command of the goal feature, /threads one of the thread feature.
+  for (const name of readdirSync(bundled).filter((entry) => entry !== "handoff" && entry !== "threads")) expect([name, fake.commands.has(name)]).toEqual([name, true]);
   await fake.run("init-deep");
   expect(said()).toContain("without further words");
   expect(said()).toContain(join(fake.home, "skills", "init-deep", "SKILL.md"));
@@ -177,4 +178,36 @@ test("the audit of a measurement has one verdict line, sends other work away and
   for (const verdict of ["PASS", "FAIL", "INCONCLUSIVE"]) expect(text.split(`**Verdict: ${verdict}**`)).toHaveLength(2);
   for (const other of ["review-work", "code-review", "data-scientist"]) expect(existsSync(join(bundled, other, "SKILL.md")) && text.includes(`\`${other}\``)).toBe(true);
   expect(text).toContain("You only read.");
+});
+
+test("NUMARU_BUNDLED_SKILLS_DIR puts a folder of one's own in place of the built-in skills; a wrong one is said once and left out", async () => {
+  const mine = join(fake.home, "dev-skills");
+  cpSync(join(bundled, "hyperplan"), join(mine, "hyperplan"), { recursive: true });
+  const before = process.env[bundledVariable];
+  try {
+    process.env[bundledVariable] = mine;
+    const dev = createFake(skills);
+    const [found] = await dev.fire("resources_discover", { cwd: dev.home, reason: "startup" });
+    expect(found!.skillPaths).toEqual([join(mine, "hyperplan", "SKILL.md")]);
+    expect(dev.shared.service<SkillsService>("skills").list(dev.home).map((skill) => `${skill.source}:${skill.name}`)).toEqual(["bundled:hyperplan"]);
+    await dev.run("hyperplan", "plan it");
+    expect(dev.sent.at(-1)!.text).toContain(`This procedure is ${join(mine, "hyperplan", "SKILL.md")}`);
+    dev.dispose();
+    for (const wrong of ["dev-skills", join(mine, "hyperplan", "SKILL.md"), join(mine, "absent")]) {
+      process.env[bundledVariable] = wrong;
+      const other = createFake(skills);
+      other.mode = "tui";
+      cpSync(bundled, join(other.home, "skills"), { recursive: true });
+      await other.fire("session_start", { reason: "startup" });
+      await other.fire("session_start", { reason: "new" });
+      const told = other.notes.filter((note) => note.message.includes(bundledVariable));
+      expect([wrong, told.length, told[0]?.message]).toEqual([wrong, 1, expect.stringContaining("ignored")]);
+      const [kept] = await other.fire("resources_discover", { cwd: other.home, reason: "startup" });
+      expect(kept!.skillPaths!.every((path) => path.startsWith(join(other.home, "skills")))).toBe(true);
+      other.dispose();
+    }
+  } finally {
+    if (before === undefined) delete process.env[bundledVariable];
+    else process.env[bundledVariable] = before;
+  }
 });

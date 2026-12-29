@@ -1,11 +1,11 @@
 // The panel: what the session is doing, above the editor. Reading it never holds the session up.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Context, FeatureModule, Usage } from "../contract.ts";
+import type { Context, Entry, FeatureModule, Usage } from "../contract.ts";
 import { isRecord, readJsonFile } from "../core/private-files.ts";
-import type { DelegateService, GoalService, KibitzerStateService, MemoryStateService, WorkerRecord, WorkersService } from "../services.ts";
+import type { DelegateService, Goal, GoalService, KibitzerStateService, MemoryStateService, WorkerRecord, WorkersService } from "../services.ts";
 import { findRoot, readDiff, readState, type GitState } from "./git.ts";
-import { active, fileLabel, layout, sectionNames, type Facts, type Helper, type Row, type SectionName } from "./sections.ts";
+import { active, fileLabel, layout, sectionNames, type Facts, type Helper, type Row, type RunState, type SectionName, type Unchecked } from "./sections.ts";
 import { clean, duration, wrapText } from "./text.ts";
 import { createUsage, type UsageFetch } from "./usage.ts";
 import { show } from "./view.ts";
@@ -34,6 +34,36 @@ const defaults: Settings = {
   usagePollSeconds: 150,
   sections: { session: true, goal: true, context: true, usage: false, agents: true, tools: true, files: true, memory: true },
 };
+
+/**
+ * Tokens of the answers since the goal was set, until it was closed, without those the cache read or wrote. Undefined when
+ * the engine gave no counts.
+ */
+export function goalTokens(goal: Goal, marks: readonly Entry[], answers: readonly Entry[]): number | undefined {
+  const start = Date.parse(goal.createdAt);
+  const closed = marks.find(({ data }) => isRecord(data) && isRecord(data.goal) && data.goal.createdAt === goal.createdAt && data.goal.state !== "active");
+  const end = closed ? Date.parse(closed.timestamp) : Infinity;
+  let sum: number | undefined;
+  for (const { data, timestamp } of answers) {
+    const at = Date.parse(timestamp);
+    if (at >= start && at <= end && isRecord(data) && typeof data.input === "number" && typeof data.output === "number") sum = (sum ?? 0) + data.input + data.output;
+  }
+  return sum;
+}
+const why: Record<string, string> = {
+  "no-check": "no check ran before it",
+  "last-check-failed": "the last check of its kind failed",
+  "stale-after-edit": "code changed after the last passing check",
+};
+/** What the claims feature finds unsupported now, as far as it tells. */
+function uncheckedOf(found: unknown): Unchecked[] {
+  if (!Array.isArray(found)) return [];
+  return found.flatMap((verdict: unknown) =>
+    isRecord(verdict) && isRecord(verdict.claim) && typeof verdict.claim.sentence === "string"
+      ? [{ sentence: verdict.claim.sentence, reason: typeof verdict.reason === "string" ? (why[verdict.reason] ?? verdict.reason) : undefined }]
+      : [],
+  );
+}
 
 const lastLine = (text: string) => clean(text.trimEnd().split("\n").at(-1) ?? "").trim();
 const states = ["queued", "running", "completed", "failed", "cancelled", "interrupted"];
@@ -165,7 +195,16 @@ export function createPanel(fetcher?: UsageFetch): FeatureModule {
           totals: now.totals,
           context: now.tokens,
           window: model && windowOf(now, model.provider, model.id),
-          goal: goal && current ? { goal: current, ...goal.progress() } : undefined,
+          goal:
+            goal && current
+              ? {
+                  goal: current,
+                  ...goal.progress(),
+                  tokens: goalTokens(current, now.context.session.entries.list("numaru:goal"), now.context.session.entries.list("numaru:usage")),
+                  run: service<{ current(): RunState | undefined }>("ulwRun")?.current(),
+                }
+              : undefined,
+          unchecked: uncheckedOf(service<{ flagged(): unknown }>("claims")?.flagged()),
           helpers: now.helpers,
           tools: now.tools,
           git: now.git,
@@ -381,14 +420,19 @@ export function createPanel(fetcher?: UsageFetch): FeatureModule {
         },
       });
       api.registerCommand("side-panel-show", {
-        description: "Show the whole text of what the panel cuts short: the goal, the memory, or a sub-agent.",
+        description: "Show the whole text of what the panel cuts short: the goal, the memory, unchecked claims, or a sub-agent.",
         async run(_args, context) {
           const now = live;
           if (!now) return off(context);
           quietly(() => readHelpers(now));
-          const { goal, memory, helpers } = facts(now);
+          const { goal, memory, helpers, unchecked = [] } = facts(now);
           const views = new Map<string, () => string[]>();
           if (goal) views.set("goal", () => [goal.goal.objective, ...(goal.goal.reason ? ["", goal.goal.reason] : [])]);
+          if (unchecked.length > 0)
+            views.set("claims without a check", () => [
+              "Claims of answers in this session that no check of the session supports yet:",
+              ...unchecked.flatMap(({ sentence, reason }) => ["", `- ${sentence}`, ...(reason ? [`  (${reason})`] : [])]),
+            ]);
           if (memory)
             views.set("memory", () => [
               `memory: ${memory.identity}`,
@@ -407,7 +451,7 @@ export function createPanel(fetcher?: UsageFetch): FeatureModule {
               "",
               workers.get(helper.id)?.text || service<DelegateService>("delegate")?.status(helper.id)?.text || "(it has not said anything yet)",
             ]);
-          if (views.size === 0) return context.ui.notify("There is no goal, no memory and no sub-agent in this session.", "info");
+          if (views.size === 0) return context.ui.notify("There is no goal, no memory, no unchecked claim and no sub-agent in this session.", "info");
           const choice = (await context.ui.select("Show", [...views.keys()])) ?? "";
           const view = views.get(choice);
           if (view) await open(now, context, choice, wrapped(view()));

@@ -17,7 +17,7 @@ These choices are made on purpose. Breaking one is a defect, not a question of t
 |---|---|---|
 | Runtime | Bun (runs TS natively, one binary) | ts-node, tsx |
 | Packages | Bun (`bun install`); `pnpm` when Node is forced | npm, yarn (unless the workspace forces it) |
-| Lint and format | Biome | ESLint, Prettier |
+| Lint and format | oxlint (type-aware with oxlint-tsgolint) and oxfmt; Biome where the repository already uses it | ESLint or Prettier in a new project; two linters on the same files |
 | Type check | `tsc --noEmit` on a strict config | skipping the check |
 | Web | Hono | Express |
 | Validation | Zod | class-validator, joi, yup |
@@ -147,8 +147,9 @@ node <skill>/scripts/new-project.mjs typescript billing-api
 node <skill>/scripts/new-project.mjs typescript billing-api --path ./workspace
 ```
 
-It writes `package.json` (Hono, Zod, Biome), an ultra-strict `tsconfig.json`, `biome.json`,
-`src/index.ts` with its test, and `.gitignore`. It works on macOS, Linux and Windows.
+It writes `package.json` (Hono, Zod, oxlint, oxfmt, oxlint-tsgolint), an ultra-strict `tsconfig.json`, `.oxlintrc.json`,
+`.oxfmtrc.json` with the local plugin under `lint/oxlint-plugin/`, `src/index.ts` with its test, and `.gitignore`. Inside a
+folder that already uses Biome it writes `biome.json` instead. It works on macOS, Linux and Windows.
 
 To set up by hand: run `bunx tsc --init`, then read `references/typescript/tsconfig-strict.md`
 for the complete strict config.
@@ -169,14 +170,15 @@ Read these with `read` only when the task needs them, not all up front.
 
 | Topic | File |
 |---|---|
-| Strict tsconfig and Biome config | `references/typescript/tsconfig-strict.md` |
+| Lint and format: oxlint, oxfmt, tsgolint, the local plugin, and what Biome holds beside them | `references/typescript/oxc-lint.md` |
+| Strict tsconfig, and the Biome config of a project that uses Biome | `references/typescript/tsconfig-strict.md` |
 | Type patterns: branded, as const, satisfies, narrowing, assertNever | `references/typescript/type-patterns.md` |
 | Data modeling: type vs interface vs Zod, readonly, parse don't validate | `references/typescript/data-modeling.md` |
 | Error handling: Result, typed errors, union vs throw | `references/typescript/error-handling.md` |
 | Starting a project: Bun, pnpm, Hono, Vite | `references/typescript/bootstrap.md` |
 | Hono backend: hono-openapi, Scalar, Swagger | `references/typescript/backend-hono.md` |
 
-This file, `references/typescript/README.md`, is the index of the 7 TypeScript references.
+This file, `references/typescript/README.md`, is the index of the 8 TypeScript references.
 
 ## No-excuse checker
 
@@ -202,12 +204,13 @@ This file, `references/typescript/README.md`, is the index of the 7 TypeScript r
 A `no-excuse-ok` comment stands on the line that is reported; for the two catch rules that is the line
 of the `catch`.
 
-Biome covers further rules (noExplicitAny, noNonNullAssertion, noDefaultExport,
-useImportType). The script catches what Biome cannot see.
+oxlint covers further rules (`no-explicit-any`, `no-non-null-assertion`, `no-default-export`,
+`consistent-type-imports`, and with `--type-aware` floating promises and exhaustive switches; `oxc-lint.md`). The
+script catches what no linter sees.
 
 ## Tests
 
-Tests are held to the same bar, with a few exceptions set as overrides in `biome.jsonc`:
+Tests are held to the same bar, with a few exceptions set as overrides of the lint config:
 
 | Allowed in tests | Reason |
 |---|---|

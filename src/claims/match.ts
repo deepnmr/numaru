@@ -58,10 +58,14 @@ const passed = [
 /** The harness refused the call: nothing ran, so it proves nothing either way. */
 const refusal = /\bnot found\b.*\btool\b|\btool \S+ not found\b|\bblocked\b|\bwas denied\b|\brequires (?:approval|confirmation)\b|\b(?:aborted|cancelled|canceled) by the user\b|read-only helper is running/i;
 
+/** A line that reports one passing test: its name may speak of failures or exit codes. */
+const passingTest = /^\s*(?:\(pass\)|[\u2713\u2714\u221A]|ok \d+\b)|\sPASSED\b/;
+
 /** What the output of a check says about it. A call that errored failed, unless it never ran. */
 export function outcomeOf(text: string, errored: boolean): Outcome {
   if (errored) return refusal.test(text) ? "unknown" : "failed";
-  if (failed.some((pattern) => pattern.test(text))) return "failed";
+  const rest = text.split("\n").filter((line) => !passingTest.test(line)).join("\n");
+  if (failed.some((pattern) => pattern.test(rest))) return "failed";
   if (passed.some((pattern) => pattern.test(text))) return "passed";
   return "unknown";
 }

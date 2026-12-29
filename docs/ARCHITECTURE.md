@@ -24,7 +24,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/core/` | 비공개 파일 쓰기, 메모 순위와 발췌(`rank.ts`), 잠금 파일, 프로세스가 살아 있는지와 같은 프로세스인지, 기록을 쥔 다른 프로세스가 있는지 가리기(`process.ts`), 비밀 무늬, 기다림 수 세기, 도우미 프로세스 시작, 고친 파일 알아내기(`changed.ts`), 설정 읽기(`settings.ts`: 틀린 값만 빼고 쓰며, 도는 중에 깨지면 앞의 설정을 지킨다), 스키마 검사와 고치기(`schema.ts`), 화면 없는 실행의 알림(`notice.ts`), 거절된 답 알아보기(`refusal.ts`), 남이 쓴 글에서 터미널 제어 문자 빼기(`terminal-text.ts`) | `waiting`, `features` |
 | `src/models/` | 종류별 모델 순서, 대체 판단, 주 세션 대체 목록 적용, opencodex 모델 목록 합치기, 모델 프로필(`profile.ts`, 따로 끄는 기능) | `models` |
 | `src/todo/` | 할 일 도구, 상태 줄, 남은 일 이어 하기 | `todo` |
-| `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다. 그 프로세스에는 셸과 git 이 없고(`confine.ts`), 고친 것은 부모가 커밋하고 파일마다 검사해 합친다(`screen.ts`) | `memory`, `reflection`, `memoryHealth`, `memoryState` |
+| `src/memory/` | 프로젝트마다 하나인 기억 저장소(git)와 기억 도구, 지시문의 기억, 사실 추출, 되돌아보기, 기억 정리(꿈), 기억 명령. 배경 작업은 따로 도는 `nmr` 이고 그 안에서는 `src/features.ts` 의 `memoryJobFeatures` 만 켜진다. 되돌아보기는 `supervisor.mjs` 가 지켜보며 세션이 끝나도 계속된다. 그 프로세스에는 셸과 git 이 없고(`confine.ts`), 고친 것은 부모가 커밋하고 파일마다 검사해 합친다(`screen.ts`). 연결된 worktree 는 주 checkout 의 기억을 쓴다(`checkout.ts`), 사람과의 약속과 깨진 횟수(`agreements.ts`) | `memory`, `reflection`, `memoryHealth`, `memoryState` |
 | `src/guard/` | 기본 권한 묶음, 셸 판정, 도구 결과의 비밀 가리기, 읽은 뒤 고치기 | `guard` |
 | `src/codetools/` | 언어 서버 도구(진단, 정의, 참조, 심볼, 이름 바꾸기 미리보기), ast-grep 구조 검색과 바꾸기 미리보기. 어느 서버를 어떻게 켜는지는 `servers.ts`, 답이 지금 글의 것인지 가리는 일은 `connection.ts`, 고친 뒤 오류를 붙이는 일은 `after-edit.ts` | - |
 | `src/edits/` | 엔진의 edit·write 가 끝난 뒤 하는 일. 프로젝트가 정한 도구로 서식 맞추기(`format.ts`), 새 주석 알려 주기(`comments.ts`, 언어별 주석 찾기는 `scan.ts`). 서로 따로 끈다 | - |
@@ -48,7 +48,8 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/thread/` | 세션끼리 주고받는 메시지와 채팅에 묶인 세션(`thread_*` 도구 17개), `nmr thread`. 도구는 엔진의 지연 노출(`exposure: "deferred"`)이라 모델이 `tool_search` 로 찾을 때만 실린다. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼내고, 같은 세션을 여러 프로세스가 열었으면 `sessions.holder` 에 적힌 마지막 것만 꺼낸다(`receiver.ts`). 대화 읽기는 파일 끝에서 거꾸로 하며 한 번에 1 MiB 남짓만 본다(`sessions.ts`). cursor 는 파일 안의 위치와 그 항목의 번호다. 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |
 | `src/panel/` | 입력창 위의 패널. 이벤트에서는 표시만 하고 읽기는 뒤로 미룬다. 줄 만들기(`sections.ts`)는 화면을 모른다. git 읽기, 구독 사용량(모든 세션이 `cache/side-panel-usage.json` 을 함께 씀), 쪽을 넘기는 보기 창 | - |
 | `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
-| `src/feedback/` | `/bug-report`: 보고서를 보여 주고 허락을 받아 비공개 파일로만 쓴다. 보내지 않는다. 비정상 종료 알림(`crash.ts`) | - |
+| `src/feedback/` | `/bug`: 보고서를 보여 주고 허락을 받아 비공개 파일로만 쓴다. 보내지 않는다. 비정상 종료 알림(`crash.ts`) | - |
+| `src/evidence/` | `.numaru/` 의 오래된 증거(화면, 그림, 인계, 끝난 일의 폴더)를 30일 뒤 지운다. 설정을 못 읽거나, 홈 폴더이거나, 링크이거나, 도는 일이나 이어 갈 일이 이름을 대면 지우지 않는다 | - |
 | `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |
 | `src/browser/` | 브라우저 조작과 화면 찍기, HTML 을 그림으로 | - |
 | `src/screen/` | 화면 조작의 공통 부분(도구, 안전 판정, 도우미와의 통신). 운영체제별 도우미는 `native/screen-helper/<os>/` 에 있다 | - |

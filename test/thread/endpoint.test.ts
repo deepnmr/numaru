@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname, join } from "node:path";
+import { withCallSignal } from "../../src/core/call-signal.ts";
 import { listen, request } from "../../src/thread/endpoint.ts";
 
 let dir = "";
@@ -63,4 +64,25 @@ test("an answer without an end is cut off", async () => {
   await new Promise<void>((done) => server.listen(socket, done));
   await expect(request({ socket, secret: "s" }, "info", {}, 5000)).rejects.toThrow("too long");
   server.close();
+});
+
+test("a cancelled call does not wait for a session that keeps silent, and does not ask once it is cancelled", async () => {
+  const held: import("node:net").Socket[] = [];
+  const server = createServer((socket) => held.push(socket));
+  const socket = join(dir, "silent.sock");
+  await new Promise<void>((done) => server.listen(socket, done));
+  try {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    const began = Date.now();
+    await expect(withCallSignal(stop.signal, () => request({ socket, secret: "s" }, "info", {}, 10_000))).rejects.toThrow("cancelled before the session answered");
+    expect(Date.now() - began).toBeLessThan(2000);
+    const connections = held.length;
+    await expect(withCallSignal(AbortSignal.abort(), () => request({ socket, secret: "s" }, "info", {}, 10_000))).rejects.toThrow("cancelled before the session was asked");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(held.length).toBe(connections);
+  } finally {
+    for (const open of held) open.destroy();
+    server.close();
+  }
 });

@@ -6,14 +6,23 @@ import type { SkillsService } from "../services.ts";
 import { openStore, type Store } from "./db.ts";
 import { createGateway, type Caller, type Gateway } from "./gateway.ts";
 import { createHostLine, hostedStart } from "./hosting.ts";
-import { createReceiver } from "./receiver.ts";
+import { createReceiver, openedByEntry } from "./receiver.ts";
 import { createTools } from "./tools.ts";
 import { createClient } from "./client.ts";
+import { registerThreadsCommand } from "./command.ts";
 
 const skillsEntry = "thread-skills";
 
 export const thread: FeatureModule = {
   name: "thread",
+  settings: {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { wake: { type: "boolean", description: "A message to a closed session without a terminal starts it again" } },
+    },
+    defaults: { wake: true },
+  },
   setup(api, shared) {
     const agentDir = shared.agentDir();
     const hosted = hostedStart();
@@ -43,15 +52,18 @@ export const thread: FeatureModule = {
       return id;
     };
     const line = hosted && createHostLine(api, (request) => void gateway.relay.closeQuestion(session(), request).catch(() => {}));
-    const receiver = createReceiver({ api, agentDir, store, relay: () => gateway.relay, line });
+    const wakes = () => shared.settings<{ wake: boolean }>("thread").wake;
+    const receiver = createReceiver({ api, agentDir, store, relay: () => gateway.relay, line, relaunch: (id) => gateway.wakeUp(id) });
     const caller = (): Caller => {
       const id = session();
       return { principal: `session:${id}`, session: id, actor: receiver.name() ?? id, cwd: api.context().session.cwd(), ...receiver.sending() };
     };
-    const gateway: Gateway = createGateway({ agentDir, store, caller });
-    for (const tool of createTools({ gateway: () => gateway, receiver, session, hosted: () => ({ agentDir, model: api.context().session.model.current(), models: () => api.context().session.model.list() }) })) api.registerTool(tool);
+    const gateway: Gateway = createGateway({ agentDir, store, caller, wakes });
+    for (const tool of createTools({ gateway: () => gateway, receiver, session, hosted: () => ({ agentDir, configRoot: shared.configRoot(), model: api.context().session.model.current(), models: () => api.context().session.model.list() }) })) api.registerTool(tool);
     // For layers above: the same operations as `nmr thread`, in the name of the user.
-    shared.provide("threads", createClient({ agentDir, cwd: () => api.context().cwd, uid: process.getuid?.() ?? 0, user: userInfo().username, store }));
+    const threads = createClient({ agentDir, cwd: () => api.context().cwd, uid: process.getuid?.() ?? 0, user: userInfo().username, store, wakes });
+    shared.provide("threads", threads);
+    registerThreadsCommand(api, threads, () => (shared.hasService("skills") ? shared.service<SkillsService>("skills") : undefined));
 
     shared.promptSection(
       "Other sessions",
@@ -66,6 +78,7 @@ export const thread: FeatureModule = {
     const missing = new Set<string>();
     api.on("session_start", (_event, context) => {
       if (hosted?.skills.length && skills().length === 0) context.session.entries.append(skillsEntry, { names: hosted.skills });
+      if (hosted?.openedBy && context.session.entries.list(openedByEntry).length === 0) context.session.entries.append(openedByEntry, { session: hosted.openedBy });
     });
     shared.promptSection("Skills of this session", (context) => {
       const names = skills();

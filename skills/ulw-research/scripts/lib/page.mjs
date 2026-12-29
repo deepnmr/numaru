@@ -24,7 +24,7 @@ const LOOSE = new Set(["p", "li", "td", "th", "tr", "dt", "dd", "option"]);
 const RAISED = "\u2060";
 const HIDES = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden)\b/i;
 
-function* tokens(html) {
+export function* tokens(html) {
 	let at = 0;
 	while (at < html.length) {
 		const open = html.indexOf("<", at);

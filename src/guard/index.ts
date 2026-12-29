@@ -1,17 +1,19 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FeatureModule } from "../contract.ts";
 import { holdsSecret, redactSecrets } from "../core/secrets.ts";
-import type { GuardService } from "../services.ts";
+import type { GuardService, SkillsService } from "../services.ts";
 import { memoryRole } from "../core/launch.ts";
 import { yolo } from "../core/yolo.ts";
 import { readBeforeEdit, target } from "./read-before-edit.ts";
+import { ghCommand, ghHint } from "./gh.ts";
 import { fileVerdict, mentionsPrivatePath } from "./shell-rules.ts";
 
 interface Settings {
   readBeforeEdit: boolean;
   redact: boolean;
   extraPatterns: string[];
+  githubHint: boolean;
 }
 
 export interface GuardWithDiagnostics extends GuardService {
@@ -32,9 +34,10 @@ export const guard: FeatureModule = {
           maxItems: 64,
           items: { type: "string", minLength: 1, maxLength: 1024 },
         },
+        githubHint: { type: "boolean", description: "After a shell command that runs gh, name the command of the github skill that does the same, once in a session" },
       },
     },
-    defaults: { redact: true, extraPatterns: [], readBeforeEdit: true },
+    defaults: { redact: true, extraPatterns: [], readBeforeEdit: true, githubHint: true },
   },
   setup(api, shared) {
     api.registerFlag("yolo", {
@@ -97,6 +100,19 @@ export const guard: FeatureModule = {
           typeof input.command === "string" && mentionsPrivatePath(input.command))
         return { block: true, reason: "Private file path (deny)" };
       return undefined;
+    });
+    let hinted = false;
+    api.on("session_start", () => {
+      hinted = false;
+    });
+    api.on("tool_result", (event, context) => {
+      const command = (event.input as { command?: unknown } | undefined)?.command;
+      if (hinted || !["bash", "bg_run"].includes(event.toolName) || typeof command !== "string" || !settings().githubHint) return undefined;
+      const found = ghCommand(command);
+      const skill = found && shared.hasService("skills") ? shared.service<SkillsService>("skills").list(context.cwd).find((item) => item.name === "github") : undefined;
+      if (!found || !skill) return undefined;
+      hinted = true;
+      return { content: [...event.content, { type: "text" as const, text: ghHint(found, dirname(skill.path)) }] };
     });
     // A memory job may know a file from a search, which this rule cannot see. Its work is checked before it is kept.
     readBeforeEdit(api, () => settings().readBeforeEdit && !process.env[memoryRole]);

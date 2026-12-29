@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { guardFile } from "../../src/memory/confine.ts";
+import { guardFile, showLimits } from "../../src/memory/confine.ts";
 import { repairDescription } from "../../src/memory/files.ts";
 import { runTidy } from "../../src/memory/jobs.ts";
 import { Schedule } from "../../src/memory/schedule.ts";
@@ -163,16 +163,76 @@ test("nothing is kept of a job that ran without its limits", async () => {
   expect(repo.read("reference/new.md")).toBeUndefined();
 });
 
+test("a job without its limits cannot write their proof itself, also when it knows the value", async () => {
+  const forged = await reflect((spec) => {
+    const guard = guardFile(spec.message);
+    const proof = readFileSync(guard, "utf8");
+    rmSync(guard);
+    // What the engine's write tool makes under the umask of the supervisor.
+    writeFileSync(guard, proof, { mode: 0o600 });
+    put(spec.worktree, { "reference/new.md": file("New", "x") });
+    return {};
+  });
+  expect(forged.result).toMatchObject({ outcome: "failed", reason: "unlimited", paths: [] });
+  dispose();
+  const other = await reflect((spec) => {
+    const guard = guardFile(spec.message);
+    rmSync(guard);
+    showLimits(guard, "proof-of-another-attempt");
+    put(spec.worktree, { "reference/new.md": file("New", "x") });
+    return {};
+  });
+  expect(other.result).toMatchObject({ outcome: "failed", reason: "unlimited" });
+});
+
+test("an outcome left under the same id by an earlier run is not taken for the run at work", async () => {
+  const made = world({
+    work: (spec) => {
+      put(spec.worktree, { "reference/half.md": file("Half", "x") });
+      writeFileSync(join(spec.dir, "outcome.json"), JSON.stringify({ code: 0, signal: null, timedOut: false, proof: "old", worktree: "/elsewhere" }));
+      return {};
+    },
+  });
+  dispose = () => made.fake.dispose();
+  made.fake.setSettings("memory", { facts: { enabled: false }, reflection: { trigger: { stepCount: 2 } } });
+  made.repo.init(before);
+  await made.turn("one");
+  await made.turn("two");
+  await made.fake.fire("session_start", { reason: "startup" });
+  await made.fake.fire("session_start", { reason: "startup" });
+  await made.turn("three");
+  const results = join(made.repo.runtime, "reflection", "results");
+  expect(existsSync(results) ? readdirSync(results) : []).toEqual([]);
+  expect(new Schedule(made.repo).state().active?.id).toBe("run-1");
+  await made.end();
+  expect(JSON.parse(readFileSync(join(results, "run-1.json"), "utf8"))).toMatchObject({ outcome: "merged", paths: ["reference/half.md"] });
+});
+
+test("a lost count does not give a new run the id of an earlier one", () => {
+  const made = world();
+  dispose = () => made.fake.dispose();
+  made.repo.init(before);
+  const schedule = new Schedule(made.repo);
+  mkdirSync(join(schedule.dir, "runs", "run-7"), { recursive: true });
+  writeFileSync(join(schedule.dir, "runs", "run-7", "final.json"), "{}");
+  expect(schedule.reserve({ trigger: "manual", parts: [] })).toMatchObject({ status: "active", run: { id: "run-8" } });
+});
+
 test("each attempt of a job has to show its limits anew", async () => {
   const made = world();
   dispose = () => made.fake.dispose();
   const guard = join(made.fake.home, "guard");
   const node = (code: string) => ({ command: process.execPath, args: ["-e", code] });
   const spec = join(made.fake.home, "supervise.json");
-  const attempts = [node(`require("node:fs").writeFileSync(${JSON.stringify(guard)}, ""); console.error("429"); process.exit(1)`), node("")];
+  const seenProofs = join(made.fake.home, "proofs");
+  const note = `require("node:fs").appendFileSync(${JSON.stringify(seenProofs)}, process.env.NUMARU_MEMORY_PROOF + "\\n");`;
+  const attempts = [node(`${note} require("node:fs").writeFileSync(${JSON.stringify(guard)}, ""); console.error("429"); process.exit(1)`), node(note)];
   writeFileSync(spec, JSON.stringify({ dir: made.fake.home, cwd: made.fake.home, attempts, deadlineAt: Date.now() + 20_000, graceMs: 100, blocked: "429", guard, env: {} }));
   execFileSync(process.execPath, [join(import.meta.dir, "../../src/memory/supervisor.mjs"), spec]);
-  expect(JSON.parse(readFileSync(join(made.fake.home, "outcome.json"), "utf8"))).toMatchObject({ code: 0 });
+  const proofs = readFileSync(seenProofs, "utf8").trim().split("\n");
+  expect(proofs).toHaveLength(2);
+  expect(proofs[0]).not.toBe(proofs[1]);
+  expect(JSON.parse(readFileSync(join(made.fake.home, "outcome.json"), "utf8"))).toMatchObject({ code: 0, proof: proofs[1], worktree: made.fake.home });
   expect(existsSync(guard)).toBe(false);
 });
 
@@ -214,4 +274,52 @@ test("the process of a job gets no credentials for repositories and may not writ
   expect(args[args.indexOf("--tools") + 1]).toBe("read,edit,write,list_files,search_files,revert_file,delete_file");
   // Extensions of the person could replace read; only the layers load.
   expect(args.slice(args.indexOf("--no-extensions"), args.indexOf("--no-extensions") + 3)).toEqual(["--no-extensions", "--extension", "builtin:layers"]);
+});
+
+test("when the memory has changes nobody committed, the checked branch waits and only its merge is tried again", async () => {
+  const made = world({ work: (spec) => (put(spec.worktree, { "reference/new.md": file("New", "x") }), {}) });
+  dispose = () => made.fake.dispose();
+  made.fake.setSettings("memory", { facts: { enabled: false }, reflection: { trigger: { stepCount: 2 } } });
+  made.repo.init(before);
+  await made.turn("one");
+  await made.turn("two");
+  writeFileSync(join(made.repo.dir, "reference", "by-hand.md"), file("By hand", "y"));
+  await made.end();
+  const results = join(made.repo.runtime, "reflection", "results");
+  const ledgerFile = join(made.repo.runtime, "reflection", "runs", "run-1", "ledger.json");
+  expect(existsSync(results) ? readdirSync(results) : []).toEqual([]);
+  expect(new Schedule(made.repo).state().active?.id).toBe("run-1");
+  const { held } = JSON.parse(readFileSync(ledgerFile, "utf8"));
+  expect(held).toMatchObject({ paths: ["reference/new.md"] });
+  expect(made.fake.notes.filter(({ message }) => message.includes("waits, because the memory has changes nobody committed"))).toHaveLength(1);
+  await made.fake.fire("session_start", { reason: "startup" });
+  await made.turn("three");
+  expect(made.fake.notes.filter(({ message }) => message.includes("waits, because"))).toHaveLength(1);
+  expect(JSON.parse(readFileSync(ledgerFile, "utf8")).held).toEqual(held);
+  // The worktree is no longer needed: the merge takes the branch that was checked.
+  rmSync(JSON.parse(readFileSync(ledgerFile, "utf8")).worktree, { recursive: true, force: true });
+  rmSync(join(made.repo.dir, "reference", "by-hand.md"));
+  await made.fake.fire("session_start", { reason: "startup" });
+  await made.turn("four");
+  expect(JSON.parse(readFileSync(join(results, "run-1.json"), "utf8"))).toMatchObject({ outcome: "merged", paths: ["reference/new.md"] });
+  expect(made.repo.run(["rev-parse", "HEAD^2"]).stdout.trim()).toBe(held.tip);
+});
+
+test("a branch that waited longer than its time fails as parent_dirty", async () => {
+  const made = world({ work: (spec) => (put(spec.worktree, { "reference/new.md": file("New", "x") }), {}) });
+  dispose = () => made.fake.dispose();
+  made.fake.setSettings("memory", { facts: { enabled: false }, reflection: { trigger: { stepCount: 2 } } });
+  made.repo.init(before);
+  await made.turn("one");
+  await made.turn("two");
+  writeFileSync(join(made.repo.dir, "reference", "by-hand.md"), file("By hand", "y"));
+  await made.end();
+  const ledgerFile = join(made.repo.runtime, "reflection", "runs", "run-1", "ledger.json");
+  const ledger = JSON.parse(readFileSync(ledgerFile, "utf8"));
+  writeFileSync(ledgerFile, JSON.stringify({ ...ledger, held: { ...ledger.held, since: Date.now() - 16 * 60_000 } }));
+  await made.fake.fire("session_start", { reason: "startup" });
+  await made.turn("three");
+  const results = join(made.repo.runtime, "reflection", "results");
+  expect(JSON.parse(readFileSync(join(results, "run-1.json"), "utf8"))).toMatchObject({ outcome: "parent_dirty" });
+  expect(new Schedule(made.repo).state().active).toBeUndefined();
 });

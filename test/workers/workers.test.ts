@@ -241,19 +241,40 @@ test("task_output shows the workers of this session only, and none whose record 
 });
 
 test("a worker passes over a provider whose account limit is spent, and after a second unclear limit there", async () => {
-  const { fake, service, last } = open();
-  fake.models = ["alpha", "beta", "gamma"].map((id) => ({ provider: "fake", id })).concat({ provider: "other", id: "delta" });
-  fake.setSettings("models", { categories: { default: ["fake/alpha", "fake/beta", "fake/gamma", "other/delta"] } });
+  const chain = () => {
+    const opened = open();
+    opened.fake.models = ["alpha", "beta", "gamma"].map((id) => ({ provider: "fake", id })).concat({ provider: "other", id: "delta" });
+    opened.fake.setSettings("models", { categories: { default: ["fake/alpha", "fake/beta", "fake/gamma", "other/delta"] } });
+    return opened;
+  };
+  const { service, last, played } = chain();
   service.start(job);
   await settled();
   last().fail("insufficient_quota: the organization is out of credits");
   expect(last().options.model).toEqual({ provider: "other", id: "delta" });
+  // The next worker of the session knows it already.
   service.start(job);
   await settled();
-  last().fail("429 usage limit reached");
-  expect(last().options.model).toEqual({ provider: "fake", id: "beta" });
-  last().fail("429 usage limit reached");
   expect(last().options.model).toEqual({ provider: "other", id: "delta" });
+  expect(played).toHaveLength(3);
+  current?.fake.dispose();
+  // What one worker finds also moves another that is at work on the same chain.
+  const pair = chain();
+  pair.service.start(job);
+  pair.service.start(job);
+  await settled();
+  const [one, two] = pair.played;
+  one!.fail("insufficient_quota: the organization is out of credits");
+  two!.fail("429 usage limit of model alpha reached");
+  expect(pair.played.slice(2).map((worker) => worker.options.model)).toEqual([{ provider: "other", id: "delta" }, { provider: "other", id: "delta" }]);
+  current?.fake.dispose();
+  const fresh = chain();
+  fresh.service.start(job);
+  await settled();
+  fresh.last().fail("429 usage limit reached");
+  expect(fresh.last().options.model).toEqual({ provider: "fake", id: "beta" });
+  fresh.last().fail("429 usage limit reached");
+  expect(fresh.last().options.model).toEqual({ provider: "other", id: "delta" });
 });
 
 test("the waiting session hears of a worker that has been silent for long, and of one that waits for an answer", async () => {

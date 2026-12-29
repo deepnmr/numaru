@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { FeatureModule } from "../contract.ts";
 import type { SkillInfo, SkillsService, UlwService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
+import { warn } from "../core/notice.ts";
 import { readPrivateText } from "../core/private-files.ts";
 
 export function parseSkill(text: string): {
@@ -130,6 +131,26 @@ Author and committer stay the user's own. Add no Co-authored-by line.
 const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research", "programming", "data-scientist", "browser", "ultimate-browsing", "visualize"];
 const alone = ["frontend", "ast-grep", "lsp-setup", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git", "github", "dag-library", "code-review", "verify-work", "eval-integrity", "coding-agent-sessions", "give-me-tips", "onboarding"];
 
+export const bundledVariable = "NUMARU_BUNDLED_SKILLS_DIR";
+/**
+ * The folder of the built-in skills: the one NUMARU_BUNDLED_SKILLS_DIR names, for working on skills, when it is a
+ * readable folder given by an absolute path; else the layer's own, with `problem` saying why the variable was left out.
+ */
+export function bundledSkills(own: string, env: NodeJS.ProcessEnv = process.env): { dir: string; problem?: string } {
+  const value = env[bundledVariable];
+  if (!value) return { dir: own };
+  let problem = "not an absolute path";
+  if (isAbsolute(value))
+    try {
+      accessSync(value, constants.R_OK | constants.X_OK);
+      readdirSync(value);
+      return { dir: value };
+    } catch (error) {
+      problem = (error as NodeJS.ErrnoException).code ?? String(error);
+    }
+  return { dir: own, problem: `${bundledVariable}=${value} ignored (${problem}); it needs a readable folder by an absolute path. The built-in skills are used.` };
+}
+
 export const skills: FeatureModule = {
   name: "skills",
   settings: {
@@ -147,8 +168,16 @@ export const skills: FeatureModule = {
   setup(api, shared) {
     const settings = () => shared.settings<{ disabled: string[]; enabled?: string[]; commitFooter: string }>("skills");
     const userSkills = join(shared.agentDir(), "skills");
+    const { dir: builtIn, problem } = bundledSkills(join(api.layer.dir, "skills"));
+    let told = false;
+    if (problem)
+      api.on("session_start", (_event, context) => {
+        if (told) return;
+        told = true;
+        warn(context, problem);
+      });
     const found = createSkills(
-      join(api.layer.dir, "skills"),
+      builtIn,
       userSkills,
       (cwd) => trustedWorkspace(api, cwd),
       () => settings().disabled,
@@ -164,7 +193,7 @@ export const skills: FeatureModule = {
     shared.provide("skills", service);
     // A skill that is off gets no command; one of the user's under that name keeps it.
     const own = new Set(
-      createSkills(join(api.layer.dir, "skills"), userSkills)
+      createSkills(builtIn, userSkills)
         .list("")
         .filter((skill) => skill.source === "user")
         .map((skill) => skill.name),

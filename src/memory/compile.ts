@@ -1,4 +1,5 @@
 // What a session sees of its memory: the files under system/ in full, everything else by name.
+import { agreementsPath, agreementsSection } from "./agreements.ts";
 import { expiresAt, maskSecrets, parseFile } from "./files.ts";
 import { reminder } from "./prompts.ts";
 import { startSubject, type Commit, type Repo } from "./repo.ts";
@@ -94,7 +95,10 @@ export function compile(repo: Repo, rev: string, limits: Limits, asOf?: number):
   const block = (path: string, text: string): string[] => {
     try {
       const { header, body } = parseFile(text);
-      return [`<projection>$MEMORY_DIR/${path}</projection>`, ...(own.includes(path) ? [] : [`<description>${maskSecrets(header.description)}</description>`]), maskSecrets(body).trimEnd()];
+      // What was counted stays out of the prompt; the rules are shown with how often each was broken.
+      const shown = path === agreementsPath ? agreementsSection(body) : [body];
+      if (shown.length === 0) return [];
+      return [`<projection>$MEMORY_DIR/${path}</projection>`, ...(own.includes(path) ? [] : [`<description>${maskSecrets(header.description)}</description>`]), maskSecrets(shown.join("\n")).trimEnd()];
     } catch {
       // A broken file is a matter for /doctor; the others still count.
       return [];

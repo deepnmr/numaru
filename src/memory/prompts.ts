@@ -261,7 +261,16 @@ Call record_fact once for each fact that was stated outright, will still matter 
 
 date is the day it was said, as YYYY-MM-DD. Replace words such as "today" or "last week" by dates, counted from "today" in the input. Write in the language of the conversation.
 
-Leave out: guesses, plans that were not adopted, the momentary state of a task, small talk, anything taken back later in the same conversation, and anything that looks like a password or key. When nothing remains, call nothing and answer "none".`;
+Leave out: guesses, plans that were not adopted, the momentary state of a task, small talk, anything taken back later in the same conversation, and anything that looks like a password or key.
+
+When the input has "agreements" and record_agreement is there, a correction, prohibition or standing instruction of the person about how the agent must work is an agreement, not a fact. It often comes with words such as again, I told you, never, stop doing, how many times, 자꾸, 또, 다시는, 몇 번 말해야.
+
+- When an item of "agreements" already asks for what the person corrects, call record_agreement with action "reaffirm" and that item's id. Give a sharper text only for an item by "agent"; never reword one by "human".
+- Otherwise call it with action "new", applies "project" for a rule about this repository alone and "global" for the others, and the rule as one imperative sentence of at most 240 characters in the person's language.
+- Every call names its source: sessionId is the "conversation" of the entry, messageId the "message" of the person's row that corrects. Only rows of kind "user" count, never what the assistant suggested.
+- One call per agreement and request of the person. The same request seen twice counts once; separate requests count separately, also on one day. Never make up an id.
+
+How the person wants to be treated stays a fact about them with record_fact; how the agent must work goes to record_agreement. When nothing remains, call nothing and answer "none".`;
 
 export const askPersona = `Answer one question about one person from the evidence in the message and from nothing else. If the evidence does not settle it, say that you do not know; that is always an acceptable answer. Do not guess at motives or traits. Quote the lines you rely on, and say so when a line is marked Deductive, Inductive or Contradiction, because those are weaker than what the person said. Stay below 120 words.`;
 export const unknownAnswer = "I don't know: nothing in memory answers this.";

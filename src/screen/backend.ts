@@ -1,4 +1,5 @@
 import { transport } from "./transport.ts";
+import { loadPart } from "../core/reinstall.ts";
 import type { Input, Op, Reply, Release, StopReason } from "./wire.ts";
 export interface ScreenBackend {
   request<K extends Op>(
@@ -24,11 +25,11 @@ export type BuildLauncher = (
 ) => Promise<Launcher>;
 export const launchers: Partial<Record<NodeJS.Platform, BuildLauncher>> = {
   darwin: async (root, check) =>
-    (await import("./platform/macos.ts")).launcher(root, check),
+    (await loadPart("The screen helper", () => import("./platform/macos.ts"))).launcher(root, check),
   linux: async (root, check) =>
-    (await import("./platform/linux.ts")).launcher(root, check),
+    (await loadPart("The screen helper", () => import("./platform/linux.ts"))).launcher(root, check),
   win32: async (root, check) =>
-    (await import("./platform/windows.ts")).launcher(root, check),
+    (await loadPart("The screen helper", () => import("./platform/windows.ts"))).launcher(root, check),
 };
 export async function open(
   root: string,

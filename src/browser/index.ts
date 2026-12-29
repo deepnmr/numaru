@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
+import { loadPart } from "../core/reinstall.ts";
 import { dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { lookup } from "node:dns/promises";
@@ -78,11 +79,11 @@ export const browser: FeatureModule = {
             throw new Error(
               "ego browser is unavailable. Install ego lite or set browser.engine to playwright and run nmr browser install.",
             );
-          const module = await import("./ego.ts");
+          const module = await loadPart("The ego browser backend", () => import("./ego.ts"));
           return module.createBackend(command);
         }
         if (renderer) return renderer;
-        const module = await import("./playwright.ts");
+        const module = await loadPart("The browser", () => import("./playwright.ts"));
         return module.createBackend(shared.configRoot(), settings());
       })();
       try {
@@ -394,7 +395,7 @@ export const browser: FeatureModule = {
           if (!active) {
             startingRenderer ??= (async () => {
               api.emit("browser_loaded", { engine: "playwright" });
-              const module = await import("./playwright.ts");
+              const module = await loadPart("The browser", () => import("./playwright.ts"));
               return module.createBackend(shared.configRoot(), settings());
             })().finally(() => (startingRenderer = undefined));
             active = renderer = await startingRenderer;

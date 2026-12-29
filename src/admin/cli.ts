@@ -1,13 +1,16 @@
+import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { features } from "../features.ts";
 import { installPreset } from "../guard/preset.ts";
 import { applyMainFallback } from "../models/apply.ts";
 import { isRecord } from "../core/private-files.ts";
+import { configRootOf } from "../shared.ts";
 import { autoSync, modelSettings, setDefaultModel } from "./models.ts";
 import { doctor, renderChecks } from "./doctor.ts";
+import { loadPart } from "../core/reinstall.ts";
 
 interface Installer {
   installTarball(
@@ -19,15 +22,35 @@ interface Installer {
   activate(root: string, version: string, engine: string): Promise<void>;
 }
 
+/** The administration module of a feature; a missing one is named with how to put it back, not with a module path. */
+export const adminPart = (name: string, load: (name: string) => Promise<unknown> = (part) => import(`../${part}/cli.ts`)): Promise<unknown> =>
+  loadPart(`nmr ${name}`, () => load(name), "run the command again");
+
+/**
+ * The agent folder a session would use, and numaru's folder beside it: the one MITDOL_CODING_AGENT_DIR names, which
+ * then holds everything itself, or `<root>/agent`. The programs stay in `root` either way.
+ */
+export function agentHome(root: string, env: NodeJS.ProcessEnv = process.env): { agentDir: string; configRoot: string } {
+  const moved = env.MITDOL_CODING_AGENT_DIR?.trim();
+  if (!moved) return { agentDir: join(root, "agent"), configRoot: root };
+  const agentDir = resolve(moved === "~" ? homedir() : moved.startsWith("~/") ? join(homedir(), moved.slice(2)) : moved);
+  return { agentDir, configRoot: configRootOf(agentDir) };
+}
+
 export async function main(
   args: string[],
   root = join(homedir(), ".numaru"),
 ): Promise<void> {
-  const agentDir = join(root, "agent");
+  const { agentDir, configRoot } = agentHome(root);
   try {
     switch (args[0]) {
       case "doctor": {
-        const checks = doctor({ root, modules: features });
+        const checks = doctor({
+          root: configRoot,
+          agentDir,
+          modules: features,
+          engine: (more) => execFileSync(join(root, "libexec/nmr"), more, { encoding: "utf8", env: process.env }),
+        });
         console.log(
           args.includes("--json")
             ? JSON.stringify({ checks })
@@ -120,23 +143,13 @@ export async function main(
       case "browser":
       case "thread":
       case "screen": {
-        let mod: unknown;
-        try {
-          mod = await import(`../${args[0]}/cli.ts`);
-        } catch (error) {
-          // The feature is not part of this installation: say that, not a module path.
-          if ((error as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND")
-            throw new Error(
-              `The ${args[0]} feature is not part of this installation.`,
-              { cause: error },
-            );
-          throw error;
-        }
+        const mod = await adminPart(args[0]);
         if (!isRecord(mod) || typeof mod.main !== "function")
           throw new Error(`${args[0]} administration is unavailable.`);
+        // The browser and the screen keep their files in numaru's folder; nmr thread still finds the agent folder below root.
         await (mod.main as (args: string[], root: string) => Promise<void>)(
           args.slice(1),
-          root,
+          args[0] === "thread" ? root : configRoot,
         );
         break;
       }

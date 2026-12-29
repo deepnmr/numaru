@@ -48,7 +48,7 @@ This is the only setup that counts as acceptable.
 |---|---|---|---|---|
 | Packages and projects | **uv**; never pip, poetry or conda | **cargo** with `cargo-nextest`, `cargo-machete`, `cargo-deny` | **Bun** as runtime and package manager; pnpm only when Node is forced | **`go modules`**, with `go work` in monorepos |
 | Type checking | **basedpyright**, `typeCheckingMode = "all"` | rustc with `-D warnings`, clippy groups `pedantic`, `nursery` and `cargo` | `tsc --noEmit` (`tsgo` once available) with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax` | the Go compiler, **`golangci-lint v2`** with the strict bundle, and **`nilaway`** for nil-dereference analysis |
-| Lint and format | **ruff**, `select = ["ALL"]` | `clippy` and `rustfmt` | **Biome**, one binary in place of ESLint and Prettier | **`gofumpt`** (a stricter gofmt), `goimports -local`, `golangci-lint v2` |
+| Lint and format | **ruff**, `select = ["ALL"]` | `clippy` and `rustfmt` | **oxlint** (type-aware with **oxlint-tsgolint**) and **oxfmt**; Biome stays where a repository already has it | **`gofumpt`** (a stricter gofmt), `goimports -local`, `golangci-lint v2` |
 | Test runner | **pytest** | **cargo-nextest** | `bun test` / `vitest` | stdlib `go test -race -shuffle=on -count=1` with `goleak` |
 | UB and soundness gate | none | **nightly miri**, strict provenance, plus a Tree Borrows pass | none | **`nilaway`**, the `-race` detector and `goleak` together play this role |
 | Throwaway scripts | **PEP 723** inline metadata, run with `uv run script.py` | **rust-script** with an inline `Cargo.toml` block | `bun run script.ts` | `//go:build ignore`, run with `go run script.go` |
@@ -70,7 +70,8 @@ cargo clippy --all-targets -- -D warnings \
   && cargo +nightly miri nextest run
 
 # TypeScript
-bunx biome check . \
+bunx oxlint --type-aware --deny-warnings \
+  && bunx oxfmt --check \
   && bunx tsc --noEmit \
   && bun test
 

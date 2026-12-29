@@ -81,6 +81,9 @@ programs such as Lighthouse and react-scan. Nothing of them is included.
 - TLA-ts: documentation of a model checker for concurrent steps (third-party/programming, read by the programming skill).
   Copyright (c) 2026 Aiden Bai, MIT License.
   https://github.com/aidenybai/tla-ts, commit 1a2e24702cb443867503ac5a30c705364fcbe393
+- t3code oxlint rules: no-em-dash-copy and require-suppression-reason, the basis of the local oxlint plugin of the
+  programming skill (skills/programming/scripts/templates/ts/plugin, originals in third-party/programming/t3code-oxlint).
+  Copyright (c) 2026 T3 Tools Inc., MIT License. https://github.com/pingdotgg/t3code, commit d7f3b72548a205de52c851a540471607f56ec889
 - insane-search: guides on getting blocked pages (third-party/ultimate-browsing). Copyright (c) 2026 fivetaku, MIT License.
   https://github.com/fivetaku/insane-search, commit 019ee16bbf471595f9b67b164e4a92208183af2d
 - Agent Reach: guides on reading platforms (third-party/ultimate-browsing). Copyright (c) 2025 Agent Eyes, MIT License.

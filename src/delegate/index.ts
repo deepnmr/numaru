@@ -9,6 +9,7 @@ import type {
   Shared,
 } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { oneShot, warn } from "../core/notice.ts";
 import { yolo } from "../core/yolo.ts";
 import { trustedWorkspace } from "../shared.ts";
@@ -29,6 +30,7 @@ import { categoryChoice, categoryNotes } from "../models/index.ts";
 import { discoverAgents, readOnlyTools, renderDelegation } from "./agents.ts";
 import { agentAppend } from "./append.ts";
 import { blockedWhileReading, changesFiles } from "./blocking.ts";
+import { type SpentLimits, spentLimits } from "./limits.ts";
 import { plan, curlFlags as remoteCurlFlags, type Remote, remoteRead, shellWord } from "./remote.ts";
 import {
   createWorktree,
@@ -175,6 +177,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
   let closing = false;
   /** Tool calls seen so far, of this session and its helpers together. */
   let calls = 0;
+  const limits = spentLimits();
   let lost = 0;
   let running = 0;
   const active = new Set<Task>();
@@ -355,8 +358,21 @@ export function setupDelegate(api: Api, shared: Shared): void {
       const kept = chain.length === 0 && current ? routing?.excluded(current) : undefined;
       if (kept !== undefined)
         throw new Error(`Category "${category}" has no model left and models.exclude (${kept}) keeps out the model of this session. Change models.categories.${category} or models.exclude.`);
-      const result = await fallback(
-        chain,
+      const strict = routing?.strict() ?? false;
+      const { usable, skipped } = limits.route(strict ? chain.slice(0, 1) : chain);
+      if (chain.length > 0 && usable.length === 0) {
+        finish(task, {
+          ...task.record,
+          state: "failed",
+          error: [...skipped.map((item) => `${item.model.provider}/${item.model.id}: ${item.reason}: ${item.error}`), "Wait until then, or point models.categories at models of another provider."].join("\n"),
+          requested: chain[0],
+          attempts: skipped,
+          kind: "model_chain_exhausted",
+        });
+        return;
+      }
+      const outcome = await fallback(
+        strict ? chain : usable,
         api.context().session.model.list(),
         async (model): Promise<Omit<ChildResult, "id"> & { untouched?: boolean }> => {
           const release = await acquire(task, model);
@@ -412,9 +428,17 @@ export function setupDelegate(api: Api, shared: Shared): void {
             release();
           }
         },
-        routing?.strict() ?? false,
+        strict,
         category,
       );
+      limits.settle(outcome.attempts);
+      const answered = outcome.answered;
+      const result = {
+        ...outcome,
+        attempts: [...skipped, ...outcome.attempts],
+        requested: chain[0] ?? outcome.requested,
+        fallback: outcome.fallback || (skipped.length > 0 && answered !== undefined),
+      };
       if (closing && result.state === "cancelled" && live(task)) {
         lost++;
         result.error ??= "The session ended while the helper was at work.";
@@ -491,7 +515,10 @@ export function setupDelegate(api: Api, shared: Shared): void {
   };
   const service: DelegateService & {
     problems(): { path: string; message: string }[];
+    /** Spent usage limits of this session, shared with the workers of graphs and teams. */
+    limits: SpentLimits;
   } = {
+    limits,
     run: async (requests, signal) => {
       const batch = requests.map((request) => enqueue(request, false));
       const abort = () => {
@@ -748,17 +775,20 @@ export function setupDelegate(api: Api, shared: Shared): void {
         summary: { ...string, maxLength: 200 },
       },
     },
-    execute: async (args) => {
+    execute: async (args, context) => {
       const targets = [args.to, args.id, args.name].filter((value) => typeof value === "string");
       const bodies = [args.message, args.text].filter((value) => value !== undefined);
       if (targets.length !== 1)
         return textResult("Provide exactly one of to, id or name.", undefined, true);
       if (bodies.length !== 1)
         return textResult("Provide exactly one of message or text.", undefined, true);
-      return sendTo(String(targets[0]), bodies[0], {
-        ...(typeof args.team_run_id === "string" ? { teamRunId: args.team_run_id } : {}),
-        ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
-      });
+      // A member's mailbox has a lock that a cancelled call must not wait for.
+      return withCallSignal(context.signal, () =>
+        sendTo(String(targets[0]), bodies[0], {
+          ...(typeof args.team_run_id === "string" ? { teamRunId: args.team_run_id } : {}),
+          ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
+        }),
+      );
     },
   });
   for (const name of ["task_output", "task_cancel", "task_merge"])

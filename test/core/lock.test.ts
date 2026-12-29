@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { outsideCall, withCallSignal } from "../../src/core/call-signal.ts";
 import { clearAbandoned, isLocked, LockTimeout, tryLock, withLock, withLockSync } from "../../src/core/lock.ts";
 import { birthOf, differentBirth, gone, startOf } from "../../src/core/process.ts";
 import { acquireSlot } from "../../src/kibitzer/slots.ts";
@@ -61,7 +62,7 @@ test("a live owner keeps the lock however old it is; the error names it; a kille
   age(lock, 86_400);
   const error = failure(() => withLockSync(lock, () => 1, { waitMs: 50 }));
   expect(error.pid).toBe(owner.pid);
-  expect(error.message).toMatch(new RegExp(`^Process ${owner.pid} has held .* for \\d+ s\\.`));
+  expect(error.message).toMatch(new RegExp(`^Process ${owner.pid} \\(bun lock-worker\\.ts\\) has held .* for (under a second|\\d+ seconds?)\\. Wait for it to finish, or end it with \`kill ${owner.pid}\`; do not delete the lock\\.$`));
   expect(isLocked(lock)).toBe(true);
   owner.kill("SIGKILL");
   await new Promise((done) => owner.once("close", done));
@@ -111,22 +112,85 @@ test("only the lock that was looked at is cleared, and a guard left behind does 
   expect(readdirSync(dir)).toEqual(["counter"]);
 });
 
-test("waiting for a lock this process holds itself fails at once instead of standing still", async () => {
+test("work inside a lock takes it again; other work of this process that cannot wait fails at once", async () => {
+  const inner = await withLock(lock, async () => [await withLock(lock, () => "async", { waitMs: 0 }), withLockSync(lock, () => withLockSync(lock, () => "sync", { waitMs: 0 }), { waitMs: 0 })], { waitMs: 0 });
+  expect(inner).toEqual(["async", "sync"]);
+  const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+  const holding = withLock(lock, () => held, { waitMs: 0 });
+  await Bun.sleep(20);
+  const began = Date.now();
+  expect(failure(() => withLockSync(lock, () => 1, { waitMs: 10_000 })).message).toContain("itself at work");
+  expect(Date.now() - began).toBeLessThan(2000);
+  letGo();
+  await holding;
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("work started inside a lock that outlives it does not count as inside any longer", async () => {
+  let late: Promise<string> | undefined;
+  let start!: () => void;
+  const started = new Promise<void>((done) => (start = done));
   await withLock(
     lock,
     () => {
-      const began = Date.now();
-      expect(failure(() => withLockSync(lock, () => 1, { waitMs: 10_000 })).message).toContain("itself at work");
-      expect(Date.now() - began).toBeLessThan(2000);
+      late = started.then(() => withLock(lock, () => "late", { waitMs: 100 }));
     },
-    { waitMs: 0 },
+    { waitMs: 100 },
   );
-  // Work of the same process that can wait does wait.
-  const order: string[] = [];
-  await Promise.all(["a", "b"].map((name) => withLock(lock, async () => { order.push(name, name); await Bun.sleep(5); }, { waitMs: 2000 })));
-  expect(order).toHaveLength(4);
-  expect(order[0]).toBe(order[1]!);
+  const release = tryLock(lock)!;
+  start();
+  expect((await rejection(late!)).message).toContain("itself at work");
+  release();
 });
+
+test("work of this process behind another stops waiting when its call is cancelled, and the turn goes on", async () => {
+  let end!: () => void;
+  const first = withLock(lock, () => new Promise<void>((done) => (end = done)), { waitMs: 100 });
+  await Bun.sleep(20);
+  const signal = new AbortController();
+  const second = rejection(withLock(lock, () => "second", { waitMs: 100, signal: signal.signal }));
+  const third = withLock(lock, () => "third", { waitMs: 100 });
+  signal.abort();
+  expect((await second).cancelled).toBe(true);
+  end();
+  await first;
+  expect(await third).toBe("third");
+});
+
+test("work of the same process waits its turn in order and never at the same time", async () => {
+  const order: string[] = [];
+  const work = (name: string, ms: number) =>
+    withLock(
+      lock,
+      async () => {
+        order.push(`${name}+`);
+        await Bun.sleep(ms);
+        order.push(`${name}-`);
+      },
+      { waitMs: 2000 },
+    );
+  // Polling alone would let c, which looks again just before b does, overtake b.
+  const all = [work("a", 30), work("b", 5)];
+  await Bun.sleep(24);
+  all.push(work("c", 5));
+  await Promise.all(all);
+  expect(order).toEqual(["a+", "a-", "b+", "b-", "c+", "c-"]);
+});
+
+test("work of this process that holds a lock for 15 seconds lets the work behind it fail, and the turn goes on in order", async () => {
+  const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+  const holding = withLock(lock, () => held, { waitMs: 0 });
+  const began = Date.now();
+  const waiting = withLock(lock, () => "never", { waitMs: 60_000 }).catch((error: unknown) => error);
+  const after = withLock(lock, () => "after", { waitMs: 60_000 }).catch((error: unknown) => error);
+  const error = (await waiting) as LockTimeout;
+  expect(error).toBeInstanceOf(LockTimeout);
+  expect(error.message).toMatch(new RegExp(`^This process \\(pid ${process.pid}\\) has held .* for 15 seconds in another part of its work`));
+  expect(Date.now() - began).toBeGreaterThanOrEqual(15_000);
+  letGo();
+  await holding;
+  expect(await after).toBe("after");
+}, 30_000);
 
 test("the places of the advisor are taken, given back and freed from a process that is gone", async () => {
   const none = new AbortController().signal;
@@ -149,4 +213,61 @@ test("the same moment told twice is one process; answers of different kinds prov
   expect(await gone({ pid: process.pid, started: String(Number(started) + 1) })).toBe(false);
   expect(await gone({ pid: process.pid, started: String(Number(started) - 100) })).toBe(true);
   expect(await gone({ pid: 999_999, started: null })).toBe(true);
+});
+
+const heldElsewhere = () => {
+  const { pid } = start("sleep", "30");
+  writeFileSync(lock, `${pid} ${mark} ${birthOf(pid!)!} ${Date.now()}`);
+};
+const rejection = async (work: Promise<unknown>): Promise<LockTimeout> => {
+  try {
+    await work;
+  } catch (error) {
+    expect(error).toBeInstanceOf(LockTimeout);
+    return error as LockTimeout;
+  }
+  throw new Error("the lock was taken");
+};
+
+test("a cancelled call stops waiting for a lock at once, whether its signal is given or comes with the call", async () => {
+  const release = tryLock(lock)!;
+  let ran = 0;
+  const given = new AbortController();
+  const began = Date.now();
+  setTimeout(() => given.abort(), 50);
+  const error = await rejection(withLock(lock, () => ran++, { waitMs: 10_000, signal: given.signal }));
+  expect([error.cancelled, error.message]).toEqual([true, `The call was cancelled while it waited for ${lock}. Nothing was changed.`]);
+  const call = new AbortController();
+  setTimeout(() => call.abort(), 50);
+  expect((await rejection(withCallSignal(call.signal, () => withLock(lock, () => ran++, { waitMs: 10_000 })))).cancelled).toBe(true);
+  expect(Date.now() - began).toBeLessThan(2000);
+  expect(ran).toBe(0);
+  // Without a cancel the wait goes on to its limit.
+  expect((await rejection(withLock(lock, () => ran++, { waitMs: 100 }))).cancelled).toBe(false);
+  release();
+});
+
+test("work that outlives its call or leaves it on purpose waits for the lock although the signal aborts", async () => {
+  const release = tryLock(lock)!;
+  const signal = new AbortController();
+  let later: Promise<string> | undefined;
+  let apart: Promise<string> | undefined;
+  await withCallSignal(signal.signal, async () => {
+    later = withLock(lock, () => "later", { waitMs: 5000 });
+  });
+  signal.abort();
+  await withCallSignal(signal.signal, async () => {
+    apart = outsideCall(() => withLock(lock, () => "apart", { waitMs: 5000 }));
+  });
+  await Bun.sleep(100);
+  release();
+  expect(await Promise.all([later, apart])).toEqual(["later", "apart"]);
+});
+
+test("a short lock of another process is not waited for by a call that was cancelled before", () => {
+  heldElsewhere();
+  const began = Date.now();
+  const error = failure(() => withLockSync(lock, () => 1, { waitMs: 5000, signal: AbortSignal.abort() }));
+  expect([error.cancelled, Date.now() - began < 1000]).toEqual([true, true]);
+  expect(failure(() => withLockSync(lock, () => 1, { waitMs: 50 })).cancelled).toBe(false);
 });

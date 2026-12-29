@@ -1,4 +1,7 @@
 // The way in for programs that are no session themselves: `nmr thread`, connecting programs, and layers above numaru.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isRecord } from "../core/private-files.ts";
 import type { ThreadsService } from "../services.ts";
 import type { Store } from "./db.ts";
 import { answer, fail } from "./errors.ts";
@@ -11,10 +14,21 @@ export interface ClientOptions {
   uid: number;
   user: string;
   store: Store;
+  /** Whether a message starts a closed session without a terminal again. Default: the setting thread.wake. */
+  wakes?: () => boolean;
 }
-export function createClient({ agentDir, cwd, uid, user, store }: ClientOptions): ThreadsService {
+/** The setting thread.wake, read the way a program without a session can. */
+export function wakeSetting(agentDir: string): boolean {
+  try {
+    const stored: unknown = JSON.parse(readFileSync(join(agentDir, "layer-data", "numaru", "settings.json"), "utf8"));
+    return !(isRecord(stored) && isRecord(stored.thread) && stored.thread.wake === false);
+  } catch {
+    return true;
+  }
+}
+export function createClient({ agentDir, cwd, uid, user, store, wakes = () => wakeSetting(agentDir) }: ClientOptions): ThreadsService {
   const principal = `cli:${uid}`;
-  const gateway = createGateway({ agentDir, store, caller: () => ({ principal, actor: user, cwd: cwd() }) });
+  const gateway = createGateway({ agentDir, store, caller: () => ({ principal, actor: user, cwd: cwd() }), wakes });
   const { relay } = gateway;
   return {
     list: (input = {}) => answer(() => gateway.list(input)),
@@ -38,6 +52,7 @@ export function createClient({ agentDir, cwd, uid, user, store }: ClientOptions)
     interrupt: (input) => answer(() => gateway.interrupt(input)),
     close: (input) => answer(() => gateway.close(input)),
     retract: (input) => answer(() => gateway.retract(input)),
+    archive: (input) => answer(() => gateway.archive(input)),
     bind: ({ session, all_scope, idempotency_key, ...binding }) => answer(async () => relay.bind(principal, await gateway.sessionId(session, all_scope), binding as BindInput, idempotency_key)),
     unbind: (input) => answer(async () => relay.unbind(principal, input.binding_id, input.expected_revision, input.idempotency_key)),
     rebind: (input) => answer(async () => relay.rebind(principal, input.binding_id, input.expected_revision, await gateway.sessionId(input.session, input.all_scope), input.idempotency_key)),

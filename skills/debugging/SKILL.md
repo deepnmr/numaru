@@ -24,7 +24,7 @@ The procedure below is the same for every language; launching, attaching, stoppi
 
 Native or bundled? `file` calls both ELF or Mach-O. Run `node <this skill>/scripts/bytes.mjs identify <binary>`: it reads the raw bytes for each bundler's markers and names the reference to open. A size of 50 MB or more for a small program is another hint of a bundle.
 
-Run debuggers that read lines (pdb, `node inspect`, dlv, gdb, lldb) as a `bg_run` job: send commands with `bg_input`, read with `bg_output`. Where a debugger speaks the Debug Adapter Protocol or the DevTools protocol, prefer a client of that protocol to scraping its prompt.
+Run debuggers that read lines (pdb, `node inspect`, dlv, gdb, lldb) as a `bg_run` job: send commands with `bg_input`, read with `bg_output`. Where a debugger speaks the Debug Adapter Protocol, drive it with `scripts/dap.mjs` (`references/dap.md`: commands, the `STOP:` lines to watch, adapters); for the DevTools protocol use a client of it. Either beats scraping a prompt.
 
 Keep `.debug-journal.md` in the working folder. Write each breakpoint, debug line, environment variable, listening port, process and scratch file into it before you create it, and undo every entry before you finish. Each runtime reference ends with its own cleanup list.
 

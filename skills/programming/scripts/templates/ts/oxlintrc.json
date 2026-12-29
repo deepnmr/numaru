@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "suspicious": "error", "correctness": "error" },
+  "ignorePatterns": ["**/dist/**", "**/build/**", "**/coverage/**", "**/vendor/**"],
+  "jsPlugins": [{ "specifier": "./lint/oxlint-plugin/index.js", "name": "programming" }],
+  "plugins": ["import", "oxc", "typescript"],
+  "rules": {
+    "import/no-default-export": "error",
+    "no-empty": "error",
+    "no-fallthrough": "error",
+    "no-param-reassign": "error",
+    "no-unused-vars": "error",
+    "prefer-const": "error",
+    "programming/require-suppression-reason": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      { "ts-check": false, "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true }
+    ],
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/switch-exhaustiveness-check": "error"
+  },
+  "overrides": [
+    {
+      "files": ["lint/oxlint-plugin/*.js", "src/index.ts"],
+      "rules": { "import/no-default-export": "off" }
+    },
+    {
+      "files": ["{,apps/*/,packages/*/}src/**"],
+      "rules": { "programming/no-em-dash-copy": "error" }
+    },
+    {
+      "files": [
+        "**/{__fixtures__,__tests__,_generated,fixtures,test,tests,vendor,vendored}/**",
+        "**/*.{gen,generated,spec,test}.*"
+      ],
+      "rules": { "programming/no-em-dash-copy": "off" }
+    }
+  ]
+}

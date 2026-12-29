@@ -1,6 +1,7 @@
-# Strict tsconfig and Biome
+# Strict tsconfig, and Biome where a project uses it
 
-The reference ultra-strict setup. Copy it, then add the project's own paths.
+The reference ultra-strict setup. Copy it, then add the project's own paths. A new project lints with oxlint and oxfmt
+(`oxc-lint.md`); the Biome config below is for a repository that already runs Biome.
 
 ## tsconfig.json
 
@@ -67,7 +68,7 @@ In a Bun project, add these to `compilerOptions`:
 }
 ```
 
-## biome.jsonc
+## biome.jsonc (a project that uses Biome)
 
 ```jsonc
 {
@@ -132,7 +133,8 @@ In a Bun project, add these to `compilerOptions`:
 ## CI gate
 
 ```bash
-bunx biome check .
+bunx oxlint --type-aware --deny-warnings   # or, in a Biome project: bunx biome check .
+bunx oxfmt --check
 bunx tsc --noEmit
 bun test
 ```

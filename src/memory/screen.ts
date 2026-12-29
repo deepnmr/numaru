@@ -2,6 +2,7 @@
 // rewritten without the files that break a rule. One bad file must not cost the good ones.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { agreementsPath, agreementsViolation } from "./agreements.ts";
 import { headerPattern, headerProblem, maskSecrets, repairDescription, secretLike, underContract } from "./files.ts";
 import { git, type GitOptions, type Repo } from "./repo.ts";
 
@@ -114,7 +115,9 @@ function problems(repo: Repo, base: string, tip: string, kind: Kind, changed: re
     const { path } = change;
     const [old, now] = [before.get(path), after.get(path)];
     const header = old === undefined ? undefined : headerPattern.exec(old.replace(/\r\n?/g, "\n"))?.[1];
+    const broken = path === agreementsPath ? agreementsViolation(old, now) : undefined;
     if (kind !== "dream" && path.startsWith(factsFolder)) found.set(path, `only the extraction of facts and dreams change ${factsFolder}`);
+    else if (broken) found.set(path, broken);
     else if (path.endsWith(".md") && header !== undefined && /^read_only:[ \t]*["']?true["']?[ \t]*$/m.test(header)) found.set(path, "the note is marked read_only");
     else if (path.endsWith(".md") && change.after && old && now === "") found.set(path, "the note would be empty; a note is deleted, not emptied");
     else if (underContract(path) && now !== undefined) {

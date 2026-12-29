@@ -3,6 +3,7 @@ import { isRecord } from "../core/private-files.ts";
 import type { MemoryHealthService } from "../services.ts";
 import { doctor, renderChecks } from "./doctor.ts";
 import { startUpdateCheck } from "./update-notice.ts";
+import { changeTool } from "./change.ts";
 import { exportTool } from "./export.ts";
 import { type PromptSize, settingsTool } from "./settings.ts";
 
@@ -26,7 +27,9 @@ export const admin: FeatureModule = {
       prompt = { chars: event.systemPrompt.length, at: new Date().toISOString() };
       return undefined;
     });
-    settingsTool(api, shared, async () => (await import("../features.ts")).features, () => prompt);
+    const modules = async () => (await import("../features.ts")).features;
+    settingsTool(api, shared, modules, () => prompt);
+    changeTool(api, shared, modules);
     exportTool(api, shared);
     let totals = { answers: 0, input: 0, output: 0 };
     const restore = () => {

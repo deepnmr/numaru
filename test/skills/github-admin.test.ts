@@ -146,6 +146,8 @@ test("a frozen repository refuses a merge and a place in the queue, unless the r
   routes["GET /user"] = { body: { login: "lee" } };
   routes["POST /repos/o/n/issues/3/comments"] = { body: {} };
   routes["POST /graphql"] = (call) => ({ body: { data: /enqueue/.test(String(call.body.query)) ? { enqueuePullRequest: { mergeQueueEntry: { position: 2, state: "QUEUED" } } } : { repository: { pullRequest: { id: "PR", isInMergeQueue: false } } } } });
+  for (const blank of [" ", "\n\t"]) expect((await ask("pr", "queue", "3", "--match-head", sha, "--override-guard", blank)).kind).toBe("forbidden");
+  expect(calls.some((call) => call.method === "POST")).toBe(false);
   const queued = await ask("pr", "queue", "3", "--match-head", sha, "--override-guard", "hotfix for the outage");
   expect(queued.told).toMatchObject({ queued: true, position: 2, guardPassed: ["o/n is frozen by ana (release week); allowed: #9"] });
   expect(String(sent("POST", "/repos/o/n/issues/3/comments")!.body)).toStartWith("Merged past the merge guard by @lee: hotfix for the outage");

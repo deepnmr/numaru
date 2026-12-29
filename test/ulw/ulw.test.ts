@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { birthOf } from "../../src/core/process.ts";
 import { waiting } from "../../src/core/waiting.ts";
 import { goal } from "../../src/goal/index.ts";
 import type { GoalService, TodoService, WaitingService } from "../../src/services.ts";
@@ -614,4 +615,19 @@ test("only a finished answer is carried on", () => {
   expect(finished(undefined)).toBe(false);
   expect(finished([{ role: "assistant", stopReason: "toolUse", content: [] }])).toBe(true);
   expect(finished([{ role: "assistant", stopReason: "toolUse", content: [], stopDetails: { type: "refusal" } }])).toBe(false);
+});
+
+test("a cancelled call does not wait for the lock of a loop that another process holds", async () => {
+  world();
+  await good("create", twoGoals);
+  const [dir] = execFileSync("find", [join(fake.home, ".numaru", "ulw-loop"), "-mindepth", "1", "-maxdepth", "1", "-type", "d"], { encoding: "utf8" }).trim().split("\n");
+  const sleeper = Bun.spawn(["sleep", "30"]);
+  try {
+    writeFileSync(join(dir!, ".lock"), `${sleeper.pid} 00000000-0000-4000-8000-000000000000 ${birthOf(sleeper.pid)} ${Date.now()}`);
+    const began = Date.now();
+    const result = await fake.call("ulw_loop", { op: "next" }, AbortSignal.abort());
+    expect([text(result), Date.now() - began < 1000]).toEqual([expect.stringMatching(/^ULW_LOCK_TIMEOUT: The call was cancelled while it waited/), true]);
+  } finally {
+    sleeper.kill();
+  }
 });

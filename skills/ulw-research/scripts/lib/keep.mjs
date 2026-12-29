@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { injectionRisk, maskUrl } from "../../../ultimate-browsing/scripts/safety.mjs";
+import { looksLikePage, probe } from "./conversion.mjs";
 import { cells, pageText, tidy } from "./page.mjs";
 
 const PAGE_SECONDS = 30;
@@ -71,7 +72,10 @@ export async function take({ target, text, command }) {
 	const address = isAddress(target);
 	const { raw, ...about } = address ? await fetched(target) : { raw: readFileSync(target) };
 	const name = address ? new URL(target).pathname : target;
-	return { origin: address ? maskUrl(target) : inProject(target), raw, text: text ? tidy(readFileSync(text, "utf8")) : textOf(raw, { name, ...about }), more: text ? { text_from: inProject(text) } : {} };
+	const shown = text ? tidy(readFileSync(text, "utf8")) : textOf(raw, { name, ...about });
+	// Whoever made the text, this program or a converter of the user, its numbers are held against the page.
+	const page = /html|xml/i.test(about.type ?? "") || looksLikePage(raw, name);
+	return { origin: address ? maskUrl(target) : inProject(target), raw, text: shown, more: text ? { text_from: inProject(text) } : {}, ...(page ? { conversion: probe(decoded(raw, about.charset), shown) } : {}) };
 }
 
 const folder = (task, id) => join(task, "sources", id);
@@ -90,7 +94,7 @@ export function sourcesOf(task) {
 }
 
 /** Writes a source under the next free number. The same bytes from the same place keep their number; other bytes need `replace`. */
-export function keep(task, { origin, raw, text, more }, { replace = false, now = new Date() } = {}) {
+export function keep(task, { origin, raw, text, more, conversion }, { replace = false, now = new Date() } = {}) {
 	if (!text) throw new Refused(`${origin} has no text to read. A page that is drawn by a program needs a browser: save what it shows and keep that file`);
 	const known = sourcesOf(task);
 	const before = known.find((source) => source.origin === origin);
@@ -106,7 +110,8 @@ export function keep(task, { origin, raw, text, more }, { replace = false, now =
 	writeFileSync(join(fresh, "raw.bin"), raw);
 	writeFileSync(join(fresh, "text.txt"), text);
 	writeFileSync(join(fresh, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
+	if (conversion) writeFileSync(join(fresh, "conversion.json"), `${JSON.stringify({ record_kind: "source_conversion", ...conversion }, null, 2)}\n`);
 	rmSync(folder(task, id), { recursive: true, force: true });
 	renameSync(fresh, folder(task, id));
-	return { ...meta, id, text, kept: before ? "replaced" : "new" };
+	return { ...meta, id, text, kept: before ? "replaced" : "new", ...(conversion ? { altered: conversion.altered } : {}) };
 }

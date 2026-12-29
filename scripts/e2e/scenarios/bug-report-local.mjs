@@ -1,4 +1,4 @@
-// /bug-report in a real terminal: the report is shown, written to a private file only after the choice, and a run that was
+// /bug in a real terminal (once by its former name /bug-report): the report is shown, written to a private file only after the choice, and a run that was
 // killed is told at the next start and named in the next report. A clean end leaves no marker. Needs the feedback
 // feature in src/features.ts.
 import { execFileSync } from "node:child_process";
@@ -69,7 +69,7 @@ export default async function scenario(world) {
 
   const key = `sk-ant-api03-${"a1B2c3D4".repeat(6)}`;
   const first = await play([
-    ["trunk", `/bug-report the answer was cut, key ${key}\r`],
+    ["trunk", `/bug the answer was cut, key ${key}\r`],
     ["Write the report file", "\r"],
     ["The report is in", "\u0004"],
   ]);

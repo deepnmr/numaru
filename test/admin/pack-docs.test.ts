@@ -80,7 +80,8 @@ test("the npm package and the bundle inside it hold the documents their own docu
       ).toEqual([]);
       expect(brokenLinks(files).map((link) => `${layer}: ${link}`)).toEqual([]);
       for (const name of files.keys())
-        expect(/CHECKLIST|GAPS|PROGRESS|security\/|evidence/.test(name)).toBe(false);
+        // The code that sweeps old proof is shipped, the proof of this project is not.
+        expect(/CHECKLIST|GAPS|PROGRESS|security\/|evidence/.test(name.replace("src/evidence/", "")) ? name : "").toBe("");
     }
   } finally {
     rmSync(folder, { recursive: true, force: true });

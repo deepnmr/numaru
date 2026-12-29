@@ -167,6 +167,17 @@ test("/search needs every word, takes phrases, and hides archived sessions and s
   expect(await say("search", "absent")).toContain("Nothing found");
 });
 
+test("/search shows the place that matched after letters whose lower case is longer", () => {
+  made = world();
+  const dir = join(made.fake.shared.agentDir(), "sessions", "p");
+  mkdirSync(dir, { recursive: true });
+  const text = `${"İ".repeat(100)} the zebra ${"x".repeat(300)}`;
+  writeFileSync(join(dir, "a.jsonl"), [{ type: "session", id: "a" }, { type: "message", id: "m", message: { role: "user", content: text } }].map((line) => JSON.stringify(line)).join("\n"));
+  const [hit] = searchSessions(join(made.fake.shared.agentDir(), "sessions"), "zebra", false);
+  expect(hit?.excerpt).toContain("the zebra");
+  expect(hit?.excerpt).toStartWith(`...${"İ".repeat(55)} the zebra`);
+});
+
 test("/facts shows failures and runs stopped batches again", async () => {
   made = world({ facts: () => ({ code: 1, timedOut: false, stderr: "Error: boom", blocked: false }) });
   const { fake, seen, turn } = made;

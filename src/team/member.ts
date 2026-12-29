@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Api, FeatureModule } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { isRecord } from "../core/private-files.ts";
 import { createMailbox, createSeen, mailEntry, post } from "./mail.ts";
 import { leadName } from "./spec.ts";
@@ -74,7 +75,7 @@ export const teamMember: FeatureModule = {
           summary: { type: "string", minLength: 1, maxLength: 200, description: "One line about the message" },
         },
       },
-      async execute(args) {
+      execute: (args, { signal }) => withCallSignal(signal, async () => {
         const to = String(args.to);
         const known = [leadName, ...self.members.filter((name) => name !== self.name)];
         if (!known.includes(to)) return textResult(`Nobody here is called "${to}". You can write to: ${known.join(", ")}.`, undefined, true);
@@ -89,7 +90,7 @@ export const teamMember: FeatureModule = {
           return textResult(error instanceof Error ? error.message : String(error), undefined, true);
         }
         return textResult(`Sent to ${to} (message ${id}).`, { id, to });
-      },
+      }),
     });
   },
 };

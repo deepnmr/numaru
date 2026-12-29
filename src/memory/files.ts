@@ -1,8 +1,9 @@
 // Memory files: where they live, their front matter, and what may never be written into them.
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ensurePrivateDir } from "../core/private-files.ts";
+import { mainCheckout, real } from "./checkout.ts";
 import { holdsAssignment, holdsSecret, maskAssignments, redactSecrets } from "../core/secrets.ts";
 
 /** A refusal the model or the user can act on. */
@@ -26,7 +27,8 @@ export function slugOf(text: string): string {
 
 /** A readable folder name tied to the canonical working folder, including when reached through a link. */
 export function projectKey(cwd: string): string {
-  const path = realpathSync(cwd);
+  // A folder of the main checkout that only exists in a linked worktree has nothing but its name.
+  const path = real(cwd) ?? resolve(cwd);
   const slug =
     basename(path)
       .toLowerCase()
@@ -35,10 +37,13 @@ export function projectKey(cwd: string): string {
   return `${slug}-${hash(path, 12)}`;
 }
 
+/** How the memory of `auto` is found: by the main checkout of a linked worktree, or by the folder alone. */
+export type AutoIdentity = "git" | "path";
 /** The identity a session works with: its own per project, or a named one that several projects share. */
-export const identityOf = (agent: string | undefined, cwd: string): string => {
+export const identityOf = (agent: string | undefined, cwd: string, auto: AutoIdentity = "path"): string => {
   const name = agent?.trim() ?? "";
-  return name === "" || name === "auto" ? projectKey(cwd) : `${slugOf(name)}-${hash(name, 12)}`;
+  if (name !== "" && name !== "auto") return `${slugOf(name)}-${hash(name, 12)}`;
+  return projectKey((auto === "git" && mainCheckout(cwd)) || cwd);
 };
 
 /** Walks down to a folder and refuses links on the way. Undefined when it does not exist and `create` is not set. */

@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { callSignal } from "../core/call-signal.ts";
 import { isRecord, ensurePrivateDir } from "../core/private-files.ts";
 import { processAlive } from "../core/process.ts";
 import { onRecords } from "../core/records.ts";
@@ -30,6 +31,9 @@ export interface Info {
   user_is_writing: boolean;
   /** Questions of a session without a screen that somebody has to answer. `permission`: only the person may approve it. */
   waiting: { request_id: string; kind: string; title: string; options?: string[]; permission?: true }[];
+  /** The session that opened this one. */
+  created_by?: string;
+  archived?: true;
 }
 export interface Address {
   socket: string;
@@ -126,14 +130,19 @@ export async function listen(dir: string, handle: Handler, temporary: readonly s
 
 /** Asks a session. Throws `Refused` when it says no, and an ordinary error when nobody answers in time. */
 export function request<T>({ socket, secret }: Address, type: string, data: Record<string, unknown> = {}, timeoutMs = probeMs): Promise<T> {
+  const signal = callSignal();
+  if (signal?.aborted) return Promise.reject(new Error("The call was cancelled before the session was asked."));
   return new Promise((done, failed) => {
     const connection = createConnection(socket);
+    const cancelled = () => end(new Error("The call was cancelled before the session answered."));
     const end = (error?: Error) => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", cancelled);
       connection.destroy();
       if (error) failed(error);
     };
     const timer = setTimeout(() => end(new Error("The session does not answer.")), timeoutMs);
+    signal?.addEventListener("abort", cancelled, { once: true });
     connection.on("error", (error) => end(error));
     connection.on("close", () => end(new Error("The session closed the connection.")));
     connection.on("connect", () => connection.write(`${JSON.stringify({ secret, type, data })}\n`));

@@ -601,7 +601,7 @@ describe("scripts", () => {
       expect(readFileSync(join(dir, "ledger", "AGENTS.md"), "utf8")).toContain("HTTP service");
     });
 
-    test("typescript: package.json, the strict tsconfig, biome.json, the entry and .gitignore", () => {
+    test("typescript: package.json, the strict tsconfig, oxlint and oxfmt with the local plugin, the entry and .gitignore", () => {
       const result = scaffold(["typescript", "storefront"]);
       expect(result.status).toBe(0);
       const project = join(dir, "storefront");
@@ -610,24 +610,54 @@ describe("scripts", () => {
       expect(at(manifest, "name")).toBe("storefront");
       expect(at(manifest, "type")).toBe("module");
       expect(at(manifest, "dependencies")).toEqual({ hono: "^5.0.3", zod: "^4.0.0" });
-      expect(at(manifest, "devDependencies")).toEqual({ "@biomejs/biome": "^2.6.0", "@types/bun": "latest", typescript: "^7.1.2" });
-      expect(at(manifest, "scripts", "check")).toBe("biome check . && tsc --noEmit && bun test");
+      expect(at(manifest, "devDependencies")).toEqual({ "@types/bun": "latest", oxfmt: "0.83.0", oxlint: "1.98.0", "oxlint-tsgolint": "7.1.2000", typescript: "^7.1.2" });
+      // oxfmt keeps a manifest in this order; the check of a fresh project fails otherwise.
+      expect(Object.keys(manifest as object)).toEqual(["name", "version", "private", "type", "scripts", "dependencies", "devDependencies"]);
+      expect(Object.keys(at(manifest, "devDependencies") as object)).toEqual(["@types/bun", "oxfmt", "oxlint", "oxlint-tsgolint", "typescript"]);
+      expect(at(manifest, "scripts", "check")).toBe("oxlint --type-aware --deny-warnings && oxfmt --check && tsc --noEmit && bun test");
       const options = at(parseJson(join(project, "tsconfig.json")), "compilerOptions");
-      for (const flag of ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "noFallthroughCasesInSwitch", "verbatimModuleSyntax", "isolatedModules", "noEmit", "skipLibCheck"]) {
+      for (const flag of ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "noFallthroughCasesInSwitch", "noPropertyAccessFromIndexSignature", "verbatimModuleSyntax", "isolatedModules", "noEmit", "skipLibCheck"]) {
         expect([flag, at(options, flag)]).toEqual([flag, true]);
       }
       expect(at(options, "moduleResolution")).toBe("bundler");
       expect(at(options, "types")).toEqual(["bun-types"]);
-      const biome = parseJson(join(project, "biome.json"));
-      expect(at(biome, "linter", "rules", "suspicious")).toEqual({ noExplicitAny: "error" });
-      expect(at(biome, "linter", "rules", "style", "noNonNullAssertion")).toBe("error");
-      expect(at(biome, "formatter", "lineWidth")).toBe(100);
+      const templates = join(scripts, "templates", "ts");
+      expect(readFileSync(join(project, ".oxlintrc.json"), "utf8")).toBe(readFileSync(join(templates, "oxlintrc.json"), "utf8"));
+      const lint = parseJson(join(project, ".oxlintrc.json"));
+      for (const rule of ["typescript/no-explicit-any", "typescript/no-floating-promises", "typescript/switch-exhaustiveness-check", "import/no-default-export", "programming/require-suppression-reason"]) expect([rule, at(lint, "rules", rule)]).toEqual([rule, "error"]);
+      expect(at(lint, "jsPlugins")).toEqual([{ name: "programming", specifier: "./lint/oxlint-plugin/index.js" }]);
+      expect(at(parseJson(join(project, ".oxfmtrc.json")), "printWidth")).toBe(100);
+      for (const file of ["index.js", "em-dash.js", "suppression.js", "LICENSE"]) expect([file, existsSync(join(project, "lint", "oxlint-plugin", file))]).toEqual([file, true]);
+      expect(readFileSync(join(project, "lint", "oxlint-plugin", "LICENSE"), "utf8")).toContain("T3 Tools Inc.");
+      expect(existsSync(join(project, "biome.json"))).toBe(false);
       expect(readFileSync(join(project, "src", "index.ts"), "utf8")).toContain("new Hono()");
       // Without a test file `bun test`, and with it the check of a fresh project, fails.
       expect(readFileSync(join(project, "src", "index.test.ts"), "utf8")).toContain('import { app } from "./index";');
       expect(readFileSync(join(project, "tsconfig.json"), "utf8")).toContain('"include": ["src/**/*.ts"],');
       expect(readFileSync(join(project, ".gitignore"), "utf8").split("\n")).toContain("node_modules/");
+      expect(result.stdout).toContain("lint: oxlint (type-aware with oxlint-tsgolint) and oxfmt");
       expect(result.stdout).toContain("cd storefront && bun install && bun run check");
+    });
+
+    test("typescript: a folder that already uses Biome gets a Biome project, and --lint decides by hand", () => {
+      mkdirSync(join(dir, "monorepo", "apps"), { recursive: true });
+      writeFileSync(join(dir, "monorepo", "biome.jsonc"), "{}\n");
+      const kept = scaffold(["typescript", "shop", "--path", "monorepo/apps"]);
+      expect(kept.status).toBe(0);
+      const project = join(dir, "monorepo", "apps", "shop");
+      expect(kept.stdout).toContain(`lint: Biome, as the workspace already uses it (${join(dir, "monorepo", "biome.jsonc")})`);
+      expect(at(parseJson(join(project, "package.json")), "devDependencies")).toEqual({ "@types/bun": "latest", "@biomejs/biome": "^2.6.0", typescript: "^7.1.2" });
+      expect(at(parseJson(join(project, "package.json")), "scripts", "check")).toBe("biome check . && tsc --noEmit && bun test");
+      const biome = parseJson(join(project, "biome.json"));
+      expect(at(biome, "linter", "rules", "suspicious")).toEqual({ noExplicitAny: "error" });
+      expect(at(biome, "linter", "rules", "style", "noNonNullAssertion")).toBe("error");
+      expect(at(biome, "formatter", "lineWidth")).toBe(100);
+      expect(existsSync(join(project, ".oxlintrc.json"))).toBe(false);
+      expect(scaffold(["typescript", "fresh", "--path", "monorepo/apps", "--lint", "oxc"]).status).toBe(0);
+      expect(existsSync(join(dir, "monorepo", "apps", "fresh", ".oxlintrc.json"))).toBe(true);
+      expect(scaffold(["typescript", "plain", "--lint", "biome"]).stdout).toContain("lint: Biome\n");
+      expect(scaffold(["typescript", "odd", "--lint", "eslint"]).status).toBe(2);
+      expect(scaffold(["go", "odd", "--lint", "oxc"]).status).toBe(2);
     });
 
     test.each(["python", "rust", "go", "typescript"])("%s refuses an existing target folder with exit 1 and runs no tool", (language) => {

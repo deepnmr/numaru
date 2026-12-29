@@ -9,6 +9,7 @@
 | `guard.redact` | boolean | `true` |  |  |
 | `guard.readBeforeEdit` | boolean | `true` |  |  |
 | `guard.extraPatterns` | array of string | `[]` | maxItems 64 |  |
+| `guard.githubHint` | boolean | `true` |  | After a shell command that runs gh, name the command of the github skill that does the same, once in a session |
 | `models.categories` | object (free keys) | `{"default":[],"quick":[],"deep":[],"plan":[],"review":[],"explore":[]}` |  | provider/model, best first. A level behind a colon (provider/model:high) is used by graph nodes and team members; helpers of the task tool think as the engine is set |
 | `models.mainFallback` | array of string | `[]` |  | provider/model, best first. A level behind a colon is left out |
 | `models.descriptions` | object (free keys) | `{}` |  | What a category is for, by name, as the model that delegates reads it; replaces the built-in text |
@@ -26,6 +27,7 @@
 | `memory.promptBudget` | integer | `2000` | minimum 200; maximum 20000 | Characters of the list of saved notes in the prompt |
 | `memory.recall` | boolean | `true` |  | Name saved notes that match a request |
 | `memory.agent` | string | `"auto"` | minLength 1; maxLength 80 | auto gives every project folder its own memory; the same name in several projects shares one |
+| `memory.autoIdentity` | string | `"git"` | one of git, path | For agent auto: git gives all linked worktrees of a repository the memory of its main checkout; path gives every folder its own |
 | `memory.reflection.enabled` | boolean | `true` |  | Reflect on finished work in the background |
 | `memory.reflection.trigger.stepCount` | integer | `25` | minimum 0; maximum 10000 | Answers since the last reflection that start one; 0 never does |
 | `memory.reflection.trigger.onCompaction` | boolean | `true` |  | Reflect after the conversation was compacted |
@@ -46,6 +48,9 @@
 | `memory.people.enabled` | boolean | `true` |  | Keep records about people |
 | `memory.people.maxEntries` | integer | `40` | minimum 1; maximum 100 | Lines on one card |
 | `memory.people.maxEntryChars` | integer | `200` | minimum 50; maximum 500 | Characters of one line |
+| `memory.agreements.enabled` | boolean | `true` |  | Count how often standing agreements with the person were broken |
+| `memory.agreements.needsHumanThreshold` | integer | `3` | minimum 1; maximum 100 | Breaks after which an agreement needs the person |
+| `memory.agreements.maxItems` | integer | `64` | minimum 1; maximum 500 | Agreements kept at most |
 | `memory.soul.editNotice` | boolean | `true` |  | Show when persona, identity or boundaries were changed in the background |
 | `memory.projection.maxEntriesPerDirectory` | integer | `40` | minimum 0; maximum 10000 | File names per folder in the prompt; 0 shows all |
 | `memory.projection.maxBytes` | integer | `24576` | minimum 0; maximum 10000000 | Size of the list of file names in the prompt; 0 sets no limit |
@@ -86,6 +91,7 @@
 | `format.languages` | object (free keys) | `{}` |  | false leaves a language out: typescript, python, or the ending of the file |
 | `format.maxFileBytes` | integer | `1048576` | minimum 1; maximum 104857600 | Larger files are left alone |
 | `format.timeoutMs` | integer | `3000` | minimum 1; maximum 30000 | Time limit of one run |
+| `format.bun` | boolean | `false` |  | In a Bun project with prettier settings, format with bun fmt instead when this bun has a formatter and no script of the project takes its name |
 | `comments.prompt` | string | `""` | maxLength 8000 | Own text instead of the built-in advice; {{comments}} stands for the comments that were found |
 | `codetools.servers` | object (free keys) | `{"typescript":{"command":"typescript-language-server","args":["--stdio"],"extensions":[".ts",".tsx",".js",".jsx",".mjs",".cjs",".mts",".cts"]},"python":{"command":"pyright-langserver","args":["--stdio"],"extensions":[".py",".pyi"]},"go":{"command":"gopls","args":[],"extensions":[".go"]},"rust":{"command":"rust-analyzer","args":[],"extensions":[".rs"]}}` |  |  |
 | `codetools.timeoutMs` | integer | `10000` | minimum 1; maximum 120000 |  |
@@ -124,6 +130,7 @@
 | `kibitzer.toolBudget` | integer | `8` | minimum 1; maximum 64 | Read-only tool calls in one wake |
 | `kibitzer.queryExpansion` | boolean | `false` |  | Let it add related words to its own note searches |
 | `kibitzer.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
+| `thread.wake` | boolean | `true` |  | A message to a closed session without a terminal starts it again |
 | `panel.enabled` | boolean | `false` |  | Show the panel above the editor; --side-panel does it for one run |
 | `panel.width` | string | `"26%"` |  | Width of one column of the panel, in percent of the screen (10% to 50%) or in characters; held between 32 and 80 |
 | `panel.minColumns` | integer | `120` | minimum 60; maximum 400 | A narrower screen gets one column over its whole width |
@@ -136,6 +143,7 @@
 | `panel.sections.tools` | boolean | `true` |  |  |
 | `panel.sections.files` | boolean | `true` |  |  |
 | `panel.sections.memory` | boolean | `true` |  |  |
+| `evidence.retentionDays` | integer | `30` | minimum 0; maximum 3650 | Days without a change after which screenshots, pictures, handoffs and the folders of finished work in .numaru/ are removed; 0 keeps them |
 | `upper.wakeSources` | array of string | `["message"]` | maxItems 32 |  |
 | `upper.sessionRoots` | array of string | `[]` | maxItems 64 |  |
 | `admin.updateCheck` | boolean | `true` |  |  |

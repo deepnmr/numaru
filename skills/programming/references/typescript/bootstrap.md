@@ -105,16 +105,17 @@ bun install
 bun run dev
 ```
 
-## Lint and format: Biome
+## Lint and format: oxlint and oxfmt
 
-Biome is a single Rust tool that replaces ESLint plus Prettier and runs about 30x faster.
+A new project lints with oxlint, type-aware through oxlint-tsgolint, and formats with oxfmt; the configs and the local
+plugin are in `oxc-lint.md` and the scaffold writes them:
 
 ```bash
-bun add --dev @biomejs/biome
-bun biome init
+bun add --dev oxfmt@0.83.0 oxlint@1.98.0 oxlint-tsgolint@7.1.2000
+bunx oxlint --type-aware --deny-warnings && bunx oxfmt --check
 ```
 
-`biome.json`:
+A repository that already uses Biome stays with it. Its `biome.json` at the least:
 
 ```json
 {
@@ -127,7 +128,7 @@ bun biome init
 
 ESLint is acceptable only when:
 
-- you depend on an ESLint plugin that Biome has no equivalent for (rare in 2026);
+- you depend on an ESLint plugin that oxlint has no equivalent for (oxlint runs many ESLint plugins natively and others as JS plugins);
 - you are contributing to a project that already uses ESLint.
 
 Never run both; choose one.
@@ -183,8 +184,8 @@ The fully strict variant is in `references/typescript/tsconfig-strict.md`.
 mkdir billing-api && cd billing-api
 bun init -y
 bun add hono zod hono-openapi @hono/swagger-ui @scalar/hono-api-reference
-bun add --dev @biomejs/biome typescript
-bun biome init
+bun add --dev oxfmt@0.83.0 oxlint@1.98.0 oxlint-tsgolint@7.1.2000 typescript
+# then copy .oxlintrc.json, .oxfmtrc.json and lint/oxlint-plugin/ (oxc-lint.md)
 ```
 
 Scripts in `package.json`:
@@ -194,7 +195,7 @@ Scripts in `package.json`:
   "scripts": {
     "build": "bun build --outdir dist --target bun src/index.ts",
     "dev": "bun run --hot src/index.ts",
-    "lint": "biome check --write src tests",
+    "lint": "oxlint --type-aware --deny-warnings && oxfmt --check",
     "start": "bun run src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"

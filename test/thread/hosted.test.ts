@@ -1,6 +1,6 @@
 // A session without a terminal, with the program that carries it played by the test: what it asks and who may answer.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import { waiting } from "../../src/core/waiting.ts";
@@ -9,9 +9,10 @@ import { personConfirms } from "../../src/thread/cli.ts";
 import { decidesPermission, permissionTitles } from "../../src/thread/permission.ts";
 import { createClient } from "../../src/thread/client.ts";
 import { openStore, type Store } from "../../src/thread/db.ts";
+import { hostStarter, type WakeOrder } from "../../src/thread/hosting.ts";
 import { thread } from "../../src/thread/index.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
-import { errorOf, ok } from "./support.ts";
+import { agent, errorOf, ok, saveSession, send } from "./support.ts";
 
 let fake: Fake;
 let store: Store;
@@ -43,8 +44,13 @@ const ask = (questions: object[]) => fake.rpc.get("thread.host")!({ waiting: que
 const shellQuestion = { request_id: "r-shell", kind: "confirm", title: "Allow bash?\nrm -rf build" };
 const colourQuestion = { request_id: "r-colour", kind: "select", title: "Which colour?", options: ["Red", "Blue"] };
 
+const realStart = hostStarter.wake;
+let woken: WakeOrder[];
 beforeEach(async () => {
+  woken = [];
+  hostStarter.wake = (order) => void woken.push(order);
   process.env.NUMARU_THREAD_HOSTED = "1";
+  process.env.NUMARU_THREAD_OPENED_BY = "parent-1";
   fake = createFake(waiting, thread);
   fake.mode = "rpc";
   handed = [];
@@ -61,6 +67,7 @@ afterEach(async () => {
   store.close();
   fake.dispose();
   delete (globalThis as Record<symbol, unknown>)[Symbol.for("numaru.thread.hosted")];
+  hostStarter.wake = realStart;
 });
 async function question(asked: object): Promise<string> {
   await ask([asked]);
@@ -83,6 +90,28 @@ test("a question about permission is listed as one, and a chat may refuse it but
   expect(handed).toEqual([]);
   ok(await viaChat(ticket, "no"));
   expect(handed).toEqual([{ request_id: "r-shell", confirmed: false }]);
+});
+
+test("every yes-or-no question of a session, and every question that asks for approval, takes only a refusal from a chat", async () => {
+  // Titles numaru asks with that once were missing from the list: opening an app, sharing a capture, reading with gh.
+  const questions = [
+    { request_id: "r-open", kind: "confirm", title: "Open this app in the background once?\nApp: Notes (com.apple.Notes)" },
+    { request_id: "r-capture", kind: "confirm", title: "Capture once?\nApp: Notes" },
+    { request_id: "r-gh", kind: "confirm", title: "Read with gh or curl?\ngh api repos/o/n" },
+    { request_id: "r-backup", kind: "select", title: "Restore which backup?", options: ["backup-1", "backup-2"] },
+    { request_id: "r-approval", kind: "select", title: "Approval: may I push to main?", options: ["Yes", "No"] },
+    { request_id: "r-approve", kind: "select", title: "Push to main?", options: ["Approve", "Refuse"] },
+  ];
+  const { binding } = ok(await outside.bind({ session: id, platform: "custom", account_id: "bot", chat_id: "c-all" }));
+  for (const asked of questions) {
+    await ask([asked]);
+    const { reply_token } = ok(await outside.report({ session: id, kind: "question", text: "?", request_id: asked.request_id, request_kind: asked.kind, binding_id: binding.binding_id }));
+    const answer = asked.kind === "confirm" ? "yes" : asked.options![0]!;
+    const said = await outside.answer({ binding_id: binding.binding_id, reply_token: reply_token!, answer });
+    expect({ asked: asked.request_id, ...errorOf(said) }).toMatchObject({ asked: asked.request_id, code: "sender_not_allowed" });
+  }
+  await new Promise((done) => setTimeout(done, 50));
+  expect(handed).toEqual([]);
 });
 
 test("ordinary questions are still answered through a chat", async () => {
@@ -231,4 +260,38 @@ test("an interruption stops what its turn started in the background, and a repea
   expect(earlier.state()).toBe("running");
   expect(ok(await outside.interrupt({ thread: id, idempotency_key: "stop-1" }))).toMatchObject({ interrupted: true, deduplicated: true, background: first.background });
   earlier.cancel();
+});
+
+test("a session that leaves while a message waits is started again for it, one closed on request is not", async () => {
+  const { launch } = (await store.read((tx) => tx.one("SELECT launch FROM sessions WHERE id = ?", id)))!;
+  expect(JSON.parse(String(launch))).toMatchObject({ command: process.execPath, args: expect.arrayContaining([process.argv[1]]) });
+  writeFileSync(join(fake.home, "session-1.jsonl"), "");
+  fake.draft = "half a sen";
+  ok(await outside.send({ thread: id, text: "while it leaves" }));
+  await fake.fire("session_shutdown", { reason: "quit" });
+  expect(woken).toMatchObject([{ id, cwd: fake.home }]);
+
+  woken = [];
+  await fake.fire("session_start", { reason: "startup" });
+  await until(async () => ok(await outside.list()).threads.length === 1);
+  ok(await outside.close({ thread: id, force: true }));
+  // One that slips in while the session closes on request does not open it again.
+  ok(await send(store, agent("peer"), id));
+  await fake.fire("session_shutdown", { reason: "quit" });
+  expect(woken).toEqual([]);
+});
+
+test("a session knows who opened it, the list finds the children of a session, and leaves archived ones out", async () => {
+  const agentDir = join(fake.home, ".numaru", "agent");
+  saveSession(agentDir, "parent-1", { cwd: "/elsewhere" });
+  saveSession(agentDir, "stranger", { cwd: fake.home });
+  expect(ok(await outside.list()).threads[0]).toMatchObject({ thread_id: id, created_by: { thread: "parent-1" } });
+  expect(await store.read((tx) => tx.one("SELECT created_by FROM sessions WHERE id = ?", id))).toEqual({ created_by: "parent-1" });
+  expect(ok(await outside.list({ children_of: "parent-1" })).threads.map((row) => (row as { thread_id: string }).thread_id)).toEqual([id]);
+  expect(ok(await outside.list({ children_of: "stranger" })).threads).toEqual([]);
+  expect(ok(await outside.archive({ thread: id }))).toMatchObject({ archived: true });
+  expect(ok(await outside.list()).threads).toEqual([]);
+  expect(ok(await outside.list({ state: ["archived"] })).threads[0]).toMatchObject({ thread_id: id, state: "archived", archived: true });
+  ok(await outside.archive({ thread: id, archived: false }));
+  expect(ok(await outside.list()).threads[0]).toMatchObject({ state: "idle" });
 });

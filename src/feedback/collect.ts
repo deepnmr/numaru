@@ -35,7 +35,7 @@ export function transcriptText(messages: readonly BranchMessage[]): string {
     .slice(-messageLimit)
     .map(({ role, text }) => {
       const body = shorten(text.trim()).split(/\r?\n/).filter((line) => line.trim() !== "").join("\n  ");
-      return `${role}: ${body}`;
+      return `${role}: ${body || "(no text)"}`;
     })
     .join("\n");
 }

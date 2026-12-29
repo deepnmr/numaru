@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chooseFormatter, format } from "../../src/edits/format.ts";
+import { bunProject, chooseFormatter, format } from "../../src/edits/format.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
 let fake: Fake;
@@ -149,4 +149,46 @@ test("the formatter gets the text on its input and the name of the file; no outp
   program(bin, "ruff", "cat > /dev/null");
   expect(await edited("a.py")).toBeUndefined();
   expect(get("a.py")).toContain("text");
+});
+
+test("with format.bun a Bun project's prettier settings are served by the formatter of bun, unless a script of the project takes its name", async () => {
+  put(".prettierrc", "{}");
+  put("bun.lock", "");
+  put("a.ts", "x=1");
+  fake.api.settings.set({ trustedWorkspaces: [realpathSync(fake.home)] });
+  program(bin, "prettier", "echo prettier");
+  // This bun formats under fmt only; under format it runs nothing.
+  program(bin, "bun", '[ "$1" = fmt ] || exit 1; case "$2" in --stdin-filepath=*) sed "s/=/ = /";; *) exit 2;; esac');
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("with prettier");
+  put("a.ts", "x=1");
+  fake.setSettings("format", { bun: true });
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("numaru formatted a.ts with bun fmt");
+  expect(get("a.ts")).toBe("x = 1");
+  put("package.json", JSON.stringify({ scripts: { fmt: "echo own" } }));
+  put("a.ts", "x=1");
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("with prettier");
+  rmSync(join(fake.home, "package.json"));
+  rmSync(join(fake.home, "bun.lock"));
+  put("a.ts", "x=1");
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("with prettier");
+  put("package.json", JSON.stringify({ packageManager: "bun@1.5.0" }));
+  // A bun without a formatter of either name leaves prettier at work.
+  program(bin, "bun", "exit 1");
+  put("a.ts", "x=1");
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("with prettier");
+  program(bin, "bun", '[ "$1" = format ] || exit 1; sed "s/=/ := /"');
+  put("a.ts", "x=1");
+  expect((await edited("a.ts"))?.content?.[1]?.text).toContain("with bun format");
+  expect(get("a.ts")).toBe("x := 1");
+});
+
+test("the walk to a Bun project stops at the home folder also when the path to it goes through a link", () => {
+  const real = join(fake.home, "real-home");
+  mkdirSync(join(real, "work", "app"), { recursive: true });
+  writeFileSync(join(real, "bun.lock"), "");
+  symlinkSync(real, join(fake.home, "home-link"));
+  expect(bunProject(join(real, "work", "app"), join(fake.home, "home-link"))).toBeUndefined();
+  expect(bunProject(join(fake.home, "home-link", "work", "app"), real)).toBeUndefined();
+  writeFileSync(join(real, "work", "bun.lock"), "");
+  expect(bunProject(join(real, "work", "app"), join(fake.home, "home-link"))).toBe(join(real, "work"));
 });

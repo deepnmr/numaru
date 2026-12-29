@@ -1,7 +1,9 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FactsQueue } from "../../src/memory/facts.ts";
+import { identityOf } from "../../src/memory/files.ts";
 import { Journal, type Row } from "../../src/memory/journal.ts";
 import { seeds } from "../../src/memory/prompts.ts";
 import { Repo } from "../../src/memory/repo.ts";
@@ -198,4 +200,78 @@ test("a session with a screen cleans up its own memory and a slice of the others
   }
   for (let i = 0; i < 100 && (existsSync(journal.transcript) || existsSync(foreign.transcript)); i++) await Bun.sleep(10);
   expect([existsSync(journal.transcript), existsSync(foreign.transcript), repo.exists()]).toEqual([false, false, true]);
+});
+
+test("the round over the others keeps a record as long as the settings of its own project say", async () => {
+  const { fake } = memory();
+  const root = fake.shared.configRoot();
+  const keeping = join(fake.home, "keeping");
+  const named = join(fake.home, "named");
+  for (const folder of [keeping, named, join(fake.home, "plain")]) mkdirSync(folder, { recursive: true });
+  fake.setSettings("memory", { projects: { [keeping]: { runtime: { retentionDays: 365 } }, [named]: { agent: "shared-notes", runtime: { retentionDays: 90 } } } });
+  const record = (id: string) => {
+    const other = new Repo(root, id);
+    other.init(new Map([["system/a.md", file("A", "a")]]));
+    const journal = new Journal(other.runtime, "talk");
+    journal.add([{ kind: "user", text: "x", at: "", line: "t", message: "t" }]);
+    journal.setMark({ reflected: 1 });
+    age(journal.dir, 30);
+    return journal;
+  };
+  const kept = record(identityOf(undefined, keeping));
+  const shared = record(identityOf("shared-notes", named));
+  const plain = record(identityOf(undefined, join(fake.home, "plain")));
+  jest.useFakeTimers();
+  try {
+    await fake.fire("session_start", { reason: "startup" });
+    jest.advanceTimersByTime(30_000);
+  } finally {
+    jest.useRealTimers();
+  }
+  for (let i = 0; i < 100 && existsSync(plain.transcript); i++) await Bun.sleep(10);
+  expect([existsSync(plain.transcript), existsSync(kept.transcript), existsSync(shared.transcript)]).toEqual([false, true, true]);
+});
+
+test("the round over the others finds the memory a worktree's project settings speak of, and widens for a folder that is gone", async () => {
+  const { fake } = memory();
+  const root = fake.shared.configRoot();
+  const main = join(fake.home, "main");
+  mkdirSync(main);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+  git(main, "init", "-q");
+  writeFileSync(join(main, "a.txt"), "a");
+  git(main, "add", "-A");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init");
+  const linked = join(fake.home, "linked");
+  git(main, "worktree", "add", "-q", linked);
+  const record = (id: string) => {
+    const other = new Repo(root, id);
+    other.init(new Map([["system/a.md", file("A", "a")]]));
+    const journal = new Journal(other.runtime, "talk");
+    journal.add([{ kind: "user", text: "x", at: "", line: "t", message: "t" }]);
+    journal.setMark({ reflected: 1 });
+    age(journal.dir, 30);
+    rmSync(join(other.runtime, "retention.json"), { force: true });
+    return journal;
+  };
+  const round = async (projects: Record<string, unknown>) => {
+    const shared = record(identityOf(undefined, main, "git"));
+    const plain = record(identityOf(undefined, join(fake.home, "plain")));
+    rmSync(join(root, "memory", "runtime-sweep.json"), { force: true });
+    fake.setSettings("memory", { projects });
+    jest.useFakeTimers();
+    try {
+      await fake.fire("session_start", { reason: "startup" });
+      jest.advanceTimersByTime(30_000);
+    } finally {
+      jest.useRealTimers();
+    }
+    for (let i = 0; i < 100 && !existsSync(join(root, "memory", "runtime-sweep.json")); i++) await Bun.sleep(10);
+    return [existsSync(shared.transcript), existsSync(plain.transcript)];
+  };
+  // The sessions in the worktree keep the memory of the main checkout under these settings.
+  expect(await round({ [linked]: { runtime: { retentionDays: 365 } } })).toEqual([true, false]);
+  await fake.fire("session_shutdown", { reason: "quit" });
+  // Which memory a gone folder had cannot be told.
+  expect(await round({ [join(fake.home, "gone")]: { runtime: { retentionDays: 365 } } })).toEqual([true, true]);
 });

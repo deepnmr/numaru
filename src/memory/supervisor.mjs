@@ -1,6 +1,7 @@
 // Runs one background job to its end, also when the session that started it is gone.
 // node supervisor.mjs <spec.json>: tries the models in turn, keeps the time limit, and leaves outcome.json behind.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -39,13 +40,13 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"])
     process.exit(1);
   });
 
-const attempt = ({ command, args }) =>
+const attempt = ({ command, args }, proof) =>
   new Promise((done) => {
     const out = openSync(file("stdout.log"), "w", 0o600);
     const err = openSync(file("stderr.log"), "w", 0o600);
     current = spawn(command, args, {
       cwd: spec.cwd,
-      env: { ...process.env, ...spec.env },
+      env: { ...process.env, ...spec.env, NUMARU_MEMORY_PROOF: proof },
       stdio: ["ignore", out, err],
       detached: !windows,
       windowsHide: true,
@@ -65,12 +66,15 @@ const attempt = ({ command, args }) =>
 const blocked = new RegExp(spec.blocked, "i");
 let result;
 let model;
+let proof;
 for (const [index, candidate] of spec.attempts.entries()) {
   model = candidate.model;
+  proof = randomUUID();
   // What an earlier attempt left does not say that this one has its limits.
   if (spec.guard) rmSync(spec.guard, { force: true });
-  result = await attempt(candidate);
+  result = await attempt(candidate, proof);
   if (result.code === 0 || timedOut || index === spec.attempts.length - 1) break;
   if (!blocked.test(readFileSync(file("stderr.log"), "utf8"))) break;
 }
-publish("outcome.json", { ...result, timedOut, model, finishedAt: new Date().toISOString() });
+// The worktree tells this run from an earlier one under the same id.
+publish("outcome.json", { ...result, timedOut, model, proof, worktree: spec.cwd, finishedAt: new Date().toISOString() });

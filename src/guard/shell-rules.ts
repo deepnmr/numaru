@@ -107,6 +107,99 @@ const commands = new Set(
   ).split(" "),
 );
 
+// gh and curl count as known only in reading forms: every flag must be on the list of its command, so a flag
+// that writes a file, sends a body, changes the method or opens a browser keeps the command unproven, as before.
+// A trailing ":" marks a flag that takes the next word. Combined short flags and "--" are never read for gh.
+const output = "-q: --jq: --json: -t: --template:";
+const repo = "-R: --repo:";
+const search = `--app: --archived --assignee: --author: --author-date: --author-email: --author-name: -B: --base: --checks: --closed: --commenter: --comments: --committer: --committer-date: --committer-email: --committer-name: --created: --draft --extension: --filename: --followers: --forks: --good-first-issues: --hash: -H: --head: --help-wanted-issues: --include-forks: --include-prs --interactions: --involves: --label: --language: --license: -L: --limit: --locked --match: --mentions: --merge --merged --merged-at: --milestone: --no-assignee --no-label --no-milestone --no-project --number-topics: --order: --owner: --parent: --project: --reactions: ${repo} --review: --review-requested: --reviewed-by: --size: --sort: --stars: --state: --team-mentions: --topic: --tree: --updated: --visibility: ${output}`;
+const ghReading: Record<string, string> = {
+  "pr view": `-c --comments ${output} ${repo}`,
+  "pr list": `--app: -a: --assignee: -A: --author: -B: --base: -d --draft -H: --head: -l: --label: -L: --limit: -S: --search: -s: --state: ${output} ${repo}`,
+  "pr diff": `--color: -e: --exclude: --name-only --patch ${repo}`,
+  "pr checks": `--fail-fast -i: --interval: --required --watch ${output} ${repo}`,
+  "pr status": `-c --conflict-status ${output} ${repo}`,
+  "issue view": `-c --comments ${output} ${repo}`,
+  "issue list": `--app: -a: --assignee: -A: --author: -l: --label: -L: --limit: --mention: -m: --milestone: -S: --search: -s: --state: --type: ${output} ${repo}`,
+  "issue status": `${output} ${repo}`,
+  "run view": `-a: --attempt: --exit-status -j: --job: --log --log-failed -v --verbose ${output} ${repo}`,
+  "run list": `-a --all -b: --branch: -c: --commit: --created: -e: --event: -L: --limit: -s: --status: -u: --user: -w: --workflow: ${output} ${repo}`,
+  "run watch": `--compact --exit-status -i: --interval: ${repo}`,
+  "release view": `${output} ${repo}`,
+  "release list": `--exclude-drafts --exclude-pre-releases -L: --limit: -O: --order: ${output} ${repo}`,
+  "repo view": `-b: --branch: ${output}`,
+  "repo list": `--archived --fork -l: --language: -L: --limit: --no-archived --source --topic: --visibility: ${output}`,
+  "workflow view": `-r: --ref: -y --yaml ${repo}`,
+  "workflow list": `-a --all -L: --limit: ${output} ${repo}`,
+  "search code": search,
+  "search commits": search,
+  "search issues": search,
+  "search prs": search,
+  "search repos": search,
+  // GET only: without -X, -f, -F or --input gh sends no body and no other method.
+  api: "--hostname: -i --include --paginate -p: --preview: --silent --slurp -q: --jq: -t: --template:",
+};
+// curl takes no --name=value form. -o, -D and -X pass only with the values that write nothing and change nothing.
+const curlReading = "-s --silent -S --show-error -f --fail --fail-with-body --fail-early -L --location -I --head -i --include --compressed --no-progress-meter -N --no-buffer -v --verbose -4 --ipv4 -6 --ipv6 -g --globoff -q --disable --http1.1 --http2 --retry-all-errors -m: --max-time: --connect-timeout: --retry: --retry-delay: --retry-max-time: -A: --user-agent: -r: --range: --max-filesize: --max-redirs: --proto: --proto-redir: -H: --header: -w: --write-out: -o: --output: -D: --dump-header: -X: --request: --url:";
+
+function flags(spec: string): Map<string, boolean> {
+  return new Map(spec.split(" ").map((flag) => [flag.replace(/:$/, ""), flag.endsWith(":")]));
+}
+const ghFlags = new Map(Object.entries(ghReading).map(([name, spec]) => [name, flags(spec)]));
+const curlFlags = flags(curlReading);
+const address = /^https?:\/\//i;
+
+function curlValue(flag: string, value: string): boolean {
+  if (["-o", "--output"].includes(flag)) return value === "/dev/null";
+  if (["-D", "--dump-header"].includes(flag)) return value === "-";
+  if (["-X", "--request"].includes(flag)) return value === "GET" || value === "HEAD";
+  if (flag === "--url") return address.test(value);
+  // @file reads a file into the request or the format; %output{} writes one; an override header changes the method.
+  if (["-H", "--header"].includes(flag)) return !value.startsWith("@") && !/^\s*x-(http-)?method(-override)?\s*:/i.test(value);
+  if (["-w", "--write-out"].includes(flag)) return !value.startsWith("@") && !/%output/i.test(value);
+  return true;
+}
+
+function curlReads(args: readonly string[]): boolean {
+  if (args.length === 1 && ["--version", "-V"].includes(args[0]!)) return true;
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!;
+    if (!arg.startsWith("-")) {
+      if (!address.test(arg)) return false;
+      continue;
+    }
+    const takes = curlFlags.get(arg);
+    if (takes === undefined) {
+      if (!/^-[A-Za-z0-9]{2,}$/.test(arg) || [...arg.slice(1)].some((c) => curlFlags.get("-" + c) !== false)) return false;
+    } else if (takes) {
+      const value = args[++at];
+      if (value === undefined || !curlValue(arg, value)) return false;
+    }
+  }
+  return true;
+}
+
+function ghReads(args: readonly string[]): boolean {
+  if (args.length === 1 && ["--version", "version"].includes(args[0]!)) return true;
+  const api = args[0] === "api";
+  const known = ghFlags.get(api ? "api" : args.slice(0, 2).join(" "));
+  if (!known) return false;
+  for (let at = api ? 1 : 2; at < args.length; at++) {
+    const arg = args[at]!;
+    if (!arg.startsWith("-")) {
+      if (api && (arg === "graphql" || arg.includes("://"))) return false;
+      continue;
+    }
+    const [name, value] = arg.startsWith("--") && arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
+    const takes = known.get(name);
+    if (takes === undefined || (!takes && value !== undefined)) return false;
+    if (takes && value === undefined && (args[++at] ?? "-").startsWith("-")) return false;
+  }
+  return true;
+}
+
+const readers: Record<string, (args: readonly string[]) => boolean> = { gh: ghReads, curl: curlReads };
+
 function simple(
   command: string,
 ): { spelling: string; plain: string } | undefined {
@@ -129,7 +222,9 @@ function simple(
   }
   if (quote) return undefined;
   if (word) words.push(word);
-  if (!commands.has(words[0] ?? "")) return undefined;
+  const first = words[0] ?? "";
+  if (!commands.has(first) && !readers[first]?.(words.slice(1).map((w) => w.replace(/["']/g, ""))))
+    return undefined;
   const spelling = words.join(" ");
   return { spelling, plain: spelling.replace(/["']/g, "") };
 }

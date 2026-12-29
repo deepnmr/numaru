@@ -6,7 +6,7 @@ import { isRecord, readJsonFile, readPrivateText, writePrivateFile } from "../co
 import { excerpt } from "../core/rank.ts";
 import { holdsSecret } from "../core/secrets.ts";
 import type { MemoryNote, MemoryService } from "../services.ts";
-import { globalId, identityOf, MemoryError, parseFile, plainFolder, projectKey, renderFile, repoPath, secretLike } from "./files.ts";
+import { type AutoIdentity, globalId, identityOf, MemoryError, parseFile, plainFolder, projectKey, renderFile, repoPath, secretLike } from "./files.ts";
 import { seeds } from "./prompts.ts";
 import { Repo } from "./repo.ts";
 
@@ -18,6 +18,8 @@ export type Memory = Required<MemoryService> & {
   ensure(scope: Scope): Repo;
   /** Old notes that could not be taken over, with the reason. */
   leftOut: string[];
+  /** What became of the memory a linked worktree had of its own, for the person. */
+  moved: string[];
 };
 
 export function validName(name: unknown): asserts name is string {
@@ -36,21 +38,84 @@ export function parseNote(name: string, scope: Scope, path: string, text: string
   return { note: { name, description: header.description, updatedAt, scope, path }, body };
 }
 
-export function createMemory(configRoot: string, cwd: () => string, options: { agent?: () => string | undefined; trailers?: () => Record<string, string> } = {}): Memory {
+export function createMemory(
+  configRoot: string,
+  cwd: () => string,
+  options: { agent?: () => string | undefined; auto?: () => AutoIdentity; trailers?: () => Record<string, string> } = {},
+): Memory {
   const repos = new Map<string, Repo>();
   const imported = new Set<string>();
   const leftOut: string[] = [];
+  const moved: string[] = [];
   let lastTime = 0;
 
   function repo(scope: Scope): Repo {
-    const id = scope === "global" ? globalId : identityOf(options.agent?.(), cwd());
+    const id = scope === "global" ? globalId : identityOf(options.agent?.(), cwd(), options.auto?.());
     let found = repos.get(id);
     if (!found) repos.set(id, (found = new Repo(configRoot, id)));
     if (!imported.has(id)) {
       imported.add(id);
       takeOver(scope, found);
+      if (scope === "project") moveIn(found);
     }
     return found;
+  }
+
+  /**
+   * A linked worktree had a memory of its own before it shared the one of its main checkout. Its files come over
+   * where the shared memory has none or still the first one; the others stay where they were, and the person is told
+   * about both.
+   */
+  function moveIn(target: Repo): void {
+    const own = identityOf(options.agent?.(), cwd(), "path");
+    if (own === target.id) return;
+    const from = new Repo(configRoot, own);
+    const head = from.exists() ? from.head() : undefined;
+    if (!head) return;
+    const marker = join(from.runtime, "moved.json");
+    const saved = readJsonFile(marker);
+    if (isRecord(saved) && saved.head === head && saved.to === target.id) return;
+    const first = seeds();
+    let taken = 0;
+    let stayed: string[] = [];
+    try {
+      target.init(first);
+      const theirs = from.texts(head, [...from.tree(head).keys()]);
+      // Planned under the lock of the shared memory: a session of the main checkout may have saved since.
+      const plan = () => {
+        const changes = new Map<string, string>();
+        stayed = [];
+        for (const [path, text] of theirs) {
+          const there = target.read(path);
+          if (there === text) continue;
+          // A file the shared memory still has as it was made holds nothing of the person yet.
+          if ((there === undefined || there === first.get(path)) && !secretLike(path) && !secretLike(text)) changes.set(path, text);
+          else stayed.push(path);
+        }
+        taken = changes.size;
+        return changes;
+      };
+      target.write(plan, "chore: take over the memory of a linked worktree", { "Numaru-Writer": "worktree", "Numaru-Taken-From": own });
+    } catch (error) {
+      moved.push(`The memory this worktree had until now stays in ${from.dir}; it could not be taken over yet: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    try {
+      writePrivateFile(marker, `${JSON.stringify({ head, to: target.id, at: new Date().toISOString(), stayed })}\n`);
+    } catch {
+      // Without the mark the next start looks again; what came over is there by then, and what stayed is named again.
+    }
+    const shown = stayed.slice(0, 10).join(", ") + (stayed.length > 10 ? ` and ${stayed.length - 10} more` : "");
+    moved.push(
+      [
+        `This folder is a linked worktree; it now shares the memory of its main checkout (memory.autoIdentity "git").`,
+        taken > 0 ? `${taken} ${taken === 1 ? "file" : "files"} of the memory it had until now ${taken === 1 ? "was" : "were"} taken over.` : "",
+        stayed.length > 0 ? `${stayed.length} that differ from the shared memory stay only in ${from.dir}: ${shown}.` : "",
+        `Set memory.autoIdentity to "path" to keep a memory for this folder alone.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
   }
   function ensure(scope: Scope): Repo {
     const found = repo(scope);
@@ -146,6 +211,7 @@ export function createMemory(configRoot: string, cwd: () => string, options: { a
     repo,
     ensure,
     leftOut,
+    moved,
     save(note) {
       validName(note.name);
       if (typeof note.description !== "string" || note.description.length < 1 || note.description.length > 200)

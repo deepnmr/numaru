@@ -71,13 +71,16 @@ export function readings(digits) {
 	return /^[1-9]\d{0,2}[.,]\d{3}$/.test(plain) && plain === digits ? [whole, decimal] : [decimal];
 }
 
-function unitAt(text, start, end) {
+/** The unit of the number between `start` and `end`, and how it is written: a sign before it, the words after it. */
+export function unitSpan(text, start, end) {
 	const behind = /^[\s\u00a0\u202f]?[-\u2010\u2011(]?/.exec(text.slice(end, end + 2))[0];
 	const tail = text.slice(end + behind.length, end + 40);
 	const found = spelled.find(({ after }) => after.test(tail));
-	const ahead = BEFORE.find(([pattern]) => pattern.test(text.slice(Math.max(0, start - 6), start)));
-	return ahead?.[1] ?? found?.unit;
+	const head = text.slice(Math.max(0, start - 6), start);
+	const ahead = BEFORE.find(([pattern]) => pattern.test(head));
+	return { unit: ahead?.[1] ?? found?.unit, before: ahead ? ahead[0].exec(head)[0] : "", after: !ahead && found ? behind + found.after.exec(tail)[0] : "" };
 }
+const unitAt = (text, start, end) => unitSpan(text, start, end).unit;
 
 /** Numbers that are no dates: `{ text, at, readings, unit?, parts? }`. `parts` are the pieces of "12 345", which may be two numbers. */
 export function numbersIn(text) {

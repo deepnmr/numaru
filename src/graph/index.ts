@@ -4,6 +4,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Context, FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
+import { withCallSignal } from "../core/call-signal.ts";
 import { isRecord } from "../core/private-files.ts";
 import type { SkillsService, WaitingService, WorkersService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
@@ -262,7 +263,7 @@ export const graph: FeatureModule = {
           detach: { type: "boolean", description: "For wait; false blocks until the run has ended" },
         },
       },
-      async execute(args, context) {
+      execute: (args, context) => withCallSignal(context.signal, async () => {
         try {
           const id = sessionId();
           const need = (name: string): string => {
@@ -346,7 +347,7 @@ export const graph: FeatureModule = {
         } catch (error) {
           return failure(error);
         }
-      },
+      }),
     });
     api.registerCommand("dag", {
       description: "List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs.",

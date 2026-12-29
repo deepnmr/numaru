@@ -123,6 +123,12 @@ const ultimateBrowsing = {
 
 /** Material of the programming skill: the documentation of TLA-ts, which checks the order of concurrent steps. */
 const programming = {
+	"t3code-oxlint": {
+		repository: "pingdotgg/t3code",
+		commit: "d7f3b72548a205de52c851a540471607f56ec889",
+		license: "MIT",
+		files: [["LICENSE", "LICENSE"], ...each(words("no-em-dash-copy no-em-dash-copy.test require-suppression-reason require-suppression-reason.test"), (name) => `${name}.ts`, (name) => `oxlint-plugin-t3code/rules/${name}.ts`)],
+	},
 	"tla-ts": {
 		repository: "aidenybai/tla-ts",
 		commit: "1a2e24702cb443867503ac5a30c705364fcbe393",

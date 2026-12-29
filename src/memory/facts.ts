@@ -7,9 +7,10 @@ import type { ModelRef } from "../contract.ts";
 import { withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
+import { agreementDefaults, agreementsPath, applyRecords, parseRecord, readLedger, renderLedger, type Agreement, type AgreementRecord, type AgreementSettings } from "./agreements.ts";
 import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLike } from "./files.ts";
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
-import { endedFile, type JobResult, type RunFacts } from "./jobs.ts";
+import { agreementsFile, endedFile, type JobResult, type RunFacts } from "./jobs.ts";
 import { addExplicit, findPerson, newPerson, people, renderNewCard, type PeopleLimits, type Person } from "./people.ts";
 import { DirtyMemory, GitLocked, type Changes, type Repo } from "./repo.ts";
 
@@ -229,6 +230,8 @@ export interface Payload {
   today: string;
   primaryHuman: { name: string; aliases: string[] };
   knownPeople: { name: string; aliases: string[] }[];
+  /** The agreements a correction may count for; left out when they are turned off. */
+  agreements?: Pick<Agreement, "id" | "scope" | "by" | "text" | "n">[];
   entries: { conversation: string; rows: Row[] }[];
 }
 const text = (payload: Payload) => `${JSON.stringify(payload, null, 1)}\n`;
@@ -321,6 +324,8 @@ export interface FactsRunner {
   /** Models to try, best first. Undefined when none of the person's choice is connected. */
   models(): ModelRef[] | undefined;
   people(): PeopleLimits;
+  /** Left out: agreements are not counted. */
+  agreements?: () => AgreementSettings;
   run: RunFacts;
   signal: AbortSignal;
   now?: () => Date;
@@ -337,7 +342,7 @@ export async function extractFacts(runner: FactsRunner): Promise<FactsOutcome> {
   }
 }
 
-async function once({ repo, prepare, models, people: limits, run: start, signal, now = () => new Date() }: FactsRunner): Promise<FactsOutcome> {
+async function once({ repo, prepare, models, people: limits, agreements: agreeing, run: start, signal, now = () => new Date() }: FactsRunner): Promise<FactsOutcome> {
   const queue = new FactsQueue(repo);
   queue.recover();
   const waiting = queue.pending();
@@ -350,6 +355,7 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
   const human = known.find((person) => person.slug === "human");
   const today = now();
   const run = randomUUID();
+  const policy = agreeing?.() ?? { ...agreementDefaults, enabled: false };
   const journals = new Map<string, Journal>();
   const picked = selectBatch(
     waiting,
@@ -364,6 +370,7 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
       today: day(today),
       primaryHuman: { name: human?.name ?? "human", aliases: human?.aliases ?? [] },
       knownPeople: known.filter((person) => person !== human).map(({ name, aliases }) => ({ name, aliases })),
+      ...(policy.enabled ? { agreements: readLedger(repo.read(agreementsPath)).items.map(({ id, scope, by, text, n }) => ({ id, scope, by, text, n })) } : {}),
     },
     today.getTime(),
   );
@@ -400,22 +407,34 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
       return "failed";
     }
     let facts: Fact[];
+    let records: AgreementRecord[];
     try {
-      facts = readFileSync(output, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => parseFact(JSON.parse(line)));
+      const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
+      facts = lines(output).map((line) => parseFact(JSON.parse(line)));
+      const known = new Set((picked.payload.agreements ?? []).map((item) => item.id));
+      records = policy.enabled ? lines(agreementsFile(output)).map((line) => parseRecord(JSON.parse(line), picked.payload, known)) : [];
     } catch (error) {
       queue.failed(picked.ranges, run, "invalid_extraction", String(error));
       return "failed";
     }
+    const subject = [facts.length > 0 ? `keep ${facts.length} ${facts.length === 1 ? "fact" : "facts"}` : "", records.length > 0 ? `count ${records.length} ${records.length === 1 ? "agreement" : "agreements"}` : ""].filter(Boolean).join(", ");
     const written =
-      facts.length === 0
+      facts.length + records.length === 0
         ? undefined
-        : repo.write(() => planFacts(repo, facts, limits()), `chore(facts): keep ${facts.length} ${facts.length === 1 ? "fact" : "facts"}`, {
-            "Numaru-Writer": "facts",
-            [batchTrailer]: run,
-          });
+        : repo.write(
+            () => {
+              const changes = planFacts(repo, facts, limits());
+              if (records.length > 0) {
+                const before = repo.read(agreementsPath);
+                const ledger = readLedger(before);
+                const applied = applyRecords(ledger.items, records, policy, ledger.receipts);
+                changes.set(agreementsPath, renderLedger(before, applied.items, applied.receipts));
+              }
+              return changes;
+            },
+            `chore(facts): ${subject}`,
+            { "Numaru-Writer": "facts", [batchTrailer]: run },
+          );
     queue.done(picked.ranges);
     return written ? "committed" : "none";
   } catch (error) {

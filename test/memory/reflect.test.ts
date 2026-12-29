@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { guardFile } from "../../src/memory/confine.ts";
 import { audit, dreamRefusal, pack, rankConversations, readUsage, UsageCounter } from "../../src/memory/dream.ts";
 import { sandboxed } from "../../src/memory/jobs.ts";
 import { Journal, type Row } from "../../src/memory/journal.ts";
@@ -128,7 +129,8 @@ test("a job whose session is gone is completed by the next one", async () => {
   // Its supervisor ended after the session did.
   saved.active.supervisor = 2 ** 30;
   writeFileSync(state, JSON.stringify(saved));
-  writeFileSync(join(seen.jobs[0]!.dir, "outcome.json"), JSON.stringify({ code: 0, signal: null, timedOut: false }));
+  const proof = readFileSync(guardFile(seen.jobs[0]!.message), "utf8");
+  writeFileSync(join(seen.jobs[0]!.dir, "outcome.json"), JSON.stringify({ code: 0, signal: null, timedOut: false, proof, worktree: seen.jobs[0]!.worktree }));
   await fake.fire("session_start", { reason: "startup" });
   expect(repo.read("reference/rule.md")).toBeUndefined();
   await turn("three");

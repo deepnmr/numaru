@@ -38,6 +38,13 @@ interface Settings {
 }
 export class WorkerError extends Error {}
 
+/** Spent usage limits that the delegate feature keeps for the session, beyond its service interface. */
+interface SpentLimits {
+  spent(model: ModelRef): string | undefined;
+  note(model: ModelRef, scope: "model" | "account", error: string): void;
+}
+const limitsOf = (delegate: DelegateService | undefined) => (delegate as (DelegateService & Partial<{ limits: SpentLimits }>) | undefined)?.limits;
+
 /** What to change when no model of a chain is connected. */
 const advice = (category: string, chain: readonly ModelRef[], known: readonly ModelRef[]) => {
   const missing = [...new Set(chain.map(({ provider }) => provider))].filter((provider) => !known.some((model) => model.provider === provider));
@@ -261,8 +268,10 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             const limit = blocked && model ? models?.limitScope(error, model) : undefined;
             // An unclear limit gets one more model of its provider; when that one is spent too, so is the account.
             const spent = limit === "unclear" && model !== undefined && entry.limited?.has(model.provider);
+            if (limit && model && error) limitsOf(shared.hasService("delegate") ? shared.service<DelegateService>("delegate") : undefined)?.note(model, spent || limit === "account" ? "account" : "model", error);
             if (limit && model) (entry.limited ??= new Set()).add(model.provider);
             if (blocked && model && (spent || models?.signedOut(error, model))) entry.models = entry.models.filter(({ provider }) => provider !== model.provider);
+            if (blocked) entry.models = entry.models.filter((next) => limitsOf(shared.hasService("delegate") ? shared.service<DelegateService>("delegate") : undefined)?.spent(next) === undefined);
             if (blocked && entry.models.length > 0) {
               // Nothing was done yet: the next model starts over with the same request.
               entry.process?.close();
@@ -324,10 +333,16 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           const kept = request.model && models?.excluded(request.model);
           if (request.model && kept) throw new WorkerError(`models.exclude (${kept}) keeps ${request.model.provider}/${request.model.id} out. Give the node another model, or leave model out.`);
           const wanted: ChainModel[] = request.model ? [request.model] : (models?.chain(category) ?? []);
-          const usable = wanted.filter((model) => known.some((item) => same(item, model)));
-          if (wanted.length > 0 && usable.length === 0)
+          const connected = wanted.filter((model) => known.some((item) => same(item, model)));
+          if (wanted.length > 0 && connected.length === 0)
             throw new WorkerError(
               `No model for ${request.model ? "this node" : `category "${category}"`} is connected: ${wanted.map((model) => `${model.provider}/${model.id}`).join(", ")}. ${request.model ? "Give the node a model this session has, or leave model out." : advice(category, wanted, known)}`,
+            );
+          const limits = limitsOf(delegate);
+          const usable = connected.filter((model) => limits?.spent(model) === undefined);
+          if (connected.length > 0 && usable.length === 0)
+            throw new WorkerError(
+              `Every model for ${request.model ? "this node" : `category "${category}"`} has spent its usage limit:\n${connected.map((model) => `${model.provider}/${model.id}: ${limits?.spent(model)}`).join("\n")}\nWait until then, or point models.categories.${category} at models of another provider.`,
             );
           // Never more than this session may use, and nothing that belongs to the lead.
           const active = session.activeTools();
