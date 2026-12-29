@@ -73,3 +73,28 @@ test("only a run that answers once is told that background helpers end with it",
     }
   }
 });
+
+test("a background task that is refused at once is still told, once", async () => {
+  const fake = fixture();
+  const done = gate<string>();
+  try {
+    fake.childScript = () => done.promise;
+    const twin = { name: "x", prompt: "work" };
+    const result = await fake.call("task", { tasks: [twin, twin], background: true });
+    const { ids } = result.details as { ids: string[] };
+    await fake.jobs[1]!.job.result();
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0]!.text).toContain("Live task name already exists: x");
+    expect(fake.sent[0]!.text).toContain(ids[1]!);
+    fake.setSettings("delegate", { maxQueued: 1 });
+    await fake.call("task", { tasks: [{ prompt: "too many" }], background: true });
+    await fake.jobs[2]!.job.result();
+    expect(fake.sent[1]!.text).toContain("Task queue limit exceeded.");
+    done.resolve("complete");
+    await fake.jobs[0]!.job.result();
+    expect(fake.sent).toHaveLength(3);
+  } finally {
+    done.resolve("");
+    fake.dispose();
+  }
+});

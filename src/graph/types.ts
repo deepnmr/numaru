@@ -87,6 +87,7 @@ export interface Run extends Shape {
   completedAt?: string;
   /** Process that runs the graph, or ran it last. */
   holder?: number;
+  holderMark?: string;
 }
 
 export type RunEvent = { seq: number; at: string } & (
@@ -98,6 +99,8 @@ export type RunEvent = { seq: number; at: string } & (
   | { type: "run.failed"; error: NodeError & { node: string } }
   | { type: "run.cancelled"; reason?: string }
   | { type: "run.adopted"; session: string }
+  /** A new process looks after a node that is at work in a run that had already ended. */
+  | { type: "run.taken" }
   | { type: "wave.started"; wave: number; nodes: string[] }
   | { type: "wave.completed"; wave: number; nodes: string[] }
   | { type: "node.changed"; node: string; from: NodeState; to: NodeState; reason: string; error?: NodeError; output?: string; outputBytes?: number; model?: ModelRef }

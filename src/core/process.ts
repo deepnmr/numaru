@@ -48,6 +48,43 @@ export async function gone({ pid, started }: { pid: number; started: string | nu
   return present !== null && !sameSecond(Number(present), Number(started));
 }
 
+/** Who has work in hand, as it is written into a record that several processes read. */
+export interface Held {
+  pid: number;
+  /** From `ownMark`. Counts only for the pid it names: an older version changes the pid and leaves the mark. */
+  mark?: string | undefined;
+  /** When the holder last wrote the record, in milliseconds. Used when there is no mark. */
+  writtenAt?: number | undefined;
+}
+let mark: string | undefined;
+/** This process, so that another one that later gets the same pid is not taken for it. */
+export const ownMark = (): string => (mark ??= `${process.pid} ${birthOf(process.pid) ?? "-"}`);
+
+/** A comparison may start a program, and holders are looked at every second. */
+const comparedMs = 10_000;
+const compared = new Map<string, number>();
+/** Whether another live process has it in hand. In doubt yes: its work must not be done twice. */
+export function heldElsewhere({ pid, mark: written, writtenAt }: Held): boolean {
+  if (pid === process.pid || !processAlive(pid)) return false;
+  const key = `${pid} ${written} ${writtenAt}`;
+  if ((compared.get(key) ?? 0) > Date.now()) return true;
+  const [marked, birth] = written?.split(" ") ?? [];
+  let same = true;
+  if (marked === String(pid) && birth && birth !== "-") {
+    const present = birthOf(pid);
+    same = present === undefined || !differentBirth(birth, present);
+  } else if (writtenAt !== undefined) {
+    // A process that began well after the record was written cannot have written it.
+    const began = startOfSync(pid);
+    same = began === null || began * 1000 <= writtenAt + 60_000;
+  }
+  if (same) {
+    if (compared.size > 100) compared.clear();
+    compared.set(key, Date.now() + comparedMs);
+  }
+  return same;
+}
+
 let boot: string | undefined;
 /** A word that tells two processes with the same pid apart. Undefined when the system does not tell. */
 export function birthOf(pid: number): string | undefined {

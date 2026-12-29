@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { birthOf } from "../../src/core/process.ts";
 import { compile, fingerprint } from "../../src/graph/compile.ts";
 import { forkedFrom, graph } from "../../src/graph/index.ts";
 import { createRuns } from "../../src/graph/runs.ts";
@@ -289,6 +290,11 @@ test("a forked session takes over the paused runs of its origin; old runs are cl
     onActivity: () => {},
     onRevived: () => {},
   });
+  const context = it.fake.api.context;
+  it.fake.api.context = () => {
+    const value = context();
+    return { ...value, session: { ...value.session, id: () => "session-2" } };
+  };
   expect(runs.recover("session-2").resumed).toEqual([]);
   expect(runs.recover("session-2", "session-1").resumed).toMatchObject([{ id: run, session: "session-2", status: "running" }]);
   await settled();
@@ -326,4 +332,106 @@ test("people see the run below the input line and with /dag, programs through ev
   expect(history).toMatchObject({ events: [{ seq: 3 }], has_more: true });
   await fake.fire("session_shutdown", {});
   expect(fake.widgets.has("graph")).toBe(false);
+});
+
+/** A run that failed at `b`, and `b` at work again after a message. */
+async function revived(it: ReturnType<typeof open>) {
+  const run = await it.start(node("a"), node("b", ["a"]), node("c", ["b"]));
+  it.worker("a").answer("a");
+  await settled();
+  it.worker("b").fail("boom");
+  await settled();
+  expect((await it.call("send", { run_id: run, node_id: "b", message: "again" })).failed).toBe(false);
+  await settled();
+  expect(await it.states(run)).toEqual({ a: "completed", b: "running", c: "skipped" });
+  return run;
+}
+
+test("a node that was spoken to in a failed run can be stopped, and the run stays failed", async () => {
+  const it = open();
+  const run = await revived(it);
+  const pending = () => it.fake.shared.service<WaitingService>("waiting").pending().by.graph ?? 0;
+  expect(pending()).toBe(1);
+  const stopped = await it.call("cancel", { run_id: run, reason: "enough" });
+  expect(stopped.view.status).toBe("failed");
+  expect(it.last().closed).toBe(true);
+  expect(await it.states(run)).toEqual({ a: "completed", b: "cancelled", c: "skipped" });
+  expect(pending()).toBe(0);
+  expect(it.wakes()).toHaveLength(1);
+  await it.call("retry", { run_id: run });
+  await settled();
+  expect(await it.states(run)).toEqual({ a: "completed", b: "running", c: "pending" });
+});
+
+test("a node that was spoken to in a failed run goes on after a restart, and its result counts", async () => {
+  const it = open();
+  const run = await revived(it);
+  await it.fake.fire("session_shutdown", {});
+  expect(it.last().closed).toBe(true);
+  const before = it.played.length;
+  await it.fake.fire("session_start", { reason: "resume" });
+  await settled();
+  expect(it.played).toHaveLength(before + 1);
+  expect(it.last().said).toEqual([continueNote]);
+  expect(it.fake.shared.service<WaitingService>("waiting").pending().by.graph).toBe(1);
+  it.last().answer("repaired");
+  await settled();
+  expect((await it.call("snapshot", { run_id: run })).view).toMatchObject({ status: "failed", nodes: [{}, { state: "completed", output: "repaired" }, { state: "skipped" }] });
+  expect(it.wakes().at(-1)).toContain("Node b");
+  await it.call("retry", { run_id: run });
+  await settled();
+  expect(await it.states(run)).toMatchObject({ b: "completed", c: "running" });
+  await it.fake.fire("session_shutdown", {});
+});
+
+test("when the worker of such a node is gone after a restart, the node fails and that is told", async () => {
+  const it = open();
+  const run = await revived(it);
+  await it.note(run);
+  const id = (await it.call("snapshot", { run_id: run })).view.nodes[1]!.task_id!;
+  await it.fake.fire("session_shutdown", {});
+  rmSync(join(it.fake.home, ".numaru", "workers", id), { recursive: true });
+  await it.fake.fire("session_start", { reason: "resume" });
+  await settled();
+  expect((await it.call("snapshot", { run_id: run })).view.nodes[1]).toMatchObject({ state: "failed", error: { code: "resume_task_missing" } });
+  expect(it.wakes().at(-1)).toContain("Node b");
+  await it.fake.fire("session_shutdown", {});
+});
+
+test("nothing runs afresh while a node still answers, and a worker of an earlier attempt is out of reach", async () => {
+  const it = open();
+  const run = await revived(it);
+  const changed = { ...graphOf(node("a", [], { prompt: "TASK: a. new" }), node("b", ["a"]), node("c", ["b"])) };
+  expect((await it.call("amend", { run_id: run, definition: changed })).text).toContain("run_still_active: At work again after a message: b");
+  expect((await it.call("retry", { run_id: run, node_id: "c" })).text).toStartWith("run_still_active");
+  it.last().fail("again nothing");
+  await settled();
+  const count = it.played.length;
+  await it.call("amend", { run_id: run, definition: changed });
+  await settled();
+  expect(await it.states(run)).toEqual({ a: "running", b: "pending", c: "pending" });
+  // Its old worker has a session that could be continued, but that belongs to the graph before the change.
+  expect((await it.call("send", { run_id: run, node_id: "b", message: "x" })).text).toStartWith("node_has_no_task");
+  expect(it.played).toHaveLength(count + 1);
+});
+
+test("a run whose holder is gone is taken up although its pid belongs to another process now", async () => {
+  const it = open();
+  const run = await it.start(node("a"));
+  const file = join(it.fake.home, ".numaru", "graph", "session-1", run, "run.json");
+  await it.fake.fire("session_shutdown", {});
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  const other = process.ppid;
+  const states = async (more: object) => {
+    writeFileSync(file, JSON.stringify({ ...record, holder: other, ...more }));
+    const before = it.played.length;
+    await it.fake.fire("session_start", { reason: "resume" });
+    await settled();
+    await it.fake.fire("session_shutdown", {});
+    return it.played.length - before;
+  };
+  expect(await states({ holderMark: `${other} ${birthOf(other)}` })).toBe(0);
+  // An older version writes its pid and leaves the mark of somebody else: then the time of writing decides.
+  expect(await states({ holderMark: "1 ps:1" })).toBe(0);
+  expect(await states({ holderMark: `${other} ${birthOf(other)}0` })).toBe(1);
 });

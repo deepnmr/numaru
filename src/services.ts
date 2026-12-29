@@ -135,6 +135,11 @@ export interface WorkerRequest {
 export interface WorkerRecord {
 	id: string;
 	owner: string;
+	/** The session it works for. Records of older versions do not say. */
+	session?: string | undefined;
+	/** Process that carries it, with its mark. Undefined when it was put to rest. */
+	holder?: number | undefined;
+	holderMark?: string | undefined;
 	title: string;
 	state: "queued" | "running" | "completed" | "failed" | "cancelled";
 	/** Last answer. */
@@ -173,9 +178,13 @@ export interface WorkerChange {
 export interface WorkersService {
 	/** Puts a worker in line. Throws when the agent, the model or the folder cannot be used. */
 	start(request: WorkerRequest): WorkerRecord;
+	/** Undefined also for a worker of another session. */
 	get(id: string): WorkerRecord | undefined;
+	/** Makes a worker of another session one of this session, because the work it belongs to has moved here. */
+	claim(id: string): void;
 	/** Steers a running worker, or continues a finished one with its conversation. Throws when neither is possible. */
 	send(id: string, text: string): "steer" | "revive" | "queued";
+	/** False when it is not at work, or when another process carries it and only that one can stop it. */
 	cancel(id: string, reason?: string): boolean;
 	/** Ends the process for good. */
 	release(id: string): void;

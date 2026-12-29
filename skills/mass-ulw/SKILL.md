@@ -62,7 +62,7 @@ Decisions that only the user can take (scope, cost, anything that cannot be undo
 | Nodes failed or were cancelled | `retry` with the run_id. Completed nodes keep their results; what was skipped behind a failed node comes back too. |
 | One prompt was wrong | `retry` with `node_id` and `prompt`. |
 | A node at work drifts | `send` with `node_id` and the exact limit it crossed. |
-| A node ended but its work is incomplete | `send` while the run is at work or has failed: it goes on with everything it knows. If it cannot be reached, `retry`. |
+| A node ended but its work is incomplete | `send` while the run is at work or has failed: it goes on with everything it knows. If it cannot be reached, `retry`. In a failed run, `retry` and `amend` wait until such a node has ended; `cancel` stops only that node. |
 | A run is completed and a result is not good enough | `amend` with a corrected prompt for that node. |
 | The graph itself was wrong | `amend` with the whole corrected definition. Only changed and new nodes run, and what depends on them. |
 | The goal was dropped | `cancel` with a reason. Never out of impatience. |

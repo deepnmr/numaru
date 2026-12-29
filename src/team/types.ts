@@ -38,6 +38,7 @@ export interface TeamState {
   leadSession: string;
   /** Process that leads the team now; another one waits until it is gone. */
   leadPid: number;
+  leadMark?: string;
   cwd: string;
   status: "creating" | "active" | "deleting";
   createdAt: string;

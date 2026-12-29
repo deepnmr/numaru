@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { birthOf } from "../../src/core/process.ts";
 import type { WaitingService } from "../../src/services.ts";
 import { team } from "../../src/team/index.ts";
 import { createMailbox, createSeen, envelope, post } from "../../src/team/mail.ts";
@@ -217,6 +218,26 @@ test("after a restart members have their processes back, and only the one that w
   await settled();
   expect(played.slice(2).map((item) => item.said)).toEqual([[], [continueNote]]);
   expect((await call("task_send", { to: "ana", message: "back?" })).failed).toBe(false);
+  await call("team_delete", { team_run_id: id });
+});
+
+test("a team waits for the process that leads it, but not for another one that got the same pid", async () => {
+  const { fake, call, create, played } = await lead();
+  const id = await create();
+  await fake.fire("session_shutdown", { reason: "quit" });
+  const file = join(fake.home, ".numaru", "teams", id, "state.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  const other = process.ppid;
+  const started = async (leadMark: string) => {
+    writeFileSync(file, JSON.stringify({ ...state, leadPid: other, leadMark }));
+    const before = played.length;
+    await fake.fire("session_start", { reason: "resume" });
+    await settled();
+    return played.length - before;
+  };
+  expect(await started(`${other} ${birthOf(other)}`)).toBe(0);
+  await fake.fire("session_shutdown", { reason: "quit" });
+  expect(await started(`${other} ${birthOf(other)}0`)).toBe(2);
   await call("team_delete", { team_run_id: id });
 });
 

@@ -56,7 +56,7 @@ A key with an unchanged graph finds the run that exists instead of starting one.
 | `""` | `docs-audit` | the earlier result is exactly what is wanted |
 
 A failed node is no reason for a new ending. Repair that run with `retry` or `amend`; a new ending does all the work again.
-With an ending of your own, a mark for the time still changes the graph: `{{datetime}}` in a prompt makes the second start a `definition_conflict`. Use only `{{key}}` in graphs that are started that way.
+With an ending of your own, `{{date}}` and `{{datetime}}` stand for the moment the run began, so starting it again later still finds that run. When the file itself was changed since, the start is refused with `definition_conflict`: amend the run, or choose a new ending.
 
 ## Keeping a graph
 

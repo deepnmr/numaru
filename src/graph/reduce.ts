@@ -7,6 +7,12 @@ export function cleared(node: GraphNode): GraphNode {
   return rest;
 }
 
+/** A node that is to run afresh. Its last worker belongs to an earlier attempt and must neither be heard nor spoken to. */
+export function renewed(node: GraphNode): GraphNode {
+  const { workerId: _worker, ...rest } = cleared(node);
+  return rest;
+}
+
 export function reduce(before: Run | undefined, event: RunEvent): Run {
   if (event.type === "run.created") return { ...event.run, seq: event.seq };
   if (!before) throw new Error("the log does not begin with the creation of the run");
@@ -59,7 +65,7 @@ export function reduce(before: Run | undefined, event: RunEvent): Run {
       edit(event.node, (node) => ({ ...node, workerId: event.workerId, attempt: node.attempt + 1 }));
       break;
     case "node.retried":
-      edit(event.node, (node) => ({ ...cleared(node), state: "pending", execAttempt: event.execAttempt }));
+      edit(event.node, (node) => ({ ...renewed(node), state: "pending", execAttempt: event.execAttempt }));
       break;
     case "definition.amended":
       Object.assign(run, event.shape, {

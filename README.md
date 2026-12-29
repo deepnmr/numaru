@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-11: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-12: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -62,13 +62,15 @@ Work can be resumed after a restart; outside actions are not guaranteed to happe
 
 ## Teams and graphs
 
-For bigger jobs the agent can hand out work in two more ways. You only say what you want, for example "do this as a team"
+The agent can hand out work in three ways. You only say what you want, for example "do this as a team"
 or "`mass-ulw` ..."; the agent calls the tools.
 
 - **Teams** (`team_create`): up to eight named helpers that write to the agent and to each other while they work, and share a
   list of tasks. Save a team you use often in `.numaru/teams/<name>/config.json` of a trusted project, or in the settings.
 - **Graphs** (`workflow`): steps with an order. A step starts when the steps it needs are done. When one fails, only that
   step is run again; a corrected graph runs only what changed. `/dag` lists the runs, `/dag <id>` shows one.
+- **Research** (`task` with the `explore` helper): reads the project and, with the web tools, documentation and public
+  sources. It changes nothing and names its sources.
 
 - **Kept graphs**: a graph you need again gets a name ("keep this graph as nightly") and lies as a file in `~/.numaru/dags`, or in
   `.numaru/dags` of a project in `trustedWorkspaces`. "Run nightly" starts it again; `/dag saved` lists them.

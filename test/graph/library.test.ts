@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { graph } from "../../src/graph/index.ts";
@@ -116,4 +116,25 @@ test("graphs of a project count only when it is trusted; the variable goes befor
   expect(await title()).toBe("listed");
   await it.fake.run("dag", "saved");
   expect(it.fake.notes.at(-1)!.message).toContain("mine: listed");
+});
+
+test("the marks for the time stand for the start of the run, so the same ending finds it later too", async () => {
+  put(user(), "nightly", nightly);
+  setSystemTime(new Date("2026-08-18T23:59:59.900Z"));
+  try {
+    const first = await call({ action: "start", saved: "nightly", suffix: "x" });
+    expect(first.failed).toBe(false);
+    await settled();
+    expect(it.played[0]!.said[0]).toContain("at 20260818-235959");
+    setSystemTime(new Date("2026-08-19T08:00:00.000Z"));
+    const again = await call({ action: "start", saved: "nightly", suffix: "x" });
+    expect(again.text).toContain("nothing was started");
+    expect(again.details.run_id).toBe(first.details.run_id);
+    expect((await call({ action: "start", saved: "nightly" })).details.run_id).not.toBe(first.details.run_id);
+    // A graph that was really changed is still told apart.
+    put(user(), "nightly", { ...nightly, nodes: nightly.nodes.slice(0, 1) });
+    expect((await call({ action: "start", saved: "nightly", suffix: "x" })).text).toStartWith("definition_conflict");
+  } finally {
+    setSystemTime();
+  }
 });

@@ -138,3 +138,32 @@ test("background reader blocks parent editing until it ends", async () => {
     fake.dispose();
   }
 });
+
+test("explore gets the web and code tools that are on, and reading tools stay open while it runs", async () => {
+  const fake = fixture(),
+    done = gate<string>(),
+    started = gate<void>();
+  try {
+    fake.activeTools = ["read", "bash", "edit", "web_search", "code_symbols", "code_rewrite", "todo"];
+    fake.childScript = () => {
+      started.resolve();
+      return done.promise;
+    };
+    fake.shared
+      .service<DelegateService>("delegate")
+      .start({ prompt: "reader", agent: "explore" });
+    await started.promise;
+    expect(fake.children[0]?.options.tools).toEqual(["code_symbols", "web_search"]);
+    const blocked = async (toolName: string, input = {}) =>
+      (await fake.fire("tool_call", { toolName, toolCallId: toolName, input }))[0] !== undefined;
+    for (const name of ["web_search", "web_fetch", "x_search", "code_search", "code_symbols", "code_diagnostics", "session_history"])
+      expect([name, await blocked(name)]).toEqual([name, false]);
+    expect(await blocked("memory", { op: "search", query: "x" })).toBe(false);
+    for (const op of ["save", "delete", "apply_patch"])
+      expect([op, await blocked("memory", { op })]).toEqual([op, true]);
+    expect(await blocked("browser", { op: "open" })).toBe(true);
+  } finally {
+    done.resolve("");
+    fake.dispose();
+  }
+});

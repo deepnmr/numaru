@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inheritedFlags } from "../../src/core/launch.ts";
+import { birthOf } from "../../src/core/process.ts";
 import { continueNote, lastMessage } from "../../src/workers/index.ts";
+import { text } from "../support/fake-api.ts";
 import { settled, world } from "./support.ts";
 
 let current: ReturnType<typeof world> | undefined;
@@ -17,7 +19,7 @@ test("a worker gets its prompt, its agent and never more tools than the session,
   await settled();
   expect(played[0]!.said).toEqual(["do it"]);
   expect(played[0]!.options.tools).toEqual(["read", "bash", "edit", "write", "web_search"]);
-  expect(last().options.tools.toSorted()).toEqual(["find", "grep", "ls", "read"]);
+  expect(last().options.tools.toSorted()).toEqual(["find", "grep", "ls", "read", "web_search"]);
   expect(readFileSync(played[0]!.options.instructions!, "utf8")).toContain("Complete the assigned work");
   played[0]!.answer("done it");
   expect(service.get(id)).toMatchObject({ state: "completed", text: "done it", epoch: 1 });
@@ -140,4 +142,74 @@ test("a worker process inherits the limits of this one, not its prompt", () => {
   const argv = ["node", "nmr", "--approve", "-xt", "bash", "--agent-dir=/a/b", "--model", "x/y", "--no-mcp", "--", "--offline"];
   expect(inheritedFlags(["node", "nmr", "--yolo"])).toEqual(["--yolo"]);
   expect(inheritedFlags(argv)).toEqual(["--approve", "-xt", "bash", "--agent-dir", "/a/b", "--no-mcp"]);
+});
+
+test("a worker of another session is neither read nor stopped nor written, until its work moves here", async () => {
+  const { fake, service, last } = open();
+  const { id } = service.start(job);
+  await settled();
+  const file = join(fake.home, ".numaru", "workers", id, "record.json");
+  const saved = () => JSON.parse(readFileSync(file, "utf8"));
+  expect(saved()).toMatchObject({ session: "session-1", holder: process.pid });
+  service.suspend("");
+  expect(saved().holder).toBeUndefined();
+  const foreign = JSON.stringify({ ...saved(), session: "session-2" });
+  writeFileSync(file, foreign);
+  expect(service.get(id)).toBeUndefined();
+  expect(service.cancel(id)).toBe(false);
+  expect(() => service.send(id, "x")).toThrow("Unknown worker");
+  service.release(id);
+  service.suspend("");
+  expect(readFileSync(file, "utf8")).toBe(foreign);
+  service.claim(id);
+  expect(saved().session).toBe("session-1");
+  expect(service.resume(id)).toBe("running");
+  expect(last().said).toEqual([continueNote]);
+});
+
+test("a worker that another window carries is not reported as cancelled; one whose carrier is gone is", async () => {
+  const { fake, service } = open();
+  const { id } = service.start(job);
+  await settled();
+  service.suspend("");
+  const file = join(fake.home, ".numaru", "workers", id, "record.json");
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  const other = process.ppid;
+  writeFileSync(file, JSON.stringify({ ...record, holder: other, holderMark: `${other} ${birthOf(other)}` }));
+  expect(service.cancel(id)).toBe(false);
+  service.release(id);
+  expect(service.get(id)!.state).toBe("running");
+  expect(() => service.send(id, "x")).toThrow("carried by no process");
+  const shown = await fake.call("task_cancel", { id });
+  expect(text(shown)).toContain("another window");
+  // The same number, but a process that began at another time.
+  writeFileSync(file, JSON.stringify({ ...record, holder: other, holderMark: `${other} ${birthOf(process.pid)}0` }));
+  expect(text(await fake.call("task_cancel", { id }))).toContain("Worker cancelled");
+  expect(service.get(id)!.state).toBe("cancelled");
+});
+
+test("task_output shows the workers of this session only, and none whose record does not say whose it is", async () => {
+  const { fake, service, last } = open();
+  const { id } = service.start(job);
+  await settled();
+  last().answer("private words");
+  expect(text(await fake.call("task_output", { id }))).toContain("private words");
+  service.suspend("");
+  const file = join(fake.home, ".numaru", "workers", id, "record.json");
+  const { session: _session, ...record } = JSON.parse(readFileSync(file, "utf8"));
+  // The mark of the entry in memory is gone only in another process, so a second world reads the file.
+  const second = world();
+  try {
+    const copy = join(second.fake.home, ".numaru", "workers", id);
+    mkdirSync(copy, { recursive: true, mode: 0o700 });
+    for (const [value, told] of [[{ ...record, session: "session-2" }, false], [record, false], [{ ...record, session: "session-1" }, true]] as const) {
+      writeFileSync(join(copy, "record.json"), JSON.stringify(value));
+      for (const name of ["task_output", "task_cancel"]) {
+        const answer = text(await second.fake.call(name, { id }));
+        expect([told, answer.includes("private words") || answer.includes("already finished")]).toEqual([told, told]);
+      }
+    }
+  } finally {
+    second.fake.dispose();
+  }
 });

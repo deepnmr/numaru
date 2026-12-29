@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { childEnvironment } from "../core/child-environment.ts";
-import { processAlive } from "../core/process.ts";
+import { heldElsewhere, ownMark } from "../core/process.ts";
 import { isRecord } from "../core/private-files.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import type { DelegateService, ModelsService, TeamService, WaitingService, WorkerRecord, WorkersService } from "../services.ts";
@@ -175,6 +175,7 @@ export const team: FeatureModule = {
         name: spec.name,
         leadSession,
         leadPid: process.pid,
+        leadMark: ownMark(),
         cwd: session().cwd(),
         status: "creating",
         createdAt: new Date().toISOString(),
@@ -249,6 +250,7 @@ export const team: FeatureModule = {
       }
       const state = await store.change(found.id, (saved) => {
         saved.leadPid = process.pid;
+        saved.leadMark = ownMark();
       });
       const fresh = new Map<string, string>();
       for (const member of reachable(state)) {
@@ -382,7 +384,7 @@ export const team: FeatureModule = {
       foreign = id ? store.list().filter((state) => state.leadSession === id) : [];
       const tick = async () => {
         // The process that led the team before may still be on its way out.
-        for (const state of foreign.filter((item) => item.leadPid === process.pid || !processAlive(item.leadPid))) {
+        for (const state of foreign.filter((item) => !heldElsewhere({ pid: item.leadPid, mark: item.leadMark }))) {
           foreign = foreign.filter((item) => item !== state);
           await adopt(state);
         }

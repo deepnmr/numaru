@@ -29,5 +29,8 @@ export default async function (world) {
     );
   check(child !== undefined, "child request missing");
   check(run.answer.includes("read-only"), run.answer);
-  check(child.tools.includes("read"), "read missing");
+  for (const name of ["read", "web_search", "web_fetch", "code_symbols", "code_search"])
+    check(child.tools.includes(name), `${name} missing: ${child.tools}`);
+  for (const name of ["code_rewrite", "browser", "memory", "task"])
+    check(!child.tools.includes(name), `${name} is not for reading: ${child.tools}`);
 }

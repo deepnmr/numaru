@@ -5,12 +5,11 @@ import { join } from "node:path";
 import type { Context, FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { isRecord } from "../core/private-files.ts";
-import { processAlive } from "../core/process.ts";
 import type { SkillsService, WaitingService, WorkersService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { advice, compile } from "./compile.ts";
 import { libraryFolders, listGraphs, loadGraph } from "./library.ts";
-import { createRuns, type Runs } from "./runs.ts";
+import { atWork, createRuns, type Runs } from "./runs.ts";
 import { createGraphStore } from "./store.ts";
 import { GraphError, runDone, type Definition, type GraphNode, type Run, type RunEvent } from "./types.ts";
 import { detail, isOver, listLine, report, rows, snapshot, verdict } from "./view.ts";
@@ -81,7 +80,7 @@ export const graph: FeatureModule = {
       if (!id) throw new GraphError("run_not_owned", "This session has no id, so it cannot hold runs.");
       return id;
     };
-    /** Unfinished runs of this session, for the screen and for whoever asks whether work is in flight. */
+    /** Runs of this session with work in flight, for the screen and for whoever asks whether work is in flight. */
     const active = new Map<string, Run>();
     let timers: ReturnType<typeof setInterval>[] = [];
     let updated: ReturnType<typeof setTimeout> | undefined;
@@ -105,8 +104,9 @@ export const graph: FeatureModule = {
       updated.unref();
     };
     function onEvent(event: RunEvent, run: Run): void {
-      if (isOver(run) || run.status === "paused") active.delete(run.id);
-      else active.set(run.id, run);
+      const rests = run.status === "paused" || (isOver(run) && atWork(run).length === 0);
+      const stopped = rests && active.delete(run.id);
+      if (!rests) active.set(run.id, run);
       // The graph itself is part of the snapshot; an event carries only what happened.
       const { type, seq, at } = event;
       api.emit("graph_event", {
@@ -117,7 +117,7 @@ export const graph: FeatureModule = {
       if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") {
         api.emit("graph_updated", { runs: [snapshot(run, workerOf)] });
         wake(verdict(run));
-      }
+      } else if (stopped && isOver(run)) api.emit("graph_updated", { runs: [snapshot(run, workerOf)] });
     }
     const runs: Runs = createRuns({
       store,
@@ -151,6 +151,8 @@ export const graph: FeatureModule = {
       const recover = (from?: string) => {
         const found = runs.recover(id, from);
         busy = found.busy;
+        for (const run of found.resumed) if (atWork(run).length > 0) active.set(run.id, run);
+        if (found.resumed.length > 0) publish();
         for (const run of found.resumed) context.ui.notify(`Graph run "${run.name}" goes on where it was stopped.`, "info");
       };
       recover(event.reason === "fork" ? forkedFrom(context.session.file()) : undefined);
@@ -159,7 +161,7 @@ export const graph: FeatureModule = {
         setInterval(() => {
           if (active.size > 0) draw();
           // The process that held a run may still be on its way out.
-          if (busy.some((run) => !processAlive(run.holder!))) recover();
+          if (busy.some((run) => !runs.foreignHolder(run))) recover();
         }, 1000),
         setInterval(() => {
           if (active.size > 0) api.emit("graph_heartbeat", { runs: [...active.keys()], at: new Date().toISOString() });
@@ -205,7 +207,7 @@ export const graph: FeatureModule = {
         "Run work that has an order as a graph. Every node is a helper of its own; it starts when all nodes in its dependsOn are completed, and nodes that do not depend on each other run side by side. Read the mass-ulw skill before the first graph.",
         "start takes a definition and returns at once with a run_id. You are woken when the run has ended, so do other work or end your turn instead of asking again and again. Starting the same key with the same graph returns the run that exists.",
         "snapshot shows every node with its result; attach does the same for a run you find again. wait also returns at once while the run is at work; only detach:false blocks until it has ended.",
-        "Repair a run, do not start it anew: retry runs failed, cancelled and skipped nodes again and keeps the results of the others; send steers one running node, or continues one that has ended with all it knows; amend takes the whole corrected definition and runs only changed and new nodes and what depends on them. retry and amend need a run that has settled.",
+        "Repair a run, do not start it anew: retry runs failed, cancelled and skipped nodes again and keeps the results of the others; send steers one running node, or continues one that has ended with all it knows; amend takes the whole corrected definition and runs only changed and new nodes and what depends on them. retry and amend need a run that has settled and no node of it at work again; cancel stops such a node too.",
         "A graph can be kept in a file and run by its name: library lists the kept ones, load checks one and shows it filled in without starting it, start with saved instead of definition runs it. The dag-library skill says how to write such a file.",
         "dependsOn is only an order. Nothing of one node is put into the prompt of the next, so let nodes hand over through files whose paths stand in both prompts.",
       ].join("\n"),
@@ -265,11 +267,15 @@ export const graph: FeatureModule = {
             if (typeof value !== "string" || !value.trim()) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs ${name}.`);
             return value.trim();
           };
-          const kept = () => loadGraph(folders(session().cwd()), need("saved"), typeof args.suffix === "string" ? args.suffix : undefined);
+          const begin = new Date();
+          const kept = (at = begin) => loadGraph(folders(session().cwd()), need("saved"), typeof args.suffix === "string" ? args.suffix : undefined, at);
           const definition = (): Definition => {
             if (args.action === "start" && args.saved !== undefined) {
               if (args.definition !== undefined) throw new GraphError("invalid_arguments", "Give saved or definition, not both.");
-              return kept().definition;
+              const filled = kept().definition;
+              // The marks for the time stand for the moment the run began, so asking for it again finds the same graph.
+              const existing = runs.list(id).find((run) => run.key === filled.key);
+              return existing ? { ...kept(new Date(existing.createdAt)).definition, key: filled.key } : filled;
             }
             if (!isRecord(args.definition)) throw new GraphError("invalid_arguments", `Action ${String(args.action)} needs a definition with key, name and nodes.`);
             return args.definition as unknown as Definition;
@@ -278,7 +284,7 @@ export const graph: FeatureModule = {
             case "start": {
               workers();
               const given = definition();
-              const { run, reused } = runs.start(id, session().cwd(), given);
+              const { run, reused } = runs.start(id, session().cwd(), given, begin);
               if (reused) return show(run, `This key already has a run with the same graph; nothing was started. ${runDone(run.status) ? "Use retry or amend to move it on.\n" : "\n"}`);
               const notes = advice(given);
               return show(run, notes.length === 0 ? "" : `The run was started. For the next graph: ${notes.join("; ")}. The mass-ulw skill says why.\n`);

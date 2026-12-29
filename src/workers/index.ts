@@ -6,6 +6,7 @@ import { join, parse, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { FeatureModule, ModelRef } from "../contract.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
+import { heldElsewhere, ownMark } from "../core/process.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import type { ChainModel, DelegateService, ModelsService, WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
 import { startWorker, type StartWorker, type WorkerProcess } from "./process.ts";
@@ -90,7 +91,18 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
     setup(api, shared) {
       const root = () => join(shared.configRoot(), "workers");
       const folder = (id: string) => join(root(), id);
+      /** Workers this process has set to work or carries. Others are read from their files each time. */
       const entries = new Map<string, Entry>();
+      let lastSession: string | undefined;
+      /** A closing session has no context any more, but is still asked about its workers. */
+      const here = (): string | undefined => {
+        try {
+          lastSession = api.context().session.id();
+        } catch {
+          // The last answer still holds.
+        }
+        return lastSession;
+      };
       const listeners = new Set<(change: WorkerChange) => void>();
       let queue: Entry[] = [];
       const at = () => new Date().toISOString();
@@ -109,7 +121,8 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           }
       };
       const enter = (entry: Entry, state: WorkerRecord["state"], more: Partial<WorkerRecord> = {}) => {
-        Object.assign(entry.record, { state, updatedAt: at() }, more);
+        entries.set(entry.record.id, entry);
+        Object.assign(entry.record, { state, updatedAt: at(), holder: process.pid, holderMark: ownMark() }, more);
         save(entry);
         tell(entry, "state");
       };
@@ -118,15 +131,20 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
         const used = model ?? api.context().session.model.current();
         return used ? `${used.provider}/${used.id}` : "";
       };
+      function stored(id: string): Entry | undefined {
+        if (!/^w-[0-9a-f-]{36}$/.test(id)) return undefined;
+        const saved = readJsonFile(join(folder(id), "record.json"));
+        return isRecord(saved) && saved.id === id ? { record: saved as unknown as WorkerRecord, waiting: [], models: [] } : undefined;
+      }
       function find(id: string): Entry | undefined {
         const known = entries.get(id);
-        if (known || !/^w-[0-9a-f-]{36}$/.test(id)) return known;
-        const saved = readJsonFile(join(folder(id), "record.json"));
-        if (!isRecord(saved) || saved.id !== id) return undefined;
-        const entry: Entry = { record: saved as unknown as WorkerRecord, waiting: [], models: [] };
-        entries.set(id, entry);
-        return entry;
+        if (known) return known;
+        const entry = stored(id);
+        return entry && (entry.record.session === undefined || entry.record.session === here()) ? entry : undefined;
       }
+      /** Another process has it in hand: what is written here would neither stop nor reach it. */
+      const elsewhere = ({ record }: Entry) =>
+        !entries.has(record.id) && record.holder !== undefined && heldElsewhere({ pid: record.holder, mark: record.holderMark, writtenAt: Date.parse(record.updatedAt) });
       const hasSession = (entry: Entry): entry is Entry & { record: { sessionFile: string } } =>
         entry.record.sessionFile !== undefined && existsSync(entry.record.sessionFile);
 
@@ -157,6 +175,7 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
       }
       function open(entry: Entry): void {
         const { record } = entry;
+        entries.set(record.id, entry);
         if (!entry.process) {
           const sessionDir = ensurePrivateDir(join(folder(record.id), "session"));
           const instructions = join(folder(record.id), "instructions.md");
@@ -291,6 +310,9 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           const record: WorkerRecord = {
             id,
             owner: request.owner,
+            session: here(),
+            holder: process.pid,
+            holderMark: ownMark(),
             title: request.title,
             state: "queued",
             text: "",
@@ -327,11 +349,18 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           const entry = find(id);
           return entry && { ...entry.record };
         },
+        claim(id) {
+          const entry = entries.get(id) ?? stored(id);
+          if (!entry || entry.record.session === here()) return;
+          entry.record.session = here();
+          save(entry);
+        },
         send(id, text) {
           const entry = find(id);
           if (!entry) throw new WorkerError(`Unknown worker: ${id}.`);
           const { record } = entry;
           if (record.state === "queued") {
+            if (!queue.includes(entry)) throw new WorkerError(`Worker ${id} is carried by no process of this session.`);
             entry.waiting.push(text);
             return "queued";
           }
@@ -347,13 +376,13 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
         },
         cancel(id, reason) {
           const entry = find(id);
-          if (!entry || !live(entry.record)) return false;
+          if (!entry || !live(entry.record) || elsewhere(entry)) return false;
           finish(entry, "cancelled", { error: reason });
           return true;
         },
         release(id) {
           const entry = find(id);
-          if (!entry) return;
+          if (!entry || elsewhere(entry)) return;
           if (live(entry.record)) finish(entry, "cancelled", { error: "Released." });
           else close(entry);
         },
@@ -383,10 +412,14 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
         suspend(owner) {
           for (const entry of entries.values()) {
             if (!entry.record.owner.startsWith(owner)) continue;
-            // The record keeps its state: that is how a later session sees what was cut off.
             queue = queue.filter((item) => item !== entry);
+            const carried = entry.process !== undefined || live(entry.record);
             close(entry);
-            save(entry);
+            if (carried) {
+              // The record keeps its state: that is how a later session sees what was cut off.
+              Object.assign(entry.record, { holder: undefined, holderMark: undefined });
+              save(entry);
+            }
             entries.delete(entry.record.id);
           }
         },

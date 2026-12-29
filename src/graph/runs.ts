@@ -1,11 +1,11 @@
 // Carries out graphs. A node starts as soon as everything it depends on is completed; the waves only group the news.
 // A failed node holds up what depends on it and nothing else.
 import { randomUUID } from "node:crypto";
-import { processAlive } from "../core/process.ts";
+import { heldElsewhere, ownMark } from "../core/process.ts";
 import type { ModelRef } from "../contract.ts";
 import type { WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
 import { compare, compile, dependencies, dependents, fingerprint, type Limits } from "./compile.ts";
-import { cleared, reduce } from "./reduce.ts";
+import { reduce, renewed } from "./reduce.ts";
 import { runName, type GraphStore } from "./store.ts";
 import {
   GraphError,
@@ -25,6 +25,8 @@ export const previewChars = 2000;
 /** A node whose worker never got to work is started again this often after a crash. */
 const maxReadmissions = 3;
 const isActive = (state: NodeState) => state === "scheduled" || state === "running";
+/** Nodes at work: in a run that has ended, those that somebody spoke to again. */
+export const atWork = (run: Run): string[] => run.nodes.filter((node) => isActive(node.state)).map((node) => node.id);
 const isWaiting = (state: NodeState) => state === "pending" || state === "blocked";
 const hasMissed = (state: NodeState) => nodeDone(state) && state !== "completed";
 
@@ -56,7 +58,7 @@ export function createRuns(options: RunsOptions) {
 
   function emit(run: Run, input: RunEventInput): Run {
     const event = { ...input, seq: run.seq + 1, at: now() } as RunEvent;
-    const next = { ...reduce(run, event), holder: process.pid };
+    const next = { ...reduce(run, event), holder: process.pid, holderMark: ownMark() };
     store.append(next, event);
     held.set(next.id, next);
     options.onEvent(event, next);
@@ -220,9 +222,16 @@ export function createRuns(options: RunsOptions) {
     advance(run.id);
     return held.get(run.id)!;
   }
-  const foreignHolder = (run: Run) => run.holder !== undefined && run.holder !== process.pid && processAlive(run.holder);
+  const foreignHolder = (run: Run) => run.holder !== undefined && heldElsewhere({ pid: run.holder, mark: run.holderMark, writtenAt: Date.parse(run.updatedAt) });
   function checkHolder(run: Run, code: string): void {
     if (foreignHolder(run)) throw new GraphError(code, `Run ${run.id} is held by another live process (${run.holder}).`);
+  }
+
+  /** Running nodes afresh while one of them answers a message would mix the results of two attempts. */
+  function checkIdle(run: Run): void {
+    const busy = atWork(run);
+    if (runDone(run.status) && busy.length > 0)
+      throw new GraphError("run_still_active", `At work again after a message: ${busy.join(", ")}. Wait until that has ended, or cancel the run, which stops only this work.`, busy);
   }
 
   function amended(run: Run, definition: Definition): Run {
@@ -240,7 +249,7 @@ export function createRuns(options: RunsOptions) {
       if (!old) return fresh(input, run.cwd, diagnostics);
       if (!again.has(input.id)) return old;
       return {
-        ...cleared(old),
+        ...renewed(old),
         state: "pending",
         execAttempt: old.execAttempt + 1,
         effectivePrompt: changed.includes(input.id) ? materialize(input, run.cwd, diagnostics) : old.effectivePrompt,
@@ -267,6 +276,11 @@ export function createRuns(options: RunsOptions) {
     });
   }
 
+  /** A node whose worker cannot be found again. In a run that had already ended nobody else would tell. */
+  function lose(id: string, name: string, code: string, message: string): void {
+    const run = fail(held.get(id)!, name, code, message);
+    if (run.status === "failed") options.onRevived(run, nodeOf(run, name));
+  }
   /** Looks at one node of a run that was cut off, and finds out what became of its worker. */
   function reconcile(id: string, name: string): void {
     const run = held.get(id)!;
@@ -278,20 +292,21 @@ export function createRuns(options: RunsOptions) {
       return;
     }
     if (!options.workers().get(workerId)) {
-      fail(run, name, "resume_task_missing", `The record of worker ${workerId} is gone.`);
+      lose(id, name, "resume_task_missing", `The record of worker ${workerId} is gone.`);
       return;
     }
     const result = options.workers().resume(workerId);
     if (result === "ended") fold(options.workers().get(workerId)!);
     else if (result === "never_started") {
-      if (execAttempt < maxReadmissions) emit(run, { type: "node.retried", node: name, execAttempt: execAttempt + 1 });
-      else fail(run, name, "task_lost", "The worker was lost before it began, several times in a row.");
+      if (execAttempt < maxReadmissions && !runDone(run.status)) emit(run, { type: "node.retried", node: name, execAttempt: execAttempt + 1 });
+      else lose(id, name, "task_lost", runDone(run.status) ? "The saved session of the worker is gone." : "The worker was lost before it began, several times in a row.");
     }
   }
 
   return {
     get,
     list,
+    foreignHolder,
     onWorker({ kind, worker }: WorkerChange): void {
       if (kind === "state") {
         fold(worker);
@@ -303,7 +318,7 @@ export function createRuns(options: RunsOptions) {
       if (run && node) options.onActivity(run, node, worker);
     },
     /** The same key with the same graph gives back the run that exists. */
-    start(session: string, cwd: string, definition: Definition): { run: Run; reused: boolean } {
+    start(session: string, cwd: string, definition: Definition, begin = new Date()): { run: Run; reused: boolean } {
       const shape = compile(definition, options.limits());
       checkModels(definition);
       const mark = fingerprint(definition);
@@ -316,7 +331,7 @@ export function createRuns(options: RunsOptions) {
       if (existing) return { run: existing, reused: true };
       checkCapacity(session);
       const diagnostics: Diagnostic[] = [];
-      const at = now();
+      const at = begin.toISOString();
       const created: Run = {
         id: `dag_${randomUUID()}`,
         session,
@@ -339,26 +354,29 @@ export function createRuns(options: RunsOptions) {
       advance(created.id);
       return { run: held.get(created.id)!, reused: false };
     },
+    /** In a run that has ended this stops the nodes that were spoken to again, and the run stays as it ended. */
     cancel(session: string, id: string, reason?: string): Run {
       let run = get(session, id);
-      if (runDone(run.status)) return run;
+      const over = runDone(run.status);
+      if (over && atWork(run).length === 0) return run;
       checkHolder(run, "run_not_owned");
       stopping.add(id);
       try {
-        const open = run.nodes.filter((node) => !nodeDone(node.state));
+        const open = run.nodes.filter((node) => (over ? isActive(node.state) : !nodeDone(node.state)));
         for (const { workerId } of open) if (workerId) options.workers().cancel(workerId, reason ?? "The run was cancelled.");
         for (const node of open) run = change(run, node.id, "cancelled", "cancelled");
-        emit(run, { type: "run.cancelled", ...(reason ? { reason } : {}) });
+        if (!over) emit(run, { type: "run.cancelled", ...(reason ? { reason } : {}) });
       } finally {
         stopping.delete(id);
       }
-      settle(id);
+      if (!over) settle(id);
       return held.get(id)!;
     },
     retry(session: string, id: string, nodeIds?: readonly string[], prompt?: string): Run {
       let run = get(session, id);
       if (run.status === "running" || run.status === "pending") throw new GraphError("run_still_active", `Run ${id} is still at work. Retry nodes when it has settled.`);
       checkHolder(run, "run_not_owned");
+      checkIdle(run);
       if (prompt !== undefined && nodeIds?.length !== 1) throw new GraphError("invalid_arguments", "A new prompt can be given for exactly one node.");
       const targets = [...new Set(nodeIds ?? run.nodes.filter((node) => hasMissed(node.state)).map((node) => node.id))];
       if (targets.length === 0) throw new GraphError("node_not_retryable", `Run ${id} has no failed, cancelled or skipped node.`);
@@ -384,6 +402,8 @@ export function createRuns(options: RunsOptions) {
     amend(session: string, id: string, definition: Definition): Run {
       const run = get(session, id);
       if (run.status === "paused") checkHolder(run, "invalid_amendment");
+      if (runDone(run.status)) checkHolder(run, "run_not_owned");
+      checkIdle(run);
       if (runDone(run.status)) checkCapacity(session, id);
       return resume(amended(run, definition));
     },
@@ -426,25 +446,28 @@ export function createRuns(options: RunsOptions) {
     /** The session ends or gives way to another: everything unfinished is put to rest. */
     pause(reason: string): void {
       for (const run of [...held.values()]) {
-        if (runDone(run.status) || foreignHolder(run)) continue;
+        const over = runDone(run.status);
+        if ((over && atWork(run).length === 0) || foreignHolder(run)) continue;
         options.workers().suspend(`graph:${run.id}:`);
+        if (over) continue;
         emit(run, { type: "run.paused", reason });
         settle(run.id);
       }
       held.clear();
     },
     /**
-     * Goes on with the unfinished runs of a session. Those still held by a live process are returned: try them again
+     * Goes on with the unfinished runs of a session, and with nodes at work in runs that had ended. Those still held by a live process are returned: try them again
      * when it is gone. `from` is the session this one was forked from; its paused runs move here.
      */
     recover(session: string, from?: string): { resumed: Run[]; busy: Run[] } {
       const resumed: Run[] = [];
       const busy: Run[] = [];
-      const found = store.list(session).filter((run) => !runDone(run.status) && !held.has(run.id));
+      const found = store.list(session).filter((run) => (!runDone(run.status) || atWork(run).length > 0) && !held.has(run.id));
       for (const run of from === undefined || from === session ? [] : store.list(from)) {
         // Only a run that was put to rest, by a process that is gone or by this one, is free to be taken.
         if (run.status !== "paused" || run.holder === undefined || foreignHolder(run)) continue;
         store.move(run, session);
+        for (const { workerId } of run.nodes) if (workerId) options.workers().claim(workerId);
         found.push(emit({ ...run, session }, { type: "run.adopted", session }));
       }
       for (const run of found) {
@@ -453,6 +476,12 @@ export function createRuns(options: RunsOptions) {
           continue;
         }
         held.set(run.id, run);
+        if (runDone(run.status)) {
+          emit(run, { type: "run.taken" });
+          for (const name of atWork(run)) reconcile(run.id, name);
+          resumed.push(held.get(run.id)!);
+          continue;
+        }
         // Nothing may start before every node has been looked at.
         if (run.status !== "paused") emit(run, { type: "run.paused", reason: "process_lost" });
         for (const node of run.nodes) reconcile(run.id, node.id);

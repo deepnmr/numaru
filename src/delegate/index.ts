@@ -324,6 +324,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
               };
             task.record.state = "running";
             persist(task.record);
+            const offered = api.context().session.activeTools();
             const tools = agent.tools.filter(
               (tool) =>
                 !tool.startsWith("task") &&
@@ -336,7 +337,9 @@ export function setupDelegate(api: Api, shared: Shared): void {
                   "find",
                   "ls",
                 ].includes(tool) &&
-                (!agent.readOnly || !["write", "edit", "bash"].includes(tool)),
+                (!agent.readOnly || !["write", "edit", "bash"].includes(tool)) &&
+                // A tool for reading may be turned off or not connected; the helper then does without it.
+                (!readOnlyTools.has(tool) || offered.includes(tool)),
             );
             const before = calls;
             task.child = api.children.spawn({
@@ -399,6 +402,19 @@ export function setupDelegate(api: Api, shared: Shared): void {
     const active = [...tasks.values()].filter(live);
     tasks.set(record.id, task);
     persist(record);
+    // Before anything can go wrong: the caller only gets an id and hears of a refused task in no other way.
+    if (background)
+      task.job = api.jobs.start({
+        title: record.title,
+        run: async (signal) => {
+          const outcome = await task.promise;
+          if (closing && !signal.aborted)
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve, { once: true }),
+            );
+          return JSON.stringify(outcome);
+        },
+      });
     if (
       active.length >= settings().maxQueued ||
       (request.name !== undefined &&
@@ -413,18 +429,6 @@ export function setupDelegate(api: Api, shared: Shared): void {
             : `Live task name already exists: ${request.name}`,
       });
     } else {
-      if (background)
-        task.job = api.jobs.start({
-          title: record.title,
-          run: async (signal) => {
-            const outcome = await task.promise;
-            if (closing && !signal.aborted)
-              await new Promise((resolve) =>
-                signal.addEventListener("abort", resolve, { once: true }),
-              );
-            return JSON.stringify(outcome);
-          },
-        });
       void execute(task);
     }
     return task;
@@ -462,10 +466,15 @@ export function setupDelegate(api: Api, shared: Shared): void {
     agentNames: () => agents().agents.map((agent) => agent.name),
   };
   /** Graph nodes and team members are looked up here too, so one tool shows every helper. */
-  const worker = (id: string) =>
-    shared.hasService("workers")
-      ? shared.service<WorkersService>("workers").get(id)
+  const worker = (id: string) => {
+    if (!shared.hasService("workers")) return undefined;
+    const found = shared.service<WorkersService>("workers").get(id);
+    // A record that does not say whose it is may be somebody else's.
+    return found?.session !== undefined &&
+      found.session === api.context().session.id()
+      ? found
       : undefined;
+  };
   const workerView = (id: string) => {
     const found = worker(id);
     if (!found) return undefined;
@@ -506,6 +515,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
     calls++;
     if (
       readOnlyTools.has(event.toolName) ||
+      (event.toolName === "memory" &&
+        ["read", "list", "search"].includes(String(event.input.op))) ||
       ["task", "task_cancel", "task_send"].includes(event.toolName)
     )
       return;
@@ -658,7 +669,13 @@ export function setupDelegate(api: Api, shared: Shared): void {
         if (helper && name === "task_cancel")
           return shared.service<WorkersService>("workers").cancel(id, "Cancelled with task_cancel.")
             ? textResult("Worker cancelled.", workerView(id))
-            : textResult("Worker is already finished.", helper, true);
+            : textResult(
+                ["queued", "running"].includes(helper.state)
+                  ? "Worker was not cancelled: another window with this session carries it. Cancel it there."
+                  : "Worker is already finished.",
+                helper,
+                true,
+              );
         const record = read(id);
         if (!record) return textResult(`Unknown task: ${id}`, undefined, true);
         try {
