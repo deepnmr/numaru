@@ -287,7 +287,7 @@ export const graph: FeatureModule = {
               const { run, reused } = runs.start(id, session().cwd(), given, begin);
               if (reused) return show(run, `This key already has a run with the same graph; nothing was started. ${runDone(run.status) ? "Use retry or amend to move it on.\n" : "\n"}`);
               const notes = advice(given);
-              return show(run, notes.length === 0 ? "" : `The run was started. For the next graph: ${notes.join("; ")}. The mass-ulw skill says why.\n`);
+              return show(run, notes.length === 0 ? "" : `The run was started. Advice, to act on only where it names a real gap: ${notes.join("; ")}.\n`);
             }
             case "library": {
               const { found, text: lines } = savedList(session().cwd());

@@ -93,6 +93,10 @@ test("a node starts when its own dependencies are done, not when a wave is", asy
   expect(readFileSync(path, "utf8")).toHaveLength(5000);
   expect(wakes()).toHaveLength(1);
   expect(wakes()[0]).toContain("claim, not a proof");
+  // A completed run refuses messages, so its message must not ask for one.
+  expect((await call("send", { run_id: run, node_id: "last", message: "again" })).text).toStartWith("node_not_continuable");
+  expect(wakes()[0]).toContain('"amend"');
+  expect(wakes()[0]).not.toContain('"send"');
   expect(fake.shared.service<WaitingService>("waiting").pending().total).toBe(0);
   const again = await call("start", { definition: graphOf(node("slow"), node("fast"), node("next", ["fast"]), node("last", ["slow", "next"])) });
   expect(again.view.run_id).toBe(run);
@@ -114,6 +118,7 @@ test("a failure holds up only what depends on it; retry runs just that and keeps
   await settled();
   expect(await states(run)).toEqual({ a: "failed", b: "completed", "after-a": "skipped", "after-b": "completed" });
   expect(wakes()[0]).toContain("First failure at a, task_error: boom");
+  expect(wakes()[0]).toContain('"send"');
   expect((await call("retry", { run_id: run, node_id: "after-a" })).text).toContain("because of a");
   expect((await call("retry", { run_id: run, node_id: "b" })).text).toContain("Amend the graph");
   expect((await call("retry", { run_id: run, prompt: "x" })).text).toStartWith("invalid_arguments");

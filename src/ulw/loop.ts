@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRecord, writePrivateFile } from "../core/private-files.ts";
 import { checkGate, gateTemplate } from "./gate.ts";
+import { projectMark } from "./mark.ts";
 import { folderName, locked, projectDir, UlwError, writeState } from "./store.ts";
 
 type GoalStatus = "pending" | "in_progress" | "complete" | "failed" | "blocked" | "review_blocked" | "needs_user_decision";
@@ -20,6 +21,8 @@ export interface Criterion {
   notes?: string;
   artifacts?: string[];
   capturedAt?: string;
+  /** What the project held when this was proven. Only a pass has it. */
+  tree?: string;
 }
 export interface LoopGoal {
   id: string;
@@ -134,6 +137,12 @@ const find = (plan: LoopPlan, id: string | undefined): LoopGoal =>
   plan.goals.find((goal) => goal.id === id) ?? fail("ULW_GOAL_NOT_FOUND", `No goal ${id ?? "(goalId missing)"}. Known: ${plan.goals.map((goal) => goal.id).join(", ")}`);
 const open = (goal: LoopGoal) => goal.criteria.filter((criterion) => criterion.status !== "pass");
 
+/** Passed criteria whose proof was taken from another state of the project. Unknown states are not held against it. */
+const outdated = (goals: readonly LoopGoal[], tree: string | undefined) =>
+  goals
+    .filter((goal) => goal.steering !== "superseded")
+    .flatMap((goal) => goal.criteria.filter((item) => tree !== undefined && item.tree !== undefined && item.tree !== tree).map((item) => `${goal.id}/${item.id}`));
+
 /** Closed for good: complete, or replaced by goals that are all complete. `closing` counts as complete. */
 function resolved(plan: LoopPlan, goal: LoopGoal, closing?: string): boolean {
   if (goal.id === closing) return true;
@@ -238,7 +247,7 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
     const differs = current !== squash(plan.objective) && !plan.acknowledged.includes(current);
     return {
       nextActions: goal.state === "complete" ? [`The registered goal was closed early: call goal_set again with: ${plan.objective}`] : [],
-      warnings: differs ? [`The registered goal differs from the objective of this plan: ${plan.objective}`] : [],
+      warnings: differs ? [`The registered goal differs from the objective of this plan: ${plan.objective} If that goal is other work, stop here, checkpoint blocked and ask the user which one counts; do not replace it.`] : [],
       unknown: differs ? current : undefined,
     };
   }
@@ -364,7 +373,7 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
     return { entry: { ...base, kind: kind === "revise_criterion" ? "criteria_revised" : "steering_accepted" }, changed: next };
   }
 
-  function checkpoint(plan: LoopPlan, args: Record<string, unknown>): Answer & { entries: object[] } {
+  function checkpoint(plan: LoopPlan, args: Record<string, unknown>, tree: string | undefined): Answer & { entries: object[] } {
     const goal = find(plan, words(args.goalId));
     const evidence = need(args.evidence, "evidence");
     const at = now();
@@ -393,6 +402,8 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
     const members = batch ? batch.memberIds.map((name) => find(plan, name)) : [];
     const waiting = members.filter((item) => !resolved(plan, item, goal.id) || (item.steering !== "superseded" && open(item).length > 0));
     if (waiting.length > 0) fail("ULW_BATCH_OPEN", `Batch ${batch!.batchId} still waits for ${waiting.map((item) => item.id).join(", ")}`);
+    const old = last || batch ? outdated(last ? plan.goals : members, tree) : [];
+    if (old.length > 0) warnings.push(`The project has changed since this was proven: ${old.join(", ")}. Run these scenarios again now, record the result with op "evidence", and tell the user when one no longer passes.`);
     if (last || batch) {
       const given = typeof args.gate === "string" ? (JSON.parse(readFileSync(resolve(cwd, args.gate), "utf8")) as unknown) : args.gate;
       if (given === undefined) fail("ULW_GATE_REQUIRED", 'This checkpoint needs a gate. Get its form with ulw_loop {op:"gate_template"}.');
@@ -405,7 +416,7 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
     delete goal.reason;
     delete goal.blocker;
     if (plan.activeGoalId === goal.id) delete plan.activeGoalId;
-    const entries: object[] = [{ at, kind: "goal_completed", goalId: goal.id, evidence }];
+    const entries: object[] = [{ at, kind: "goal_completed", goalId: goal.id, evidence, ...(old.length > 0 ? { outdated: old } : {}) }];
     if (batch) entries.push({ at, kind: "batch_closed", goalId: goal.id, message: batch.batchId });
     if (last) {
       plan.completedAt = at;
@@ -502,7 +513,8 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
         const goal = find(require(), words(args.goalId));
         return { result: { goalId: goal.id, criteria: goal.criteria }, nextActions: [], warnings: [] };
       }
-      if (op === "evidence")
+      if (op === "evidence") {
+        const tree = args.status === "pass" ? await projectMark(cwd) : undefined;
         return edit((plan) => {
           const goal = find(plan, words(args.goalId));
           const criterion =
@@ -523,20 +535,30 @@ export function createLoop(cwd: string, sessionId: string | undefined, driver: (
           if (words(args.notes)) criterion.notes = words(args.notes);
           if (artifacts.length > 0) criterion.artifacts = [...new Set(artifacts)];
           else delete criterion.artifacts;
+          if (tree) criterion.tree = tree;
+          else delete criterion.tree;
           return {
             result: { goalId: goal.id, criterion },
             nextActions: steps(plan),
             warnings: [],
-            entries: [{ at: criterion.capturedAt, kind: { pass: "evidence_captured", fail: "criterion_failed", blocked: "criterion_blocked" }[criterion.status as "pass"], goalId: goal.id, criterionId: criterion.id, before, evidence, artifacts }],
+            entries: [{ at: criterion.capturedAt, kind: { pass: "evidence_captured", fail: "criterion_failed", blocked: "criterion_blocked" }[criterion.status as "pass"], goalId: goal.id, criterionId: criterion.id, before, evidence, artifacts, tree }],
           };
         });
-      if (op === "checkpoint") return edit((plan) => checkpoint(plan, args));
+      }
+      if (op === "checkpoint") {
+        const tree = args.status === "complete" && args.gate !== undefined ? await projectMark(cwd) : undefined;
+        return edit((plan) => checkpoint(plan, args, tree));
+      }
       if (op === "gate_template") {
         const plan = require();
         const goal = find(plan, words(args.goalId) || plan.activeGoalId);
+        const old = outdated(plan.goals, await projectMark(cwd));
         return {
           result: { attemptDir: attemptDir(goal), gate: gateTemplate(attemptDir(goal), plan.goals.filter((item) => item.steering !== "superseded").flatMap((item) => item.criteria).length) },
-          nextActions: ["Replace every <replace:...>, put the files into attemptDir, then checkpoint with gate as an object or a path."],
+          nextActions: [
+            ...(old.length > 0 ? [`The project has changed since this was proven: ${old.join(", ")}. Run these scenarios again and record them with op "evidence" first, then change nothing more.`] : []),
+            "Replace every <replace:...>, put the files into attemptDir, then checkpoint with gate as an object or a path.",
+          ],
           warnings: [],
         };
       }

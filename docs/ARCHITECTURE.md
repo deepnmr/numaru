@@ -41,7 +41,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/flow/` | 계획 파일, /plan /work /verify, 증거 장부, /reflect | - |
 | `src/aside/` | 곁대화(/aside): 도구 없는 별도 실행으로 묻고 답을 받음 | - |
 | `src/goal/` | 목표 도구, 이어 가기, /goal, /handoff | `goal` |
-| `src/ulw/` | 글 속 ulw 요청과 확정된 작업 방식 알아보기, ulw-loop 상태(목표·기준·증거·체크포인트·최종 심사), ulw-execute 계획 기록, 끝나지 않은 일 이어 가기 | `ulw` |
+| `src/ulw/` | 글 속 ulw 요청과 확정된 작업 방식 알아보기, ulw-loop 상태(목표·기준·증거·체크포인트·최종 심사), 증거가 나온 때의 파일 상태(`mark.ts`), ulw-execute 계획 기록, 끝나지 않은 일 이어 가기 | `ulw` |
 | `src/kibitzer/` | 세션마다 하나씩 상주하는 읽기 전용 조언자. 저장된 메모가 새로 관련될 때만 묻고, 필요한 메모를 한 문장으로 알림. 상주 프로세스의 도구 5개는 본체가 판정하고 답함 | `kibitzerState` |
 | `src/herdr/` | herdr 창에서 돌 때 세션 상태(idle, working, blocked)를 herdr 에 알림 | - |
 | `src/thread/` | 세션끼리 주고받는 메시지와 채팅에 묶인 세션(`thread_*` 도구 17개), `nmr thread`. 도구는 엔진의 지연 노출(`exposure: "deferred"`)이라 모델이 `tool_search` 로 찾을 때만 실린다. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼내고, 같은 세션을 여러 프로세스가 열었으면 `sessions.holder` 에 적힌 마지막 것만 꺼낸다(`receiver.ts`). 대화 읽기는 파일 끝에서 거꾸로 하며 한 번에 1 MiB 남짓만 본다(`sessions.ts`). cursor 는 파일 안의 위치와 그 항목의 번호다. 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |

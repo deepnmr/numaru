@@ -20,13 +20,13 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 # Ultrawork
 
 Open with `ULTRAWORK MODE ENABLED!` when executing this workflow.
-1. Read applicable skills, project instructions, relevant code/tests, and existing progress before changing anything. State the observable deliverable and scope.
+1. Go through the whole list of skills, by the subject, the tools and the file types and not only by the words of the request. Open every one that could apply, and write into progress.md which ones you follow and why. Then read project instructions, relevant code/tests, and existing progress before changing anything. State the observable deliverable and scope.
 2. Register the objective and 1-2 measurable criteria for a narrow known-pattern task, or 3+ for changes involving security, state, concurrency, new modules or integrations. Each criterion names its exact check and pass observable. Record the stop condition.
 3. Write the ordered plan and decisions in the task directory, then mirror outcomes in todo. Plan directly for known procedures; use a planning helper only for genuinely unresolved design choices. Ask only for blocking owner decisions.
 4. Delegate independent scopes in one batch; keep coupled edits together. Use quick for mechanical units, deep for cohesive hard decisions, review for independent checking. Do not invent tools or spawn successful-looking no-op teams.
 5. For each outcome: read, change minimally, run targeted tests/diagnostics and the real scenario, clean up owned resources, record evidence, then mark done. Record blockers honestly; never skip a failed test to turn the run green.
 6. Re-read the diff and acceptance criteria; request an independent review when the user asks or the written plan requires one. Verify concerns before fixing them. Stop repeating an identical failed approach after two attempts and report the blocking fact.
-7. Complete the goal only with actual evidence. Report results, remaining risks, artifact paths, and any unverified surface. Stop when the requested observable result is achieved.
+7. Results the user asked for (files, data, reports) lie in a lasting place, never in a temporary folder or a worktree that is cleaned up; move them out first. Complete the goal only with actual evidence. Report results, remaining risks, the final paths of what was made, and any unverified surface. Stop when the requested observable result is achieved.
 
 ## Evidence and recovery checklist
 

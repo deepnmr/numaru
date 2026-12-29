@@ -23,11 +23,15 @@ Use a graph when the order is the point: C needs what A and B leave behind. Inde
 
 **Read `references/planning.md` in the folder of this file, all of it, before you write a graph.** It says how to cut the work, which category a node gets, what a node prompt must hold, and what to do when nodes fail.
 
+## As large as the request
+
+The request decides how many nodes there are, and few is the normal case. Look around yourself first: list the files, read the change, count the items. Nodes come from what is there, not from a pattern. An ordinary request gets a handful of nodes, and you check the result yourself. More nodes, and nodes that only check, are for a user who wants everything covered ("all of them", "thoroughly", an audit, research on a large scale) or for work that a finished run has brought to light.
+
 ## One run, one phase
 
 A run covers one phase: the unit your loop closes with proof (a success criterion, a plan wave). Put every stage of that phase that you can already write into one graph before the start, tied together with `dependsOn`. A new phase gets a new run with a new key. When a stage can only be written after you have read a result, let the run settle and `amend` it.
 
-Under `ulw-loop` or `ulw-execute` those own the goal, the criteria and the checkpoints; this skill owns only the runs. Otherwise register one goal with `goal_set` first, unless one is active. The goal is reached when its proof holds, not when the last node says it is done.
+Under `ulw-loop` or `ulw-execute` those own the goal, the criteria and the checkpoints; this skill owns only the runs. Otherwise a job that takes several runs gets one goal with `goal_set` first, unless one is active, and its check is part of the objective. A single run needs none. Either way the work is done when its check passes, not when the last node says so.
 
 Decisions that only the user can take (scope, cost, anything that cannot be undone) are asked with `ask` before the run starts. No answer is no permission. Committing, pushing, buying and writing to people need the user's word, inside a node as well.
 
@@ -38,8 +42,7 @@ Decisions that only the user can take (scope, cost, anything that cannot be undo
   "key": "docs-refresh-1", "name": "Docs refresh",
   "nodes": [
     {"id": "audit", "category": "quick", "prompt": "TASK: ... DELIVERABLE: .numaru/ulw/docs/audit.md ... STOP WHEN: ..."},
-    {"id": "rewrite", "category": "deep", "dependsOn": ["audit"], "prompt": "TASK: Read .numaru/ulw/docs/audit.md. If it is missing, report FAIL. ..."},
-    {"id": "verify", "category": "review", "dependsOn": ["rewrite"], "prompt": "TASK: Run ... and report the exit status. ..."}
+    {"id": "rewrite", "category": "default", "dependsOn": ["audit"], "prompt": "TASK: Read .numaru/ulw/docs/audit.md. If it is missing, report FAIL. ..."}
   ]}}
 ```
 
@@ -47,6 +50,7 @@ Decisions that only the user can take (scope, cost, anything that cannot be undo
 - `dependsOn` is an order and nothing else. Data travels through files: the first prompt names the path it writes, the next prompt names the same path to read.
 - A node starts when its own dependencies are completed, not when a whole wave is.
 - Same key and same graph: you get the run that exists. Same key and another graph: `definition_conflict`.
+- An answer to `start` may carry advice. It never holds the run up. Act on it only when it names a real gap: a graph whose result you check yourself needs no node for that.
 - `load_skills` puts skill texts before the prompt. They are fixed at the start.
 
 ## Look
@@ -75,4 +79,6 @@ Runs are written down step by step. When the session ends, unfinished runs pause
 
 ## The end of a run
 
-A completed node is a claim. For each node take its prompt, open what it owed, run the check it names, and look for work nobody asked for. Send it back with exact corrections until your own check passes. Then record the proof where the goal wants it (`ulw_loop`, `ulw_work` or `evidence`), and tell the user what was not reached.
+A completed node is a claim. For each node take its prompt, open what it owed, run the check it names, and look for work nobody asked for. Have it corrected (the table above says how) until your own check passes. When one command decides, run it yourself. Then record the proof where the goal wants it (`ulw_loop`, `ulw_work` or `evidence`), and tell the user what was not reached.
+
+A graph that will be needed again is kept in a file and started by its name: read the dag-library skill first.

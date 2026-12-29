@@ -156,8 +156,8 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
 - Ledger: .numaru/ulw-execute/ledger.jsonl${item.worktree ? `\n- Work only inside ${item.worktree}` : ""}
 1. Read the plan and the ledger first. They say what remains, not your memory.
 2. ${checklist.remaining > 0 ? "Take the first open checkbox and every other one that does not depend on open work. Give independent parts to helpers." : `Run the final checks of the plan, then ulw_work {op:"complete"}.${checklist.blocked ? " Rows marked [~] are not met: the plan is delivered in part, so end the goal with goal_update blocked and name each of them." : ""}`}
-3. Verify on the real surface before a checkbox becomes [x]. Mark what cannot be finished [~] and say why with ulw_work {op:"note"}.
-4. Record the proof with ulw_work {op:"note"} and go on. Use ulw_work {op:"pause"} only when nothing is left without the user.
+3. ${item.light ? 'This plan runs with --light: a checkbox becomes [x] when its helper reports it done and the tests of that helper pass. When only the F rows are open, check once for the whole plan: its commands and one scenario on the real surface. Send failures back and check again; the same failure twice in a row or three failed checks end it with [~].' : 'Verify on the real surface before a checkbox becomes [x]. Mark what cannot be finished [~] and say why with ulw_work {op:"note"}.'}
+4. ${item.light ? 'Record every one of these checks at the end' : "Record the proof"} with ulw_work {op:"note"} and go on. Use ulw_work {op:"pause"} only when nothing is left without the user.
 </numaru-ulw-execute>`,
         };
       }
@@ -365,6 +365,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
           op: { type: "string", enum: ["status", "plans", "list", "start", "note", "complete", "pause", "abandon"] },
           plan: text,
           worktree: text,
+          light: { type: "boolean", description: "For start, only when the user asked for --light: one check at the end instead of one for every row" },
           text,
         },
       },
@@ -379,7 +380,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
               return works.list();
             case "start":
               if (typeof args.plan !== "string") throw new UlwError("ULW_ARGUMENT_MISSING", "plan is required.");
-              await works.start(args.plan, typeof args.worktree === "string" ? args.worktree : undefined);
+              await works.start(args.plan, typeof args.worktree === "string" ? args.worktree : undefined, typeof args.light === "boolean" ? args.light : undefined);
               return works.current();
             case "note":
               if (!note) throw new UlwError("ULW_ARGUMENT_MISSING", "text is required.");

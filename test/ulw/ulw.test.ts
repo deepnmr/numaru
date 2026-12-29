@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { waiting } from "../../src/core/waiting.ts";
 import { goal } from "../../src/goal/index.ts";
@@ -294,6 +295,53 @@ test("a run goes from goals over proof and checkpoints to a gated end", async ()
   ]);
 });
 
+test("proof that is older than the last change is named before the gate and written down when the run closes over it", async () => {
+  world();
+  execFileSync("git", ["init", "-q"], { cwd: fake.home });
+  put("app.txt", "one");
+  const [first, second] = (await good("create", twoGoals)).result.goals.map((item: LoopGoal) => item.id);
+  const prove = (goalId: string, criterionId: string) => good("evidence", { goalId, criterionId, status: "pass", evidence: "ok" });
+  await good("next");
+  await prove(first, "C001");
+  await prove(first, "C002");
+  await good("checkpoint", { goalId: first, status: "complete", evidence: "done" });
+  const { attemptDir } = (await good("next")).result;
+  put(`${attemptDir}/transcript.txt`, "$ run\nok");
+  put(`${attemptDir}/review.md`, "approved");
+  put("app.txt", "two");
+  await prove(second, "C001");
+  const form = await good("gate_template");
+  expect(form.nextActions[0]).toContain(`${first}/C001, ${first}/C002.`);
+  await prove(first, "C001");
+  expect((await good("gate_template")).nextActions[0]).toContain(`proven: ${first}/C002.`);
+  const gate = JSON.parse(JSON.stringify(form.result.gate).replace(/<replace:[^>]*>/g, "checked"));
+  const end = await good("checkpoint", { goalId: second, status: "complete", evidence: "all", gate });
+  expect(end.warnings.join()).toContain(`proven: ${first}/C002.`);
+  const lines = readFileSync(join(fake.home, ".numaru/ulw-loop/session-1/ledger.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  expect(lines.findLast((line) => line.kind === "goal_completed").outdated).toEqual([`${first}/C002`]);
+  await prove(first, "C002");
+  expect((await good("gate_template", { goalId: second })).nextActions).toHaveLength(1);
+  // Work that was replaced needs no proof any more, and proof of an unknown state is not called old.
+  await good("create", { ...twoGoals, force: true });
+  await good("next");
+  await prove(first, "C001");
+  put("app.txt", "three");
+  expect((await good("gate_template")).nextActions[0]).toContain(`proven: ${first}/C001.`);
+  await good("steer", { kind: "mark_blocked_superseded", goalId: first, children: [{ title: "New", objective: "n" }], evidence: "e", rationale: "r" });
+  await good("next");
+  expect((await good("gate_template")).nextActions).toHaveLength(1);
+  renameSync(join(fake.home, ".git"), join(fake.home, "away"));
+  await prove(second, "C001");
+  renameSync(join(fake.home, "away"), join(fake.home, ".git"));
+  expect((await good("gate_template")).nextActions).toHaveLength(1);
+  // A result that is no pass has no state to compare with.
+  await prove(second, "C001");
+  const tree = async () => (await good("criteria", { goalId: second })).result.criteria[0].tree;
+  expect(await tree()).toMatch(/^[0-9a-f]{40}/);
+  await good("evidence", { goalId: second, criterionId: "C001", status: "fail", evidence: "broken" });
+  expect(await tree()).toBeUndefined();
+});
+
 test("a change of plan is applied whole or refused with reasons", async () => {
   world();
   const [first, second] = (await good("create", twoGoals)).result.goals.map((item: LoopGoal) => item.id);
@@ -417,6 +465,27 @@ test("a plan is followed by its checkboxes until none is open", async () => {
   await settle();
   expect(fake.sent.at(-1)!.text).not.toContain("delivered in part");
   expect(JSON.parse(readFileSync(file, "utf8")).works.at(-2)).toMatchObject({ status: "paused" });
+});
+
+test("a light plan is checked once at the end, also after it was taken up again, until that is switched off", async () => {
+  world();
+  put(".numaru/plans/ship.md", "## TODOs\n- [ ] 1. Build\n\n## Final Verification Wave\n- [ ] F1. Run it\n");
+  const start = async (more: object = {}) => JSON.parse(text(await fake.call("ulw_work", { op: "start", plan: "ship", ...more })));
+  const next = async () => {
+    await say("go on");
+    await settle();
+    return fake.sent.at(-1)!.text;
+  };
+  expect((await start()).work.light).toBeUndefined();
+  expect(await next()).toContain("Verify on the real surface before a checkbox");
+  await start({ light: true });
+  expect(await next()).toContain("check once for the whole plan");
+  expect((await start()).work.light).toBe(true);
+  expect(await next()).not.toContain("Verify on the real surface before a checkbox");
+  expect((await start({ light: false })).work.light).toBeUndefined();
+  expect(await next()).toContain("Verify on the real surface before a checkbox");
+  const ledger = readFileSync(join(fake.home, ".numaru/ulw-execute/ledger.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line).light);
+  expect(ledger).toEqual([undefined, true, true, undefined]);
 });
 
 test("checklists count labelled rows below the known headings, else plain boxes", () => {

@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-17: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-18: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -55,9 +55,9 @@ A message that begins with "run mass ulw" or "use ulw-research" (also `start`, `
 Anywhere else in a sentence, and in every question, the agent judges whether you meant it.
 
 - **ulw-loop** keeps goals, success criteria and proof in `.numaru/ulw-loop/`. A goal closes only with recorded proof, the
-  last one only with a complete review form.
+  last one only with a complete review form. In a git repository it also names proof that is older than the last change of your files.
 - **ulw-execute** follows the checkboxes of a plan file. A plan with rows that could not be done (`[~]`) ends as delivered
-  in part, with those rows named.
+  in part, with those rows named. Write `/ulw-execute <plan> --light` for plain work: one check at the end instead of one for every row.
 - Both **go on by themselves** after a finished turn, at most eight times in a row and only while something changes. Press
   Escape to stop. An answer that the model refused is never repeated by itself. Turn it off with `{"ulw":{"continue":false}}`, and the keyword with `{"ulw":{"keywords":false}}`.
 
@@ -71,7 +71,7 @@ or "`mass-ulw` ..."; the agent calls the tools.
 - **Teams** (`team_create`): up to eight named helpers that write to the agent and to each other while they work, and share a
   list of tasks. Save a team you use often in `.numaru/teams/<name>/config.json` of a trusted project, or in the settings.
 - **Graphs** (`workflow`): steps with an order. A step starts when the steps it needs are done. When one fails, only that
-  step is run again; a corrected graph runs only what changed. `/dag` lists the runs, `/dag <id>` shows one.
+  step is run again; a corrected graph runs only what changed. A small request gets a small graph; say "thoroughly" or "all of them" for a wide one. `/dag` lists the runs, `/dag <id>` shows one.
 - **Research** (`task` with the `explore` helper): reads the project and, with the web tools, documentation and public
   sources. It changes nothing and names its sources.
 

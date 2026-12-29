@@ -1,6 +1,6 @@
 // Runs as text: for the model, for the screen and for programs that watch.
 import type { WorkerRecord } from "../services.ts";
-import { nodeDone, runDone, type GraphNode, type NodeInput, type NodeState, type Run } from "./types.ts";
+import { nodeDone, runDone, type GraphNode, type NodeInput, type NodeState, type Run, type RunStatus } from "./types.ts";
 
 export type WorkerOf = (node: GraphNode) => WorkerRecord | undefined;
 /** A worker that has written nothing for this long is named. It may still be at work in one long command. */
@@ -179,11 +179,12 @@ export function detail(run: Run, workerOf: WorkerOf): string {
   return lines.join("\n");
 }
 
-const doubt = `A finished node is a claim, not a proof. Before you build on this run:
+/** Only a failed run still takes messages for its nodes; in any other that has ended they are corrected by an amendment. */
+const doubt = (status: RunStatus) => `A finished node is a claim, not a proof. Before you build on this run:
 1. Take each node's prompt and list what it owed: files, checks, answers.
 2. Look for yourself. Open the files it says it changed and run the checks it says pass. A summary proves nothing.
 3. Compare both ways: what was owed and is missing, and what was done although nobody asked for it.
-Send a node back with exact corrections (workflow action "send"; "retry" when it cannot be reached) until your own check passes.`;
+${status === "failed" ? 'Send a node back with exact corrections (workflow action "send"; "retry" when it cannot be reached)' : 'Correct a node by workflow action "amend" with the whole definition and a new prompt for that node'} until your own check passes.`;
 
 /** The message that wakes the session when a run has ended. */
 export function verdict(run: Run): string {
@@ -192,7 +193,7 @@ export function verdict(run: Run): string {
   return [
     `Graph run "${flat(run.name)}" (${run.id}) ${run.status}: ${completed} completed, ${bad} failed, ${cancelled} cancelled, ${skipped} skipped of ${total}. Read the results with workflow action "snapshot".`,
     ...(failed ? [`First failure at ${failed.id}, ${failed.error?.code}: ${clip(failed.error?.message ?? "", 500)}`] : []),
-    ...(run.status === "completed" || completed > 0 ? ["", doubt] : []),
+    ...(run.status === "completed" || completed > 0 ? ["", doubt(run.status)] : []),
   ].join("\n");
 }
 export const isOver = (run: Run) => runDone(run.status);

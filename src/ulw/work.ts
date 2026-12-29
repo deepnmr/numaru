@@ -23,6 +23,8 @@ export interface Work {
   updatedAt: string;
   staleSince?: string;
   worktree?: string;
+  /** One check at the end instead of one for every row. */
+  light?: boolean;
   /** Rows that were still blocked when the plan was closed: it was delivered in part. */
   unmet?: string[];
 }
@@ -127,7 +129,7 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
       work.updatedAt = at;
       writeState(dir, "works.json", state, [
         ...stale.filter((item) => item !== work).map((item) => ({ at, kind: "work_stale", work: item.id })),
-        { at, kind, work: work.id, plan: work.plan, session, message, unmet },
+        { at, kind, work: work.id, plan: work.plan, session, light: work.light, message, unmet },
       ]);
       return work;
     });
@@ -143,7 +145,7 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
       const work = mine(load());
       return work && { work, checklist: checklist(work) };
     },
-    start(plan: string, worktree?: string): Promise<Work> {
+    start(plan: string, worktree?: string, light?: boolean): Promise<Work> {
       if (session === undefined) throw new UlwError("ULW_SESSION_REQUIRED", "This session has no id.");
       const path = pick(plan);
       if (readChecklist(readFileSync(join(cwd, path), "utf8")).total === 0)
@@ -162,6 +164,8 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
         delete work.staleSince;
         if (!work.sessions.includes(session)) work.sessions.push(session);
         if (worktree !== undefined) work.worktree = worktree;
+        if (light === true) work.light = true;
+        else if (light === false) delete work.light;
         return { work, kind };
       });
     },

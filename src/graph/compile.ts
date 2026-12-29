@@ -131,6 +131,6 @@ export function advice(definition: Definition): string[] {
   }
   const checks = /\b(?:verif(?:y|ier|ication)|audit|validat(?:e|ion)|qa)\b/i;
   if (definition.nodes.length > 1 && !definition.nodes.some((node) => checks.test(node.id) || checks.test(node.prompt)))
-    notes.push("no node verifies the work of the others");
+    notes.push("no node checks the work of the others, so run the check yourself when the run has ended; a node for it is worth it only when the check is long");
   return notes;
 }

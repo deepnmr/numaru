@@ -20,13 +20,22 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 # ULW execution
 
 1. Find the plan with `ulw_work {op:"plans"}`. Several candidates: ask. None that is complete enough: say what is missing and write one first, with top-level boxes `- [ ] 1. ...` below `## TODOs` and `- [ ] F1. ...` below `## Final Verification Wave`. An explicit request to execute allows the work of the plan, not destructive or outside actions.
-2. `ulw_work {op:"start", plan, worktree?}` ties the plan to this session. From then on numaru carries it on until no box is open. Register the goal with goal_set and mirror every box in todo.
+2. `ulw_work {op:"start", plan, worktree?}` ties the plan to this session. With `--light` in the request add `light: true` (see below). From then on numaru carries it on until no box is open. Register the goal with goal_set and mirror every box in todo.
 3. You lead; helpers implement. Take the first open box and every other box whose dependencies are done, cut them so that no two helpers write the same file, and send them out in one batch. Each helper gets the goal, exact files, existing tests to read first, limits, the commands to run and the one real scenario that proves it.
 4. A helper saying done is a claim. Read the diff, run the checks and the scenario, and let a fresh `review` helper try to break anything risky.
 5. Only then turn `[ ]` into `[x]` and record commands, artifacts and cleanup with `ulw_work {op:"note", text}`.
 6. The same failure twice in a row, three failed attempts, or 4 hours since its first helper started end a box: mark it `[~]` with one line that says what is missing, mark every box that depends on it `[~]` too (`blocked by <number>`), drop their todo items, note it, and go on with the rest. The `F` boxes never depend on a blocked box: they check what was built and name the gap. A blocked box is closed, not met, and is not opened again as a new box in this run.
 7. A defect inside the reach of your change becomes a new box. One outside it is reported, not fixed.
 8. When no box is open run the final checks of the plan, clean up and `ulw_work {op:"complete"}`. Every box `[x]`: goal_update complete, and report results and artifacts. Any box `[~]`: this is a delivery in part, never a success. Its answer says `partial` and lists the boxes under `unmet`; call goal_update blocked with them as the reason, and begin the report with what is missing and why. `pause` when only the user can go on, `abandon` when the plan is given up. No commit, push or merge unless the user asked.
+
+## `--light`
+
+For a plan of plain work, when the user writes `--light` or asks for one check at the end. Never choose it yourself; without it every rule above holds. It is kept with the plan, so a resumed session goes on the same way; `light: false` at `start` ends it. Plan, goal, todo, helpers and side-by-side work stay. Only this changes:
+
+- At most one worktree for the whole plan.
+- A box becomes `[x]` when its helper reports it done and the tests of that helper pass. No review of single boxes and no note for each of them (instead of steps 4 and 5).
+- When no numbered box is open, check once: all commands of the plan and one scenario on the real surface against its acceptance checks, kept as one artifact. The `F` boxes are part of this pass. Record its result with `ulw_work {op:"note", text}`, also when it fails.
+- A failed pass goes back to the helpers, then the whole pass runs again. The same failure twice in a row or three failed passes end it: mark what is not met `[~]` and report a delivery in part, as in step 8.
 
 ## Evidence and recovery checklist
 

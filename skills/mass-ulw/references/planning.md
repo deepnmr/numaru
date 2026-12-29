@@ -1,22 +1,22 @@
 # Planning a graph
 
-Before `start`, write down in a few lines: the stages and which files connect them, how wide each stage is, why any node is not `quick`, and which node verifies. Then carry out that plan. When it has to change, say so and why.
+Write the plan down in a few lines before you call `start`: every node with the file it writes, why a category is higher than `quick`, and how the result will be proven. When a result changes the picture, plan again openly instead of correcting node after node.
 
-## Cut the work
+## How large
 
-1. List the parts that can succeed or fail on their own: one to six. Every node belongs to exactly one of them.
-2. Ask first how a part can become several small nodes, and only then which model it needs. Many small nodes side by side finish sooner, cost less, and one failure does not take the rest along. This holds when they write to different files, each prompt stands alone, and each result can be checked alone.
-3. Leave a part whole when its pieces would write to the same files, when it is one judgement that needs the whole picture (a design, a root cause), or when explaining a piece takes longer than doing it.
-4. Do not separate a change from its test. One node owns both.
+- "Look into this" or "fix these" is a few nodes and a check of your own. "All of them", "thoroughly", an audit or research on a large scale is a wide graph with checking of its own. In doubt begin small: a finished run shows whether more is needed, and `amend` adds it without repeating what is done.
+- List the parts of the request that can succeed or fail on their own. Each becomes a node. Do not make up parts that the request does not have.
+- Several `quick` nodes side by side are better than one large node when they write to different files and each result can be checked alone.
+- Leave a part whole when its pieces would write to the same files, when it is one judgement that needs the whole picture (a design, a root cause), or when explaining a piece takes longer than doing it.
+- Do not separate a change from its test. One node owns both.
+- Two nodes without a dependency are no graph but a `task` batch.
 
-Usual shapes:
+## Usual shapes
 
-- **Out and in**: independent nodes, then one that brings the results together. More than about ten results are first gathered by nodes that read a few files each.
-- **Collect, doubt, write**: some nodes collect, others try to disprove what was collected, one writes.
-- **Stage after stage**: when every node of the next stage needs the whole stage before, put one review node between them instead of drawing every line. A node that needs only one result depends only on that one.
+- **A chain for each item**: when the next step for an item needs only the result of that item, tie `read-1` to `fix-1` and `read-2` to `fix-2`. Every item moves on as soon as it can, and a slow one delays only itself.
+- **A stage that waits for all**: only for work across the items, such as removing duplicates, comparing, or stopping because nothing was found. One node then gathers the stage, so that later nodes depend on it alone.
+- **Out and in**: the last node reads the short reports of the others, never their raw output. More than about ten reports are first gathered by nodes that read a few each.
 - **Large harvests**: a node takes a batch (50 to 200 items) and writes one short report. Nodes are not items.
-
-Fewer than three nodes in a wide stage usually means that it was not cut. Two nodes without a dependency are no graph but a `task` batch.
 
 ## Choose a category
 
@@ -34,7 +34,7 @@ A higher category needs a reason of one line. A graph with only `deep` nodes was
 - Two nodes that may run at the same time never write to the same file. Otherwise tie them with `dependsOn` or make them one. Say in each prompt what it may read and write.
 - Add a dependency only when the later node uses something the earlier one leaves. What you already know goes straight into the prompt.
 - Before `start`: every dependency exists, there is no circle, every stage can begin.
-- At most 64 nodes in a run and 16 unfinished runs in a session (`graph.maxNodes`, `graph.maxRuns`). Nodes beyond the working places (`workers.perModel`, 5 for each model) wait their turn and stay `scheduled`: width costs time, not correctness.
+- At most 64 nodes in a run and 16 unfinished runs in a session (`graph.maxNodes`, `graph.maxRuns`); nodes that `amend` adds count too. Nodes beyond the working places (`workers.perModel`, 5 for each model) wait their turn and stay `scheduled`: width costs time, not correctness.
 
 ## The node prompt
 
@@ -46,11 +46,26 @@ The prompt is all the helper has: no conversation, no reasons, nobody to ask. Wr
 4. **VERIFY:** the command the node runs on its own work, and the result that counts as good.
 5. **STOP WHEN** the one condition that ends it.
 
-Paste paths, facts and limits. "As discussed" means nothing to a stranger. Leave out what the node cannot act on. Make success something that is either true or false: exit status 0 and the file exists, not "works well". One role for one node: who writes does not review. `start` answers with advice when TASK or STOP WHEN is missing or when nothing verifies; heed it in the next graph, or cancel and start again under a new key.
+Paste paths, facts and limits. "As discussed" means nothing to a stranger. Leave out what the node cannot act on. Make success something that is either true or false: exit status 0 and the file exists, not "works well". One role for one node: who writes does not review. `start` answers with advice when TASK or STOP WHEN is missing or when no node checks the others. The run goes on all the same: correct a real gap with `amend` once it has settled, and leave the rest.
 
 ## Verify
 
-A graph that changes something ends with at least one node that depends on everything that was made. It runs the real check (test, build, request) and reports what came out. Documents with pages are checked as rendered pages, all of them. A node that builds on another checks first that what it needs is there.
+What a node reports is a claim. Prove the result before you report it, with the test, the build, the request or the file itself.
+
+- One command: run it yourself. No node is needed for it.
+- A node that checks is worth its cost when the check takes long, falls into parts that run side by side, or needs someone who has not seen the work. Its prompt names the exact command and what decides between PASS and FAIL.
+- A node that builds on another checks first that what it needs is there.
+- Documents with pages are checked as rendered pages, all of them.
+
+When the user wants it thorough, or a wrong answer is expensive, choose from these:
+
+- **Doubters**: a few nodes that try to disprove one claim, each without knowledge of the others, and call it disproved when they are not sure. Keep the claim when most of them fail.
+- **Different eyes**: one node looks at correctness, one at safety, one tries to reproduce it.
+- **Several drafts**: independent attempts at a hard design, compared by other nodes; the best one is finished.
+- **Until nothing new comes**: when nobody knows how much there is to find, add searchers until two rounds in a row bring nothing that was not seen before.
+- **What is missing**: one last node names what was not covered.
+
+When you leave something out (only the first ten, a sample, no second try), say so in the report.
 
 ## When something fails
 
@@ -61,4 +76,12 @@ A graph that changes something ends with at least one node that depends on every
 
 ## Research on a large scale
 
-Read the ulw-research skill for the rules of evidence. Then: give each angle its own chain, collect, follow the leads, verify, with the files numbered per angle. Open wide, with sixty angles or more when the subject is broad, spread over several runs of at most half the node limit, so that `amend` has room for new leads. When a run settles, amend it with chains for the leads that are still open, until there are none. Each run ends in a node that condenses it; one last run reads only those summaries. Use a team only for the part that needs debate.
+Read the ulw-research skill for the rules of evidence. The graph part is this:
+
+1. **Open with the angles the subject has**: sources, sub-questions, periods, competing approaches, neighbouring fields. One node for each. A broad subject has dozens, a narrow one a handful; angles added to fill a list bring waiting time and no coverage.
+2. **Grow until it is dry.** When the run has settled, collect the leads its nodes left open, drop every lead that was seen before, also the rejected ones, and `amend` the run with one node for each new lead. Stop when a round brings nothing new. A run that ends after its first harvest is broad and shallow.
+3. **Each node** writes a file of its own, numbered per angle, names the source of every claim, and lists apart what it only remembers.
+4. **Verify in clusters.** One node for a group of related angles opens the sources again behind the claims the result will rest on, and searches for the opposite. A check for every single angle only when the user asked for claim by claim.
+5. **Condense in two steps** when one helper cannot hold it all: runs of at most half the node limit, so that `amend` has room, each ending in a node that condenses its own files; one last run reads only those summaries. When everything fits, one such node is enough.
+
+Use a team only for the part that needs debate.

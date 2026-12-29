@@ -24,7 +24,12 @@ Open with `ULW-PLAN MODE ENABLED!`. Planning is not implementation.
 2. Record a draft under the task directory. Resolve discoverable facts yourself. Ask only genuine owner choices that block a decision-complete plan; state safe reversible assumptions.
 3. Present the approach and request explicit approval using ask, with the header `Approval`. A missing/dismissed answer is not approval. Until approval write draft artifacts only; no product edits or implementing children. Approval authorizes the final plan, not implementation.
 4. Write one final plan with scope/exclusions, exact paths, dependency waves, atomic `- [ ] N. ...` outcomes, acceptance checks, concrete QA commands, cleanup and rollback. Preserve the source of each significant assumption.
-5. Run an independent read-only review using the available review agent, by default unless the user declines. Resolve criterion-linked blockers; cap revision loops at five and report unresolved blockers rather than claiming approval.
+   - Waves: outcomes go side by side unless one uses what the other makes, or both write the same file, generated output, schema, port or branch. Setup they share is one outcome that comes first. Show it as a table: outcome, what it writes, what it waits for and why, what waits for it.
+   - A retry, a longer timeout, a lock, a skipped case or a cap goes into the plan only with the observed cause it answers and the one place it applies to. When the cause is unknown, finding it is an outcome of its own, and the fix waits for it.
+   - Checks that depend on time or on a failure use a clock they control and an error they inject. They never wait for real time or a real outage.
+5. Run an independent read-only review using the available review agent, by default unless the user declines. A finding blocks only when it names a requirement, a decision or an existing behaviour that the plan breaks, with its evidence; everything else is a note, and an approval with notes is an approval. Fix blockers with the smallest edit, never with more scope.
+   - Another round, always with a fresh reviewer, only when the last one brought a new blocker or closed an old one. A round that did neither and still does not approve ends the review.
+   - After five rounds without approval stop as well. In both cases show the user the open blockers and what each round changed, and ask: go on, accept the plan with them written down, or make it smaller. Without an answer there is no further round and no claim of approval.
 6. Hand off the plan path and review verdict. Execution requires a separate explicit ulw-execute request. Do not automatically execute after planning approval.
 
 ## Evidence and recovery checklist
