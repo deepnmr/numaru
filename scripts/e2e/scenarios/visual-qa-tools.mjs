@@ -1,5 +1,5 @@
 // The scripts of the visual-qa skill with a real browser: a page that is too wide for a phone, dark in the dark theme,
-// with a panel that opens. Then the screen of a terminal program becomes a picture.
+// with a panel that opens, and a list whose requests are held, refused, dropped and sent twice. Then the screen of a terminal program becomes a picture.
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -13,16 +13,22 @@ const page = `<!doctype html><meta name="viewport" content="width=device-width">
 <div id="wide"></div><button id="menu" onclick="document.querySelector('#panel').classList.add('open')">Menu</button><div id="panel"></div>
 <script>console.error("told on purpose")</script>`;
 
+const list = `<!doctype html><meta name="viewport" content="width=device-width"><title>l</title><style>body{margin:0;background:#fff}#box{height:300px;overflow:auto}#rows{height:900px}</style>
+<div id="box"><div id="rows">nothing here</div></div><button id="send" onclick="fetch('/api/send',{method:'POST'})">Send</button><button id="once" onclick="this.disabled=true;fetch('/api/send',{method:'POST'}).then(()=>this.disabled=false)">Once</button>
+<script>const rows=document.querySelector("#rows");rows.textContent="loading";rows.style.background="yellow";fetch("/api/rows").then(a=>{if(!a.ok)throw 0;rows.textContent="there";rows.style.background="green"}).catch(()=>{rows.textContent="failed";rows.style.background="red"})</script>`;
+
 export default async function scenario(world) {
   configure(world);
   const settings = JSON.parse(readFileSync(join(world.agentDir(), "layer-data", "numaru", "settings.json"), "utf8"));
   const scripts = join(repoRoot, "skills", "visual-qa", "scripts");
   const env = world.env({ NUMARU_BROWSER: settings.browser.executablePath });
   const node = (script, args) => exec("node", [join(scripts, script), ...args], { cwd: world.work, env, timeoutMs: 120_000 });
+  const asked = [];
   const app = createServer((request, response) => {
     response.statusCode = request.url === "/gone" ? 404 : 200;
     response.setHeader("content-type", "text/html");
-    response.end(page);
+    if (request.url.startsWith("/api/")) asked.push(`${request.method} ${request.url}`);
+    response.end(request.url === "/list" ? list : page);
   });
   await new Promise((done) => app.listen(0, "127.0.0.1", done));
   const url = `http://127.0.0.1:${app.address().port}/`;
@@ -46,6 +52,27 @@ export default async function scenario(world) {
     const gone = await node("capture.mjs", ["--out", "gone", "--page", `x=${url}gone`, "--page", "y=http://127.0.0.1:1/", "--widths", "1440", "--themes", "light"]);
     equal(gone.code, 1, "a page that cannot be reached is a failure");
     check(gone.stdout.includes('"404"') && gone.stdout.includes("not captured"), gone.stdout);
+
+    const flows = ["rows=held:/api/rows", "refused=failed:/api/rows", "lost=dropped:/api/rows", "send=twice:/api/send on #send", "once=twice:/api/send on #once"].flatMap((flow) => ["--flow", flow]);
+    const flowing = await node("capture.mjs", ["--out", "flows", "--page", `list=${url}list`, "--widths", "1440", "--themes", "light", "--scale", "2", ...flows]);
+    equal(flowing.code, 0, `${flowing.stderr}${flowing.stdout.slice(-1500)}`);
+    const told = JSON.parse(flowing.stdout);
+    equal(told.requests.map(({ case: kind, sent }) => [kind, sent.length]), [["held", 1], ["failed", 1], ["dropped", 1], ["twice", 2], ["twice", 1]], "the requests that left");
+    equal(told.problems.filter((item) => item.kind === "sent twice").map((item) => item.capture), ["list-1440-light-send"], "the button without a guard is told, the other is not");
+    equal(asked.filter((item) => item === "POST /api/send").length, 3, "held requests reach the server afterwards");
+    equal(told.scrolling, [{ capture: "list-1440-light", elements: ["div#box"] }], "what scrolls");
+    const state = async (a, b) => JSON.parse((await node("visual-qa.mjs", ["image-diff", `flows/list-1440-light-${a}.png`, `flows/list-1440-light-${b}.png`])).stdout);
+    equal((await state("rows-settled", "top")).actual, { width: 2880, height: 1800 }, "two pixels per point");
+    equal((await state("rows-settled", "top")).diffPixels, 0, "after the answer it is the usual page");
+    equal((await state("refused-failed", "lost-dropped")).diffPixels, 0, "refused and lost look alike here");
+    for (const [a, b] of [["rows-pending", "rows-settled"], ["rows-pending", "refused-failed"], ["refused-failed", "rows-settled"]]) check((await state(a, b)).diffRatio > 0.2, `${a} and ${b} differ`);
+    const wrong = await node("capture.mjs", ["--out", "wrong", "--page", `list=${url}list`, "--widths", "1440", "--themes", "light", "--flow", "x=held:/api/other"]);
+    equal(wrong.code, 1, "a case that was not tried is a failure");
+    check(wrong.stdout.includes("flow failed") && wrong.stdout.includes("/api/other"), wrong.stdout);
+    const paired = await node("pair.mjs", ["flows/list-1440-light-rows-pending.png", "flows/list-1440-light-rows-settled.png", "pair.png", "--title", "list, 1440"]);
+    equal(paired.code, 0, paired.stderr);
+    const [pair] = [JSON.parse((await node("visual-qa.mjs", ["image-diff", "pair.png", "pair.png"])).stdout).actual];
+    check(pair.width === 2 * 2880 + 72 && pair.height > 1800, `both pictures at full size: ${JSON.stringify(pair)}`);
   } finally {
     app.closeAllConnections();
     await new Promise((done) => app.close(done));

@@ -1,5 +1,5 @@
-// The frontend skill from an installed copy: its command, the material it leads to, and its measuring of a running site.
-import { existsSync, readFileSync } from "node:fs";
+// The frontend skill from an installed copy: its command, the material it leads to, its guard over a draft, and its measuring of a running site.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { configure } from "../browser-support.mjs";
@@ -27,6 +27,13 @@ export default async function scenario(world) {
   for (const path of ["SOURCES.json", "open-design/linear.app.md", "open-design/LICENSE", "taste-skill/taste-skill.md", "designpowers/skills/design-debate.md"]) check(existsSync(join(library, path)), `${path} is beside the skill`);
   const found = await exec("python3", ["-B", join(library, "ui-ux-pro-max", "scripts", "search.py"), "wellness", "--domain", "color", "-n", "1"], { cwd: world.work, env: world.env(), timeoutMs: 30_000 });
   check(found.stdout.includes("### Result 1"), `the search answers: ${found.stderr}`);
+
+  const guard = () => exec("node", [join(skill, "scripts", "draft-guard.mjs"), "draft.html"], { cwd: world.work, env: world.env(), timeoutMs: 30_000 });
+  writeFileSync(join(world.work, "draft.html"), '<style>.note{border-left:4px solid #c00}</style><p class="note">Late</p>');
+  const stopped = await guard();
+  equal([stopped.code, stopped.stdout.includes("draft.html:1:14 edge-stripe")], [1, true], `the draft is stopped: ${stopped.stdout}${stopped.stderr}`);
+  writeFileSync(join(world.work, "draft.html"), '<style>.note{background:#c001}</style><p class="note">Late</p>');
+  equal((await guard()).code, 0, "the repaired one passes");
 
   const settings = JSON.parse(readFileSync(join(world.agentDir(), "layer-data", "numaru", "settings.json"), "utf8"));
   const asked = [];

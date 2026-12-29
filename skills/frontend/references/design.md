@@ -2,7 +2,9 @@
 
 `LIB` is explained at the top of the skill.
 
-## Where pages turn out flat
+## Where showpieces turn out flat
+
+This section and the last one are for pages that were asked to impress. A tool, a dashboard, a report or a settings page is right when it is quiet and clear; do not decorate it.
 
 Effort drains into build, lint and tests, and the surface gets what is left. Two places show it first:
 
@@ -39,8 +41,8 @@ Go down the list. The first match decides; the additions at the end apply on top
 
 1. **A brand or site is named.** `LIB/open-design/<brand>.md` gives colors, type and parts; the style guide comes from the next points, `taste-skill` if nothing else fits. Not in the library: `library.md` says where more are. **None is named and there is no model:** choose one by mood from `library.md`. New work always has a brand design as its source of values; without one you fall back on habit.
 2. **How ambitious is it?** Decide this before mood words, because a wrong answer here is how an ambitious task ends plain.
-   - *Showpiece*: glossy, glass, premium, luxury, "beautiful", "wow", for a launch, like a well-known product. `soft-skill` or `gpt-tasteskill`, and always a rich brand design with it (`supabase`, `linear.app`, `vercel`, `stripe`). Never `taste-skill`. Quiet restraint is wrong here.
-   - *Tool*: internal, administration, "just usable". `taste-skill`; restraint is right.
+   - *Showpiece*, only when the request says so: glossy, glass, premium, luxury, "beautiful", "wow", for a launch, like a well-known product. `soft-skill` or `gpt-tasteskill`, and always a rich brand design with it (`supabase`, `linear.app`, `vercel`, `stripe`). Never `taste-skill`. Quiet restraint is wrong here.
+   - *Everything else*, also when nothing is said: `taste-skill`; restraint is right. Glass, blur and clouds of color look dated unless the brand or the model has them.
 3. **Something that exists shall get better.** `redesign-skill` instead of a style guide. It inspects before it changes. Not for new pages.
 4. **Picture first.** `image-to-code-skill` with `imagegen-frontend-web` or `imagegen-frontend-mobile`. Also the usual way for a new showpiece without a model.
 5. **Only pictures.** One of the `imagegen-` guides and nothing else, else you end up writing code.
@@ -83,9 +85,9 @@ Search your own styles before you show anything. Each hit means you fell back on
 - a typeface that `DESIGN.md` does not name, often `Inter` or the system's
 - `backdrop-filter: blur` as the only thing that makes "glass"
 - one brand color with changing opacity where a ramp was agreed
-- `border-l-2`, `border-primary` and the like as a mark of state
+- what `scripts/draft-guard.mjs` finds, and the rest of section 3 in `floor.md`
 - violet to blue gradients, three equal cards in a row, the same large corner on everything, filler text
 
 ## Last section: raise it
 
-`/visual-qa` finds faults. Whether the page is dull it cannot tell you. Put it next to the source you chose. If yours looks like less, work on it in this order: layers and light of surfaces; steps of the color ramp (OKLCH helps); the object in the hero as real material; the one signature moment. Then take new pictures. Done means both: no faults, and nothing that could stand on any page.
+For showpieces. `/visual-qa` finds faults. Whether the page is dull it cannot tell you. Put it next to the source you chose. If yours looks like less, work on it in this order: layers and light of surfaces; steps of the color ramp (OKLCH helps); the object in the hero as real material; the one signature moment. Then take new pictures. Done means both: no faults, and nothing that could stand on any page.

@@ -26,12 +26,14 @@ Rules: Accent marks the one or two likeliest actions, as their ground, never as 
 Families: main, code, and if needed a serif.
 
 ## 4. Distances and layout
-Steps, greatest width, columns, margins, widths where the layout changes.
+Steps, greatest width, columns, margins, widths where the layout changes. One `Layout:` line per screen.
 
 ## 5. Parts
 ### <Name>
 Structure, variants, steps used, states (rest, hover, pressed, focus, off, loading, empty, failed), keyboard and names
 for screen readers, motion (with source and its calm version), layout (which primitive, who scrolls).
+### Screen: <name>
+Main action, order of importance, must be there, left out on purpose, table of states.
 
 ## 6. Motion
 | Kind | Time | Curve | For |

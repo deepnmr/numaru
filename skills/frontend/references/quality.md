@@ -47,17 +47,31 @@ Points do not see this, so search the code:
 - colors in hex or `rgb()` that the file does not name
 - sizes of type outside the scale; distances that are no step
 - shadows where depth is made by lines, lines where it is made by tones
-- a thick border on one side as a mark of state or decoration (focus rings are fine):
-  `rg -in 'border-[lrtbse]-([2-9]|\[)|border-?(left|right|top|bottom|inline-start|inline-end)(-?width)?\W{1,4}([2-9]|[1-9][0-9])' <source folder>`
+- colored lines, outlines, advertising, emoji and empty badges: `node <this skill>/scripts/draft-guard.mjs <source folder>`. It reads styles, pages, components, utility classes and CSS in scripts, and ends with 0 when there is nothing
 - parts used twice that section 5 does not know
 
 A hundred points with fourteen stray colors is not done.
 
-## 5. Report
+## 5. Access, as a table
+
+Try it on the running page (WCAG 2.2, level AA) and hand the table over: point, PASS, FAIL or N/A, and how you know. A FAIL is repaired, or stands in section 8 of `DESIGN.md` because the user accepted it.
+
+| Point | Holds when |
+|---|---|
+| Contrast | text 4.5 to 1, large text, symbols and edges of controls 3 to 1, in both themes, also examples in fields |
+| Focus | Tab reaches every control, each shows its ring, no fixed bar hides it completely |
+| Targets | 24 by 24 pixels, or so much free room around a smaller one; links inside a sentence are exempt |
+| Keyboard | every action works, and one gets out of everything one gets into |
+| Narrow and spread | at 320 pixels nothing scrolls sideways except tables, maps and drawings; with line height 1.5, letters 0.12em, words 0.16em and paragraphs 2em apart nothing is cut off |
+| Without skill or memory | dragging has another way; signing in needs no puzzle and allows pasting; help stands in the same place; nothing is asked twice |
+| Same size in all states | the box of each control, measured at rest, under the pointer, at work and switched off |
+
+## 6. Report
 
 1. Scores before and after, phone and desktop, all four, middle of how many runs, and which browser.
 2. Each repair in one line with the audit it cleared.
 3. Differences from `DESIGN.md`, found and repaired.
 4. Easy points you refused, and why.
 5. What `/visual-qa` said.
-6. What is still open. If something is below 100, say so in the first line.
+6. The table of access.
+7. What is still open. If something is below 100, say so in the first line.

@@ -23,7 +23,7 @@ Nothing reaches the reader that you did not see in a picture first.
    rules below take its place, and the page has no colors or fonts of its own; it wears the host's theme.
 3. **One file.** Write a single HTML file that keeps the rules below. The skeleton in
    [references/page.md](references/page.md) already does.
-4. **Pictures, then repairs.** Run
+4. **Pictures, then repairs.** First `node <frontend>/scripts/draft-guard.mjs <page.html>`, until it finds nothing (`<frontend>`: the folder of that skill, beside this one). Then run
    `node DIR/scripts/preview.mjs <page.html> --widths 720,390 --themes light,dark`.
    It draws the page at the width of the reply (take 720 if unknown) and at 390, in both themes, plus once with scripts off,
    and refuses every request. `read` each picture and go through `problems`: console messages, requests, colors or fonts

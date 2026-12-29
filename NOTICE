@@ -56,6 +56,12 @@ Names and trademarks of the brands described there belong to their owners and ar
 is not affiliated with, endorsed by or sponsored by any of them, and no right to their names, logos or pictures is given.
 The frontend skill also names public catalogs on the web (among them beui.dev, reactbits.dev, StyleGallery and lazyweb.com) and
 programs such as Lighthouse and react-scan. Nothing of them is included.
+- Impeccable: some rules of skills/frontend/references/floor.md (what the browser draws, text and distances, habits of generated
+  pages) and the points A3, A13, B8, E7, F8 and F9 of skills/visual-qa/references/checklist.md follow its craft floor.
+  Copyright 2025 Paul Bakaus, Apache License 2.0 (license text in third-party/frontend/open-design/LICENSE).
+  https://github.com/pbakaus/impeccable, commit e27f603ee6259fd7a7bc1429b9006a1bb3f16bca
+  Changed: chosen, written anew and shortened; the steps of 1.25 between headings, the ratios 1.5 and 2 for distances, the
+  length of lines on phones and the rules for Korean were added, and most rules give way to a style that the user chose.
 - ast-grep-skill: reference texts about ast-grep patterns, rules and the command line (third-party/ast-grep, read by the
   ast-grep skill). Copyright (c) 2026 Yeongyu Kim, MIT License.
   https://github.com/code-yeongyu/ast-grep-skill, commit 3148c69c370a51afb661b9f37879c0bd7cf0cc3b

@@ -36,7 +36,7 @@ test("every file the skill names is there, and every text is reachable from it",
       const known = texts.has(path!) || existsSync(join(library, "taste-skill", path!)) || existsSync(join(library, "open-design", path!)) || path === "design-tokens.md";
       expect([name, path, known]).toEqual([name, path, true]);
     }
-    for (const [, path] of text.matchAll(/<this skill>\/(scripts\/[a-z]+\.mjs)/g)) expect(existsSync(join(skill, path!))).toBe(true);
+    for (const [, path] of text.matchAll(/<this skill>\/(scripts\/[a-z-]+\.mjs)/g)) expect(existsSync(join(skill, path!))).toBe(true);
   }
   const all = [...texts.values()].join("\n");
   for (const name of texts.keys()) if (name !== "SKILL.md") expect(all).toContain(name);
@@ -123,11 +123,116 @@ test("a lower threshold passes; wrong calls and a missing Lighthouse say what to
   expect(missing.error).toContain("--install");
 }, 30_000);
 
-test("the search for thick side borders finds the usual spellings and leaves ordinary borders alone", () => {
-  const source = /rg -in '(border-[^']+)'/.exec(texts.get("quality.md")!)![1]!;
-  const stripe = new RegExp(source, "i");
-  const found = ['class="rounded-lg border-l-4 border-indigo-500"', "border-left: 4px solid #6366f1", 'borderLeft: "3px solid red"', "borderLeftWidth: 4", "border-l-[6px]", "border-inline-start: 3px solid"];
-  const fine = ['class="border border-b border-primary"', "border-left: 1px solid", "border-top: 0", "border-radius: 8px", "border: 2px solid"];
-  expect(found.filter((line) => !stripe.test(line))).toEqual([]);
-  expect(fine.filter((line) => stripe.test(line))).toEqual([]);
+/** Runs the guard over files with the given texts and returns "line rule" for each finding. */
+function guard(files: Record<string, string>, ...args: string[]) {
+  const folder = mkdtempSync(join(dir, "guard-"));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(folder, name, ".."), { recursive: true });
+    writeFileSync(join(folder, name), text);
+  }
+  const done = spawnSync("node", [join(skill, "scripts", "draft-guard.mjs"), "--json", ...(args.length > 0 ? args : ["."])], { encoding: "utf8", cwd: folder, timeout: 15_000 });
+  const found = done.stdout ? (JSON.parse(done.stdout) as { file: string; line: number; column: number; rule: string; excerpt: string }[]) : [];
+  return { code: done.status, error: done.stderr, found, short: found.map(({ line, rule }) => `${line} ${rule}`) };
+}
+
+test("a colored line on one side is found in every way of writing it", () => {
+  const sheet = [
+    ".a { border-left: 4px solid #6366f1 }",
+    ".b { border-inline-start-width: 3px; border-inline-start-color: hsl(262 83% 58%) }",
+    ".c::before { content: ''; inset: 0 auto 0 0; width: 4px; background: #10b981 }",
+    ".d { box-shadow: 0 1px 2px #0002, inset 0 -3px 0 oklch(0.6 0.2 250) }",
+    ".e { background: linear-gradient(to right, crimson 4px, #fff 4px) }",
+    ".f { background: linear-gradient(90deg, #fff calc(100% - 6px), var(--accent) calc(100% - 6px)) }",
+    ".g { border-top: 2px solid; border-image: linear-gradient(red, blue) 1 }",
+    "@media (min-width: 40em) { .h { border-left: 0.25rem solid color-mix(in oklab, var(--accent) 60%, transparent) } }",
+    ".i { @apply p-4 border-l-4 border-sky-500 }",
+  ];
+  expect(guard({ "a.css": sheet.join("\n") }).short).toEqual(["1 edge-stripe", "2 edge-stripe", "3 pseudo-bar", "4 inset-shadow-stripe", "5 gradient-stripe", "6 gradient-stripe", "7 edge-stripe", "8 edge-stripe", "9 edge-stripe"]);
+  expect(guard({ "a.scss": "// it's a note {\n.card {\n  &.late {\n    border-left: 4px solid $x;\n    border-left-color: red;\n  }\n}" }).short).toEqual(["4 edge-stripe"]);
+  const component = [
+    'export const A = ({ on }: P) => <>',
+    '<div className={cn("p-4", on && "border-l-4 border-l-primary")} />',
+    '<div style={{ fontFamily: "a, b", borderLeft: on ? "4px solid #ef4444" : "none" }} />',
+    '<p className="relative before:absolute before:inset-y-0 before:w-1 before:bg-rose-500">x</p>',
+    '<Row icon={<i className="shadow-[inset_3px_0_0_0_#f59e0b]" />} />',
+    '</>;',
+    'export const look = cva("rounded p-6 border-l-4 border-(--accent)");',
+    'const Box = styled.div`padding: ${({ t }) => t.s[4]}px; border-left: 4px solid #2563eb;`;',
+    'const row = `<li class="${on ? "x" : ""}" style="border-left:4px solid red">${on}</li>`;',
+  ];
+  expect(guard({ "a.tsx": component.join("\n") }).short).toEqual(["2 edge-stripe", "3 edge-stripe", "4 pseudo-bar", "5 inset-shadow-stripe", "7 edge-stripe", "8 edge-stripe", "9 edge-stripe"]);
+  expect(guard({ "a.vue": `<template>\n<div :class="{ 'border-l-4 border-red-500': late }" />\n<div :style="{ borderLeft: '4px solid red' }" />\n</template>\n<style>\n.q { border-left: 5px solid teal }\n</style>` }).short).toEqual(["2 edge-stripe", "3 edge-stripe", "6 edge-stripe"]);
 });
+
+test("what stands around a line does not hide it", () => {
+  const nested = [".card {", "  border-radius: 9px; // not } here", "  @media (width > 9em) { border-left: 4px solid red }", "  &.on { border: 2px solid red }", "}"];
+  expect(guard({ "a.scss": nested.join("\n") }).short).toEqual(["3 edge-stripe", "4 accent-outline"]);
+  const component = ['const quote = /["`]/; export const A = () => <p style={{ boxShadow: "inset 4px 0 0 red, 0 1px 2px #000" }}>Seamless</p>;', 'const B = () => <p style={{ color: "red", borderLeft: on ? "none" : "4px solid red" }} />;'];
+  expect(guard({ "a.tsx": component.join("\n") }).short).toEqual(["1 inset-shadow-stripe", "1 promo-copy", "2 edge-stripe"]);
+  expect(guard({ "a.html": "<script>\nbox.innerHTML = '<p class=\"border-l-4 border-red-500\">🚀</p>'\n</script>" }).short).toEqual(["2 edge-stripe", "2 emoji-icon"]);
+  expect(guard({ "a.css": ":root { --sun: #f60 }", "b.css": ".x { border-left: 4px solid var(--sun) }" }).short).toEqual(["1 edge-stripe"]);
+});
+
+test("neutral lines, the keyboard's focus, wrong fields, tables and plain gradients are left alone", () => {
+  const fine = [
+    "blockquote { border-left: 3px solid #d4d4d8 } .t { border-bottom: 1px solid red }",
+    ".a:focus-visible { border-left: 3px solid red } input { border-bottom: 2px solid red } .f[aria-invalid='true'] { border-left: 2px solid red }",
+    "table td.now { border-left: 3px solid blue } .u { border-left: 2px solid var(--unheard) }",
+    ".h { border-radius: 9px; background: linear-gradient(135deg, #6366f1, #a855f7) } .s { background: linear-gradient(to right, #6366f1 40px, #fff 40px) }",
+    ".g { background: linear-gradient(red 1px, transparent 1px); background-size: 28px 28px }",
+    ".o { border-radius: 6px; border: 1px solid red } .sq { border: 2px solid red }",
+    "@keyframes in { from { border-left: 4px solid red } } .n { box-shadow: inset 4px 0 6px red }",
+    ".m::after { width: 120px; top: 0; bottom: 0; background: red }",
+  ];
+  expect(guard({ "a.css": fine.join("\n"), "b.tsx": 'export const B = () => <td className="border-l-4 border-red-500 focus-visible:ring-2">a</td>;' })).toMatchObject({ code: 0, found: [] });
+});
+
+test("an outline counts on round cards only, and the corner may come from another file", () => {
+  expect(guard({ "base.css": ".card { border-radius: 12px }", "more.css": "\n.card.on { border: 2px solid #f97316 }\n.box { border: 2px solid #f97316 }" }).found).toMatchObject([{ file: "more.css", line: 2, rule: "accent-outline" }]);
+  expect(guard({ "a.html": '<div class="rounded-xl ring-2 ring-indigo-500"></div>\n<div class="rounded-none border-2 border-indigo-500"></div>\n<div class="rounded" style="border:2px solid red"></div>' }).short).toEqual(["1 accent-outline", "3 accent-outline"]);
+});
+
+test("the value of a color says more than its name, first in the same file and then in the others", () => {
+  const line = (name: string) => `.x { border-left: 4px solid var(--${name}) }`;
+  expect(guard({ "a.css": `:root { --accent: #222 }\n${line("accent")}` }).found).toEqual([]);
+  expect(guard({ "a.css": `:root { --sun: #f60 }\n${line("sun")}` }).short).toEqual(["2 edge-stripe"]);
+  expect(guard({ "a.css": `:root { --ink: #111 }\n.night { --ink: #ffd166 }\n${line("ink")}` }).found).toEqual([]);
+  expect(guard({ "a/a.css": `:root { --brand: #333 }\n${line("brand")}`, "b/b.css": ":root { --brand: #f0f }", "b/c.css": line("brand") }).found).toMatchObject([{ file: "b/c.css" }]);
+  expect(guard({ "a.css": ":root { --a: var(--b); --b: var(--a) }\n.x { border-left: 4px solid var(--a) }" }).code).toBe(0);
+});
+
+test("advertising, emoji, empty badges and boasting numbers are found where people read them", () => {
+  const page = [
+    "<h1>Seamlessly manage reports</h1><p>한눈에 보는 매출</p>",
+    "<li>✅ Fast</li><p>Launch &#x1F680; today</p>",
+    '<span class="badge">New</span> <span class="chip chip--x">✨ AI-powered</span>',
+    '<div class="stat"><b>10x</b></div><div class="kpi-card"><p><b>24/7</b></p></div>',
+    '<input placeholder="Supercharge your search"> <button aria-label="🚀 Go">Go</button>',
+  ];
+  expect(guard({ "a.html": page.join("\n") }).short).toEqual(["1 promo-copy", "1 promo-copy", "2 emoji-icon", "2 emoji-icon", "3 decorative-badge", "3 emoji-icon", "3 decorative-badge", "4 vanity-stat", "4 vanity-stat", "5 promo-copy", "5 emoji-icon"]);
+  expect(guard({ "a.tsx": 'export const A = () => <main><Badge>New</Badge><Stat value="500+" /><p>{"Effortless"}</p></main>;' }).short).toEqual(["1 decorative-badge", "1 vanity-stat", "1 promo-copy"]);
+  const quiet = [
+    '<p>Unlock your account.</p><span class="badge" data-status="unread">New</span><span class="badge">3</span>',
+    '<div class="stat">42%</div><p>24/7</p><pre>Supercharge 🚀</pre><div hidden><p>Seamless</p></div>',
+    '<script>const a = "Unlock the power 🚀"; if (a<b && b>c) { a = /[<p>]"/ }</script><template><p>Seamless</p></template><!-- 한눈에 -->',
+  ];
+  expect(guard({ "a.html": quiet.join("\n"), "b.tsx": "export const n: Array<string> = ['Seamless'];\nexport const f = <T,>(x: T[]) => x[0];\ntype G = <T>(x: T) => T;\nexport const P = () => <p>Don't {x < 3 ? 1 : 2}</p>;" }).found).toEqual([]);
+});
+
+test("built folders and minified files are left out; nothing to read is not the same as nothing found", () => {
+  const bad = ".x { border-left: 4px solid red }";
+  expect(guard({ "dist/a.css": bad, "node_modules/a/a.css": bad, "a.min.css": bad, "ok.css": "a { color: red }" })).toMatchObject({ code: 0, found: [] });
+  expect(guard({ "a.css": bad }).code).toBe(1);
+  for (const [target, said] of [["notes.txt", "nothing in it"], ["gone.css", "ENOENT"], ["--fix", "usage"]] as const) {
+    const { code, error } = guard({ "notes.txt": bad }, target);
+    expect(code).toBe(2);
+    expect(error).toContain(said);
+  }
+});
+
+test("files made to be hard do not stop the guard", () => {
+  const files = { "a.tsx": "<a>".repeat(30_000), "b.tsx": "`${".repeat(30_000), "c.vue": "<template>" + "{{ ".repeat(20_000), "d.css": ".a:not(".repeat(10_000), "e.scss": ".a, .b { ".repeat(40) + "border-left: 4px solid red" + "}".repeat(40), "f.html": `<p class=stat>${"1,111".repeat(20_000)}</p>` };
+  const { error, short } = guard(files);
+  expect(error).toBe("");
+  expect(short).toEqual(["1 edge-stripe"]);
+}, 20_000);

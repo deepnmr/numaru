@@ -1,8 +1,10 @@
 // Helpers for the scenarios that talk to a real model through a running opencodex proxy.
 // NUMARU_LIVE_OPENCODEX_HOME: the proxy's own config folder (the scenario HOME is a temp folder, so the proxy client needs it).
 // NUMARU_LIVE_MODEL / NUMARU_LIVE_CHILD_MODEL: "provider/model id" to ask; defaults below.
-import { existsSync } from "node:fs";
-import { check, parseEvents } from "../e2e/lib.mjs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { configure } from "../e2e/browser-support.mjs";
+import { check, parseEvents, repoRoot } from "../e2e/lib.mjs";
 import { install } from "../e2e/admin-world.mjs";
 
 export const mainModel = process.env.NUMARU_LIVE_MODEL ?? "opencodex/anthropic/claude-haiku-5-5";
@@ -17,6 +19,19 @@ export async function liveWorld(world) {
 	const sync = await world.nmr(["models", "sync"]);
 	check(sync.code === 0, `models sync exit ${sync.code}: ${sync.stdout}${sync.stderr}`);
 	return world;
+}
+
+/** Gives the installed copy the browser of NUMARU_BROWSER_DIR, for the browser tool and for the scripts of skills. */
+export function liveBrowser(world, settings = {}) {
+	configure(world);
+	const { browser } = JSON.parse(readFileSync(join(world.agentDir(), "layer-data", "numaru", "settings.json"), "utf8"));
+	const folder = join(world.home, ".numaru", "browser");
+	mkdirSync(join(folder, "node_modules"), { recursive: true });
+	writeFileSync(join(folder, "package.json"), "{}");
+	symlinkSync(realpathSync(join(repoRoot, "node_modules", "playwright-core")), join(folder, "node_modules", "playwright-core"));
+	world.extraEnv.NUMARU_BROWSER = browser.executablePath;
+	world.settings({ browser, ...settings });
+	return browser.executablePath;
 }
 
 /** One real conversation in print mode. Returns the events plus what the checks need. */

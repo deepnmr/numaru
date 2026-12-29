@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -159,3 +159,23 @@ test("a program in a real terminal gets keys, sees the size, and is ended", () =
   expect(failed).toMatchObject({ code: 1, value: { exitCode: 3, missing: "never" } });
   expect(readFileSync(join(dir, "gone", "terminal.txt"), "utf8")).toContain("bye");
 }, 30_000);
+
+test("the texts of the skill name fields and points that exist", () => {
+  const skill = join(scripts, "..");
+  const text = ["SKILL.md", ...readdirSync(join(skill, "references")).map((name) => join("references", name))].map((name) => readFileSync(join(skill, name), "utf8")).join("\n");
+  writeFileSync(join(dir, "t.txt"), "a\n");
+  const one = png("a.png", 1, [[1, 2, 3, 4]]);
+  const fields = new Set([run("visual-qa.mjs", "tui-check", join(dir, "t.txt")).value!, run("visual-qa.mjs", "image-diff", one, one).value!].flatMap(Object.keys));
+  const named = [...text.matchAll(/\b(?:overflowLines|borderMisaligned|wideCharColumns|hotspots|alphaChannelIntact)\b/g)].map(([name]) => name);
+  expect(new Set(named).size).toBe(5);
+  for (const name of named) expect(fields).toContain(name);
+  const points = new Set([...text.matchAll(/^- ([A-J]\d+) /gm)].map((match) => match[1]!));
+  for (const [, point] of text.matchAll(/\b([A-J]\d{1,2})\b/g)) expect(points).toContain(point!);
+  for (const [letter, count] of Object.entries({ A: 13, B: 8, C: 8, D: 4, E: 7, F: 9, G: 7, H: 19, I: 5, J: 2 })) expect([letter, [...points].filter((point) => point.startsWith(letter)).length]).toEqual([letter, count]);
+});
+
+test("a flow that cannot be understood is refused before a browser starts", () => {
+  for (const flow of ["x=slow:/api", "x=held:", "x=twice:/api", "x"]) expect(run("capture.mjs", "--out", dir, "--page", "a=http://127.0.0.1:1/", "--flow", flow).error).toContain("not understood");
+  expect(run("capture.mjs", "--out", dir, "--page", "a=http://127.0.0.1:1/", "--scale", "4").error).toContain("--scale");
+  expect(run("pair.mjs", "a.png").error).toContain("usage");
+});
