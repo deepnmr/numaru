@@ -61,11 +61,13 @@ test("plain words ask for ultrawork; mentions, quotes, paths and prohibitions do
     "> ulw", "```\nulw\n```", "[REPORT] ulw done", "Do not use ulw here", "ulw 쓰지 마", "https://x.dev/?q=ulw", "/skill:ultrawork go",
   ])
     expect([no, readRequest(no).ultrawork]).toEqual([no, false]);
-  expect(readRequest("mass ulw-loop this").workflows).toEqual(["mass-ulw", "ulw-loop"]);
-  expect(readRequest("mulw research").workflows).toEqual(["mass-ulw", "ulw-research"]);
-  expect(readRequest("/skill:ulw-plan the ulw thing")).toEqual({ ultrawork: true, holdsRules: false, workflows: [] });
+  expect(asked("mass ulw-loop this")).toEqual(["mass-ulw", "ulw-loop"]);
+  expect(asked("mulw research")).toEqual(["mass-ulw", "ulw-research"]);
+  expect(readRequest("/skill:ulw-plan the ulw thing")).toEqual({ ultrawork: true, holdsRules: false, workflows: [{ name: "ulw-plan", settled: false, loaded: true }] });
 });
 
+/** The workflows that are only named, so the model has to judge whether they were meant. */
+const asked = (words: string) => readRequest(words).workflows.filter((item) => !item.settled && !item.loaded).map((item) => item.name);
 const nothing = { ultrawork: false, holdsRules: false, workflows: [] };
 test("ruling ultrawork out, naming it in single quotes or passing a report on is no request", () => {
   for (const no of [
@@ -86,13 +88,103 @@ test("ruling ultrawork out, naming it in single quotes or passing a report on is
     ["ulw로 고쳐줘. 설명은 하지 마", []],
     ["ulw-loop, not ulw-plan", ["ulw-loop"]],
   ] as const)
-    expect([yes, readRequest(yes)]).toEqual([yes, { ultrawork: true, holdsRules: false, workflows: [...workflows] }]);
-  expect(readRequest("ulw 대신 mass-ulw로 해줘")).toEqual({ ...nothing, workflows: ["mass-ulw"] });
-  expect(readRequest('<skill name="mass-ulw" location="x">mass ulw</skill> now run it').workflows).toEqual([]);
+    expect([yes, readRequest(yes)]).toEqual([yes, { ultrawork: true, holdsRules: false, workflows: workflows.map((name) => ({ name, settled: false, loaded: false })) }]);
+  expect([readRequest("ulw 대신 mass-ulw로 해줘").ultrawork, asked("ulw 대신 mass-ulw로 해줘")]).toEqual([false, ["mass-ulw"]]);
+  expect(readRequest('<skill name="mass-ulw" location="x">mass ulw</skill> now run it').workflows).toEqual([{ name: "mass-ulw", settled: false, loaded: true }]);
+});
+
+const settled = (words: string) => readRequest(words).workflows.filter((item) => item.settled).map((item) => item.name);
+test("a command, a verb right before the name or a Korean request after it settles the workflow", () => {
+  const mass = ["mass-ulw"];
+  const research = ["ulw-research"];
+  const both = ["mass-ulw", "ulw-research"];
+  for (const [words, names] of [
+    ["/mulw fix the tests", mass], ["/skill:mass-ulw split the docs", mass], ["/ulw-research compare them", research], ["/mulw research the options", both],
+    ["run mass ulw on index.ts. Then report", mass], ["Run mass-ulw", mass], ["start mass ulw: fix it", mass], ["execute mass ulw research for this", both],
+    ["use ulw-research to compare them", research], ["run mass ulw https://x.dev/?a=b now", mass], ["[Image #1] run mass ulw on this", mass],
+    ["mass ulw 돌려줘", mass], ["mass ulw로 실행해줘", mass], ["mass ulw로 해 줘.", mass], ["ulw research 실행해", research], ["mass ulw research 돌려줘\n결과는 표로", both],
+  ] as const)
+    expect([words, settled(words)]).toEqual([words, [...names]]);
+  for (const [words, names] of [
+    ["fix the tests, mass ulw", mass], ["mass ulw is broken here", mass], ["how do I use mass ulw", mass], ["run the mass-ulw test suite", mass],
+    ["Do mass ulw tests pass?", mass], ["use ulw research results from yesterday", research], ["run mass ulw on dev?", mass], ["run mass ulw on it. 이거 맞아？", mass],
+    ["please use mass-ulw to split it", mass], ["[step 1 -> step 2] run mass ulw on this", mass], ["mass ulw 돌려도 돼?", mass], ["mass ulw 돌렸어", mass],
+    ["mass ulw 돌려줘서 고마워", mass], ["mass ulw 했는데 결과가 없어", mass], ["run mass ulw.ts again", []], ["the test is 'run mass ulw now'", []],
+    ["[lead via a -> b] run mass ulw on it", []], ["please don't run mass ulw", []], ["/mass-ulw is this right?", []],
+  ] as const)
+    expect([words, settled(words), asked(words)]).toEqual([words, [], [...names]]);
+});
+
+test("a settled workflow is a mode, research brings the browser skills, and nothing that is there already is read again", async () => {
+  world();
+  for (const name of ["ulw-research", "browser", "ultimate-browsing"]) put(`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: The ${name} skill\n---\nRULES OF ${name}`);
+  const lines = async (words: string) => {
+    fake.sent.length = 0;
+    await say(words);
+    return fake.sent.map((item) => item.text).filter((line) => !line.includes("RULES OF ultrawork") && !line.startsWith("<numaru-ultrawork-reminder>"));
+  };
+  const heads = (found: string[]) => found.map((line) => `${/^<([a-z-]+)>/.exec(line)![1]} ${/skills\/([a-z-]+)\/SKILL/.exec(line)?.[1] ?? "-"}`);
+  const both = await lines("run mass ulw research on the parsers");
+  expect(heads(both)).toEqual(["numaru-mass-ulw-mode mass-ulw", "numaru-ulw-research-mode ulw-research", "numaru-skill-pointer browser", "numaru-skill-pointer ultimate-browsing"]);
+  expect(both[0]).toContain("skills/mass-ulw/references/planning.md");
+  expect(both[1]).toContain("mass-ulw was asked for as well");
+  expect(both.join()).not.toContain("only being talked about");
+  const maybe = await lines("is ulw research any good");
+  expect(heads(maybe)).toEqual(["numaru-skill-pointer ulw-research", "numaru-skill-pointer browser", "numaru-skill-pointer ultimate-browsing"]);
+  expect(maybe.every((line) => line.includes("only being talked about"))).toBe(true);
+  const unfolded = await lines("/skill:mass-ulw go");
+  expect(heads(unfolded)).toEqual(["numaru-mass-ulw-mode -"]);
+  expect(unfolded[0]).toContain("planning.md");
+  expect(heads(await lines("/skill:ulw-research go <skill name=\"browser\" location=\"x\">y</skill>"))).toEqual(["numaru-ulw-research-mode -", "numaru-skill-pointer ultimate-browsing"]);
+  // The engine leaves a command alone when a line break follows its name, so the procedure has to be read.
+  expect(heads(await lines("/skill:mass-ulw\ngo"))).toEqual(["numaru-mass-ulw-mode mass-ulw"]);
+
+  const command = async (name: string, request: string) => {
+    await fake.run(name, request);
+    return fake.sent.at(-1)!.text;
+  };
+  const sent = await command("mass-ulw", "the docs");
+  expect(sent).toContain("RULES OF mass-ulw");
+  expect(sent.indexOf("numaru-mass-ulw-mode")).toBeGreaterThan(sent.indexOf('"the docs"'));
+  expect(await command("mass-ulw", "is this right?")).not.toContain("-mode>");
+  expect(await command("ulw-research", "the parsers")).toContain("skills/browser/SKILL.md");
+  expect(await command("ulw-loop", "after mass ulw")).toContain("The message names mass-ulw");
+  fake.setSettings("ulw", { keywords: false });
+  expect(await command("ulw-loop", "after mass ulw")).not.toContain("The message names");
+  expect(await command("mass-ulw", "the docs")).toContain("numaru-mass-ulw-mode");
+});
+
+test("the mark of a run moves in a terminal without changing its width, and stands still elsewhere", async () => {
+  for (const mode of ["tui", "rpc"] as const) {
+    fake?.dispose();
+    world();
+    fake.mode = mode;
+    await good("create", twoGoals);
+    const seen = new Set<string>();
+    const look = async () => {
+      await fake.fire("tool_result", { toolName: "ulw_loop", toolCallId: "x", input: { op: "status" }, content: [], isError: false });
+      for (let i = 0; i < 40; i++) {
+        seen.add(fake.status.get("ulw-loop")!);
+        await new Promise((done) => setTimeout(done, 10));
+      }
+    };
+    await look();
+    expect([mode, new Set([...seen].map((line) => line.length)).size]).toEqual([mode, 1]);
+    expect([mode, seen.size > 2]).toEqual([mode, mode === "tui"]);
+    const goals = (await good("status")).result.goals.map((item: LoopGoal) => item.id);
+    for (const goalId of goals) {
+      await good("next");
+      await good("checkpoint", { goalId, status: "failed", evidence: "no" });
+    }
+    await settle();
+    expect([mode, fake.status.has("ulw-loop")]).toEqual([mode, false]);
+    await new Promise((done) => setTimeout(done, 200));
+    expect([mode, fake.status.has("ulw-loop")]).toEqual([mode, false]);
+  }
 });
 
 test("a long pasted text is read at once", () => {
-  for (const unit of ["A", "a.", "ulw", "ulw나 "]) {
+  for (const unit of ["A", "a.", "ulw", "ulw나 ", " ", "run mass ulw ", "[Image #1] ", "mass ulw로 "]) {
     const long = unit.repeat(Math.ceil(100_000 / unit.length));
     const before = performance.now();
     readRequest(long);
@@ -112,8 +204,10 @@ test("rules that came inside the message count: the next request gets the remind
   for (const first of ["/skill:ultrawork fix it", "/skill:ultrawork", "/skill:ulw fix it", "ulw as before: <ultrawork-mode>\nold\n</ultrawork-mode>"])
     expect([first, await later(first)]).toEqual([first, { atOnce: [], reminded: true }]);
   // A pasted record alone asks for nothing, half a tag holds no rules, and these commands are not the ultrawork one.
-  for (const first of ["<ultrawork-mode>\nold\n</ultrawork-mode>", "/skill:mass-ulw go", "/skill:ultrawork-notes go"])
+  for (const first of ["<ultrawork-mode>\nold\n</ultrawork-mode>", "/skill:ultrawork-notes go"])
     expect([first, await later(first)]).toEqual([first, { atOnce: [], reminded: false }]);
+  const graph = await later("/skill:mass-ulw go");
+  expect([graph.atOnce.length, graph.atOnce[0]!.startsWith("<numaru-mass-ulw-mode>"), graph.reminded]).toEqual([1, true, false]);
   // The engine leaves a command alone when a line break follows its name, so the rules have to be sent.
   expect((await later("/skill:ultrawork\nfix it")).atOnce.join()).toContain("RULES OF ultrawork");
   expect((await later("ulw, what is <ultrawork-mode>?")).atOnce.join()).toContain("RULES OF ultrawork");
@@ -339,4 +433,6 @@ test("only a finished answer is carried on", () => {
   expect(finished([{ role: "assistant", stopReason: "toolUse", content: [call] }])).toBe(false);
   expect(finished([...answer, { role: "toolResult", isError: true, content: [{ type: "text", text: "Operation aborted" }] }])).toBe(false);
   expect(finished(undefined)).toBe(false);
+  expect(finished([{ role: "assistant", stopReason: "toolUse", content: [] }])).toBe(true);
+  expect(finished([{ role: "assistant", stopReason: "toolUse", content: [], stopDetails: { type: "refusal" } }])).toBe(false);
 });

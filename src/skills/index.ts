@@ -153,9 +153,10 @@ export const skills: FeatureModule = {
           }
           if ((name === "ulw" || name === "ultrawork") && shared.hasService("ulw"))
             shared.service<UlwService>("ulw").arm();
+          const extra = shared.hasService("ulw") ? shared.service<UlwService>("ulw").companions(`/skill:${name} ${args.trim()}`) : [];
           context.session.sendUserMessage(
             // The body may name files next to it.
-            `${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}${args.trim() ? `\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}` : "\n\nThe user asked for this procedure without further words."}`,
+            [`${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}${args.trim() ? `\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}` : "\n\nThe user asked for this procedure without further words."}`, ...extra].join("\n\n"),
           );
         },
       });

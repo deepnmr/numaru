@@ -1,4 +1,5 @@
 import { type Context, type FeatureModule, textResult } from "../contract.ts";
+import { watchRefusals } from "../core/refusal.ts";
 import type { TodoItem, TodoService, WaitingService } from "../services.ts";
 
 const textSchema = { type: "string", minLength: 1, maxLength: 300 };
@@ -222,6 +223,7 @@ export const todo: FeatureModule = {
     let previous = "";
     let nudges = 0;
     let notified = false;
+    const refused = watchRefusals(api);
     let aborted = false;
     let automaticTurns = 0;
     function reset(): void {
@@ -244,6 +246,7 @@ export const todo: FeatureModule = {
       }>("todo");
       if (
         aborted ||
+        refused() ||
         (shared.hasService("ulw") &&
           shared.service<{ continues(): boolean }>("ulw").continues()) ||
         (shared.hasService("goal") &&

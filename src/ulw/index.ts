@@ -1,17 +1,21 @@
 // Ultrawork: arms on a request in plain words, keeps the state of loop runs and plans, and carries both on by itself.
+import { dirname, join } from "node:path";
 import type { Context, FeatureModule, Session } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { isRecord } from "../core/private-files.ts";
+import { refused } from "../core/refusal.ts";
 import type { GoalService, SkillsService, UlwService, WaitingService } from "../services.ts";
-import { readRequest } from "./keywords.ts";
+import { brings, type Named, readRequest } from "./keywords.ts";
 import { createLoop, loopOps, runnable } from "./loop.ts";
 import { UlwError } from "./store.ts";
 import { createWorks } from "./work.ts";
 
 const entryType = "ulw-armed";
 const continuationLimit = 8;
-const frames = ["⚡ ultraworking", "⚡ ultraworking.", "⚡ ultraworking..", "⚡ ultraworking..."];
+// Every frame is equally wide, so nothing to the right of it moves.
+const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+const frameMs = 90;
 
 const reminder =
   "<numaru-ultrawork-reminder>Ultrawork is already on in this session. The ultrawork rules above still apply: read them again and go on.</numaru-ultrawork-reminder>";
@@ -23,12 +27,12 @@ Ultrawork is on and this list has just been started. Before the first item:
 4. Keep the list true: start and finish items the moment it happens, add what you discover, drop what is obsolete.
 </numaru-todo-reminder>`;
 
-/** Whether the run that just ended is a finished answer. A failed, cut or aborted one is not carried on. */
+/** Whether the run that just ended is a finished answer. A failed, refused, cut or aborted one is not carried on. */
 export function finished(messages: unknown): boolean {
   if (!Array.isArray(messages)) return false;
   const last = messages.findLastIndex((message) => isRecord(message) && message.role === "assistant");
   const answer: unknown = messages[last];
-  if (!isRecord(answer)) return false;
+  if (!isRecord(answer) || refused(answer)) return false;
   const calls = Array.isArray(answer.content) && answer.content.some((part) => isRecord(part) && part.type === "toolCall");
   if (answer.stopReason !== "stop" && answer.stopReason !== "length" && !(answer.stopReason === "toolUse" && !calls)) return false;
   return !messages.slice(last + 1).some(
@@ -96,11 +100,42 @@ export const ulw: FeatureModule = {
       shared.hasService("skills")
         ? shared.service<SkillsService>("skills").list(session.cwd()).find((item) => item.name === name)
         : undefined;
-    function pointer(name: string, session: Session): string {
-      const skill = available(name, session);
-      return skill
-        ? `<numaru-skill-pointer>The message names ${name}. If the user asks to run it, read ${skill.path} first and follow it. If it is only being talked about, ignore this line.</numaru-skill-pointer>`
-        : "";
+    const talkedAbout = "If it is only being talked about, ignore this line.";
+    /** The skills that research runs on. They are never named themselves, so they come with it. */
+    const researchTools = [
+      ["browser", 'reads its sources in a browser. Give every helper that gathers from the web skills: ["browser"], a graph node load_skills: ["browser"]'],
+      ["ultimate-browsing", 'reaches pages that refuse the browser. Give a helper that needs such a page skills: ["ultimate-browsing"], a graph node load_skills: ["ultimate-browsing"]'],
+    ] as const;
+    /** What the message says about workflows, put into lines for the model. */
+    function guidance(named: readonly Named[], message: string, session: Session): string[] {
+      const found = named.flatMap((item) => {
+        const skill = available(item.name, session);
+        return skill ? [{ ...item, path: skill.path }] : [];
+      });
+      const graph = found.some((item) => item.name === "mass-ulw" && item.settled);
+      const lines = found
+        .filter((item) => item.settled || !item.loaded)
+        .map(({ name, settled, loaded, path }) => {
+          if (!settled)
+            return `<numaru-skill-pointer>The message names ${name}. If the user asks to run it, read ${path} first and follow it. ${talkedAbout}</numaru-skill-pointer>`;
+          const planning = name === "mass-ulw" ? join(dirname(path), "references", "planning.md") : undefined;
+          const first = [loaded ? undefined : path, planning].filter((file) => file !== undefined).join(" and ");
+          const how = planning
+            ? "The work is done by graph runs of the workflow tool, one for each phase, with the order of the nodes in dependsOn. Doing it inline or with single task calls is not what was asked for. Where the ultrawork rules hand out work in another way, this mode decides."
+            : graph
+              ? "The rounds of the research are graph runs of the workflow tool, because mass-ulw was asked for as well."
+              : "";
+          return `<numaru-${name}-mode>The user asked for ${name} in so many words, so this turn runs by it: do not weigh whether it was meant. ${first ? `Before any other tool call read all of ${first} with the read tool. ` : ""}Follow the procedure of ${name}${loaded ? ", which is in the message" : ""}.${how ? ` ${how}` : ""}</numaru-${name}-mode>`;
+        });
+      const research = found.find((item) => item.name === "ulw-research");
+      if (!research) return lines;
+      for (const [name, use] of researchTools) {
+        const skill = brings(message, name) ? undefined : available(name, session);
+        if (!skill) continue;
+        const read = `ead ${skill.path} together with the procedure of ulw-research: it ${use}; a team member gets this path in its prompt.`;
+        lines.push(`<numaru-skill-pointer>${research.settled ? `R${read}` : `If the user asks to run ulw-research, r${read} ${talkedAbout}`}</numaru-skill-pointer>`);
+      }
+      return lines;
     }
 
     interface Open {
@@ -155,34 +190,49 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     };
     shared.provide<UlwService>("ulw", {
       arm: () => arm(api.context().session),
+      companions(command) {
+        const named = readRequest(command).workflows;
+        // With the keyword switched off only the command itself counts, not a name in its request.
+        return guidance(settings().keywords ? named : named.filter((item) => item.loaded), command, api.context().session);
+      },
       continues: () => quietly(() => decide(api.context().session)) !== undefined,
     });
 
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown = false;
     const footer = (context: Context) => {
       const active = quietly(() => {
         const plan = loopOf(context.session).load();
         return plan !== undefined && runnable(plan);
       });
       if (!active) {
-        if (timer) {
-          clearInterval(timer);
-          timer = undefined;
-          context.ui.setStatus("ulw-loop", undefined);
-        }
+        clearTimeout(timer);
+        timer = undefined;
+        if (shown) context.ui.setStatus("ulw-loop", undefined);
+        shown = false;
         return;
       }
-      if (timer) return;
-      let frame = 0;
-      context.ui.setStatus("ulw-loop", frames[0]);
-      timer = setInterval(() => context.ui.setStatus("ulw-loop", frames[++frame % frames.length]), 320);
-      timer.unref();
+      if (shown) return;
+      shown = true;
+      // Only a terminal shows motion. Elsewhere every change would be one more event for the program that listens.
+      if (context.mode !== "tui") {
+        context.ui.setStatus("ulw-loop", "⚡ ultraworking");
+        return;
+      }
+      const draw = () => {
+        const now = Date.now();
+        context.ui.setStatus("ulw-loop", `⚡ ${frames[Math.floor(now / frameMs) % frames.length]} ultraworking`);
+        timer = setTimeout(draw, frameMs - (now % frameMs));
+        timer.unref();
+      };
+      draw();
     };
 
     api.on("session_start", (_event, context) => footer(context));
     api.on("session_shutdown", () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       timer = undefined;
+      shown = false;
     });
     api.on("input", (event, context) => {
       if (event.source === "extension") return undefined;
@@ -197,7 +247,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
         // With the rules in the message only the note is missing. Without it they would all come again later.
         if (request.holdsRules && available("ultrawork", session)) arm(session);
         if (request.ultrawork) extra.push(directive(session));
-        extra.push(...request.workflows.map((name) => pointer(name, session)));
+        extra.push(...guidance(request.workflows, event.text, session));
       }
       const queued = event.streamingBehavior !== undefined;
       if (queued && quietly(() => pending(session)))

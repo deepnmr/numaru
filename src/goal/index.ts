@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { type Context, type FeatureModule, textResult } from "../contract.ts";
 import { writePrivateFile } from "../core/private-files.ts";
+import { watchRefusals } from "../core/refusal.ts";
 import type {
   Goal,
   GoalService,
@@ -43,6 +44,7 @@ export const goal: FeatureModule = {
         : [];
     const save = (value: Snapshot) =>
       api.context().session.entries.append("numaru:goal", value);
+    const refused = watchRefusals(api);
     let aborted = false;
     let idle = 0;
     let usedTool = false;
@@ -172,7 +174,7 @@ export const goal: FeatureModule = {
     api.on("agent_settled", (event, context) => {
       if (event.aborted) aborted = true;
       const value = snapshot(context);
-      if (aborted || value.goal?.state !== "active" || value.paused) return;
+      if (aborted || refused() || value.goal?.state !== "active" || value.paused) return;
       if (shared.hasService("ulw") && shared.service<UlwService>("ulw").continues()) {
         idle = 0;
         return;

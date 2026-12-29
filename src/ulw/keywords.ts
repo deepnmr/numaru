@@ -83,13 +83,44 @@ const workflows: readonly [string, RegExp][] = [
   ["ulw-research", name(String.raw`(?:ulw|${mass})[\s-]*research`)],
 ];
 
+/** What may stand before a request without changing it: the marks of pasted pictures and texts. */
+const pasted = /^\s*(?:\[(?:Image|Pasted text)\b[^\]\n]*\]\s*)*/;
+// A name in the middle of a sentence may only be talked about. These forms are orders, and only these: the command,
+// one of five verbs with the name right behind it, or the name with one Korean request that ends the sentence.
+const ordered = (command: string, called: string) =>
+  new RegExp(
+    [
+      String.raw`^/(?:skill:)?${command}(?=\s|$)`,
+      String.raw`^(?:run|start|use|do|execute)\s+${called}(?=\s*(?:$|[,!:;\n\0]|\.(?:\s|$)|(?:to|on|for|with|and|now|here)\b))`,
+      String.raw`^${called}\s*(?:(?:으로|로|를|을)\s*)?(?:(?:돌려|실행해|써|해) ?줘|돌려|실행해)(?=\s*(?:[.!\n]|$))`,
+    ].join("|"),
+    "i",
+  );
+const orders: readonly [string, RegExp][] = [
+  ["mass-ulw", ordered("(?:mass-ulw|mulw)", String.raw`${mass}(?:[\s-]*research)?`)],
+  ["ulw-research", ordered(String.raw`(?:ulw-research|(?:mass-ulw|mulw)\s+research)`, String.raw`(?:ulw|${mass})[\s-]*research`)],
+];
+
+/** A workflow the message names. */
+export interface Named {
+  name: string;
+  /** The form of the message leaves no doubt that it shall run. */
+  settled: boolean;
+  /** Its procedure is in the message already. */
+  loaded: boolean;
+}
+
+/** Whether the message brings the text of a skill along: the engine unfolds a command, or a pasted record holds it. */
+export const brings = (text: string, skill: string): boolean =>
+  // The engine unfolds a command only when a space or the end of the message follows its name.
+  new RegExp(`^/skill:${skill}(?: |$)`).test(text) || text.includes(`<skill name="${skill}"`);
+
 export interface Request {
   /** The message asks for ultrawork and does not bring the rules along. */
   ultrawork: boolean;
   /** The rules are in the message itself: a /skill: command the engine unfolds, or a pasted block next to a request. */
   holdsRules: boolean;
-  /** Workflows that are named and not in the message yet. */
-  workflows: string[];
+  workflows: Named[];
 }
 
 export function readRequest(text: string): Request {
@@ -98,13 +129,17 @@ export function readRequest(text: string): Request {
   const visible = ownWords(command ? cover(command[0]) + text.slice(command[0].length) : text);
   const named = command?.[1] === "ultrawork" || command?.[1] === "ulw";
   const asks = named || trigger.test(visible);
-  // The engine unfolds a command only when a space or the end of the message follows its name.
-  const unfolds = named && /^\/skill:\S+(?: |$)/.test(text);
+  const unfolds = named && brings(text, command[1]!);
   const holdsRules = asks && (unfolds || /<ultrawork-mode>[\s\S]*<\/ultrawork-mode>/.test(text));
-  const present = (skill: string) => skill === command?.[1] || text.includes(`<skill name="${skill}"`);
+  const words = ownWords(text);
+  // A question is no order, whatever it opens with.
+  const opening = /[?？]/.test(words) ? undefined : words.replace(pasted, "");
+  const settled = (skill: string) => opening !== undefined && orders.some(([name, form]) => name === skill && form.test(opening));
   return {
     ultrawork: asks && !holdsRules,
     holdsRules,
-    workflows: workflows.filter(([skill, pattern]) => !present(skill) && pattern.test(visible)).map(([skill]) => skill),
+    workflows: workflows
+      .filter(([skill, pattern]) => skill === command?.[1] || pattern.test(visible) || settled(skill))
+      .map(([name]) => ({ name, settled: settled(name), loaded: brings(text, name) })),
   };
 }

@@ -284,6 +284,8 @@ export interface GuardService {
 export interface UlwService {
 	/** Notes that the session already holds the ultrawork rules. */
 	arm(): void;
+	/** What goes with a command whose procedure is sent in the same message: the mode it settles and the skills it runs on. */
+	companions(command: string): string[];
 	/** True when this feature starts the next turn itself; other features then stay silent. */
 	continues(): boolean;
 }
