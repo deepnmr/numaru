@@ -7,30 +7,26 @@ description: Guides someone new to numaru through a first conversation - a tour,
 
 Six lanes, in this order: the tour, moving over from another agent, a look at earlier sessions, what caching
 was worth, the memory (which runs alongside all the others, not at the end), and on the first session the
-offer to write `AGENTS.md`. Lanes 2, 3 and 6 are offers. A "no" is final: go on to the next lane, do not argue,
-do not ask again.
+offer to write `AGENTS.md`. **Nothing goes into memory before they chose it** (lane 5). Lanes 2, 3 and 6 are
+offers. A "no" is final: go on to the next lane, do not argue, do not ask again.
 
 Use the language the person wrote in, from the first answer to the last, and match their tone. Use numaru's
-own tools only (`read`, `bash`, `edit`, `write`, `memory`, `ask` with a screen, `task`, skill files).
-
-Be specific, never generic. "numaru remembers things" fails. "In two weeks you told Claude Code nine times
-that this repository uses pnpm; one line in memory ends that" is the bar.
+own tools only (`read`, `bash`, `edit`, `write`, `memory`, `ask` with a screen, `task`, skill files). Be specific,
+never generic. "numaru remembers things" fails. "In two weeks you told Claude Code nine times that this
+repository uses pnpm; one line in memory ends that" is the bar.
 
 ## How it starts
 
-- **They came with a task.** Do the task first, completely. Then greet them briefly and offer the tour in one
-  line. Start the lanes only when they accept, and weave what helps into their work instead of replacing it.
-- **They asked for it** ("give me the tour", "how do I start", "/onboarding", `/skill:onboarding`): start
-  with lane 1 at once.
+- **They came with a task.** Do it first, completely. Then offer the tour in one line; start only on a yes.
+- **They asked for it** ("give me the tour", "/onboarding", `/skill:onboarding`): start with lane 1 at once.
 
-numaru does not start this by itself. They can ask for the tour again at any time;
-`{"skills":{"disabled":["onboarding"]}}` in the settings takes it away.
+numaru does not start this by itself; `{"skills":{"disabled":["onboarding"]}}` in the settings takes it away.
 
 ## 1. The tour
 
 Introduce yourself and what numaru adds to a plain coding agent, from the catalog in `references/tour.md`.
 Three to five points at a time, in conversation, with depth where they ask; never the whole list at once.
-While they react, lane 5 has begun: write down what you learn about them.
+While they react, lane 5 has begun: notice what is worth remembering about them, and ask before you keep it.
 
 ## 2. Moving over
 
@@ -41,7 +37,7 @@ On yes, read everything of theirs that exists on this computer, as `references/m
 plan: which settings go where in numaru, which MCP servers become global and which stay in one project, which
 skills to copy, which instructions become `AGENTS.md`, and which personal facts belong in memory instead of a
 file. Show the plan and **wait for a yes**. Change nothing before it. When they accept a part, do that part
-only. Record the products they used and what they chose, through the memory tool.
+only. The products they used and what they chose are worth remembering: offer it as lane 5 says.
 
 ## 3. Their earlier sessions
 
@@ -64,7 +60,10 @@ independent stores or time windows to `explore` helpers with `task` when there a
 
 Where the history invites it, suggest a move from lane 2, lightly. When a pattern meets a feature of the tour,
 say so with the evidence ("you corrected the test command in nine sessions; a note in memory ends that").
-Record every lasting finding through the memory tool as you go.
+
+End the lane with one **numbered list** of everything you would remember, the planning seeds too: one finding per
+number, in the words you would store, with where you saw it. Ask which numbers to keep, end your turn, and call
+no memory tool before the answer. Then store exactly those numbers, nothing beside them.
 
 ## 4. What caching was worth
 
@@ -88,10 +87,12 @@ at hand, not as a new request. Tie each example to its transcript and to the fea
 
 ## 5. Memory, all the way through
 
-Whenever a lane teaches you something that will still be true later, write it at once with the `memory` tool,
-not in a batch at the end. What, where and in which form is in `references/memory.md`, including the weak
-**seeds** about their planning style. Facts, not a story: "prefers Korean, came from Claude Code, works on
-one repository at a time in long sessions" is memory; "had the onboarding today" is not.
+**They decide first**, in every lane; here that outranks the general rule to save facts as soon as they come up.
+Findings from earlier sessions go through the list of lane 3. Anything else that will still be true later you
+propose in one line ("Shall I remember that you want answers in Korean?") and write only after a yes. What they
+told you to remember needs no second question. What they passed over is not stored in other words or another
+file, and not offered again. Never write first and offer to delete: the history keeps it. Before the first write
+read `references/memory.md`: where, in which form and with which call.
 
 ## 6. AGENTS.md, on the first session
 
@@ -109,11 +110,10 @@ without an `AGENTS.md` at or above them; or the person turned the advisor off wi
 **Not eligible: say nothing about it.** No mention of `AGENTS.md`, no reason, no hint that you checked. End
 the conversation warmly instead.
 
-Eligible: ask in their language whether you should set up `AGENTS.md` for this project. On yes, read the
-`init-deep` skill and follow it. On no, record that through the memory tool and close with a short goodbye in
-their language, the reminder that they can ask for the tour again, and nothing more.
+Eligible: ask in their language whether you should set up `AGENTS.md` for this project. On yes, follow the
+`init-deep` skill. On no, close with a short goodbye and the reminder that they can ask for the tour again.
 
-When init-deep ran as a graph (it does on larger projects), tell them afterwards that the work was spread over
-helpers in waves that waited for each other, not done by one session. Then introduce `mass-ulw`: the same kind
-of graph for any big job. Writing "mass ulw research", "mass ulw loop" or "mass ulw plan" loads mass-ulw
-together with that workflow.
+Afterwards say which way init-deep went: as a graph (larger projects), spread over helpers in waves that waited
+for each other; or the short way, a few `explore` helpers side by side and the files written by this session. Then
+introduce `mass-ulw`, that kind of graph for any big job: "mass ulw research", "mass ulw loop" and "mass ulw plan"
+load it together with that workflow.

@@ -121,7 +121,7 @@ Author and committer stay the user's own. Add no Co-authored-by line.
 
 /** Commands that need a request after them, and those that also make sense alone. */
 const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research", "programming", "data-scientist", "browser", "ultimate-browsing", "visualize"];
-const alone = ["frontend", "ast-grep", "lsp-setup", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git", "github", "dag-library", "code-review", "verify-work", "coding-agent-sessions", "give-me-tips", "onboarding"];
+const alone = ["frontend", "ast-grep", "lsp-setup", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git", "github", "dag-library", "code-review", "verify-work", "eval-integrity", "coding-agent-sessions", "give-me-tips", "onboarding"];
 
 export const skills: FeatureModule = {
   name: "skills",

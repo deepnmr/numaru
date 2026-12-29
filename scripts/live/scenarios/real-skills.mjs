@@ -9,12 +9,12 @@ import { liveWorld, mainModel } from "../lib.mjs";
 const wanted = (process.env.NUMARU_LIVE_SKILLS ?? "commit,graph,init,hyperplan").split(",");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** One conversation over RPC that goes on until nothing has happened for a while. */
-export async function converse(world, message, { minutes, quietMs = 15_000, busy = () => false }) {
+/** One conversation over RPC that goes on until nothing has happened for a while. `then` is called after that and gives the next message, if any. */
+export async function converse(world, message, { minutes, quietMs = 15_000, busy = () => false, then = () => undefined }) {
 	const child = spawn(world.nmrPath, ["--mode", "rpc", "--model", mainModel], { cwd: world.work, env: world.env(), stdio: ["pipe", "pipe", "inherit"] });
 	const events = [];
 	let rest = "";
-	let last = Date.now();
+	let last;
 	child.stdout.on("data", (chunk) => {
 		last = Date.now();
 		const lines = (rest + chunk).split("\n");
@@ -28,10 +28,14 @@ export async function converse(world, message, { minutes, quietMs = 15_000, busy
 			child.stdin.write(`${JSON.stringify({ type: "extension_ui_response", id: event.id, ...reply })}\n`);
 		}
 	});
-	child.stdin.write(`${JSON.stringify({ id: "1", type: "prompt", message })}\n`);
 	const end = Date.now() + minutes * 60_000;
 	const settled = () => events.findLastIndex((event) => event.type === "agent_settled") > events.findLastIndex((event) => event.type === "agent_start");
-	while (Date.now() < end && !(settled() && Date.now() - last > quietMs && !busy(events))) await sleep(500);
+	for (let next = message; next !== undefined; next = Date.now() < end ? then(events) : undefined) {
+		const before = events.length;
+		last = Date.now();
+		child.stdin.write(`${JSON.stringify({ id: String(before + 1), type: "prompt", message: next })}\n`);
+		while (Date.now() < end && !(events.length > before && settled() && Date.now() - last > quietMs && !busy(events))) await sleep(500);
+	}
 	const inTime = Date.now() < end;
 	child.stdin.end();
 	await new Promise((done) => child.once("close", done));

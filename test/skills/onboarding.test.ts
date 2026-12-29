@@ -135,6 +135,9 @@ test("the procedure keeps its order, its offers and its silence", () => {
   expect(headings).toEqual([1, 2, 3, 4, 5, 6]);
   expect(text).not.toMatch(/token cost warning|may use tokens|this may cost|warning.*token/i);
   for (const promise of ["**wait for a yes**", "**Not eligible: say nothing about it.**", "exactly one line of method", "coding-agent-sessions", "init-deep"]) expect(text).toContain(promise);
+  // Memory waits for the person: no lane may tell the model to write as it goes.
+  for (const promise of ["**Nothing goes into memory before they chose it**", "numbered list", "no memory tool before the answer", "The short way".toLowerCase()]) expect(text).toContain(promise);
+  expect(text).not.toMatch(/write it at once|as you go|record (that|every|the)/i);
   const memory = readFileSync(join(skill, "references", "memory.md"), "utf8");
   expect(memory).toContain("confidence: low");
   expect(memory).toContain("## Seed");

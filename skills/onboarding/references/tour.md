@@ -29,7 +29,7 @@ the installed source. Offer three to five points at a time and go deeper where t
   long work, and tidy everything now and then. **Kibitzer**, a read-only advisor beside each session, brings
   up a stored note as `recalled memory: ...` when it would change the next step, and otherwise stays silent.
 - **Skills.** Procedures read only when a task fits: `init-deep`, `frontend`, `visual-qa`, `hyperplan`, `refactor`,
-  `review-work`, `remove-ai-slops`, `git`, `github`, `code-review`, `debugging`, `plan-work`, `verify-work`,
+  `review-work`, `eval-integrity`, `remove-ai-slops`, `git`, `github`, `code-review`, `debugging`, `plan-work`, `verify-work`,
   `large-research`, `handoff`, `dag-library`, the ULW family, `coding-agent-sessions` (their earlier sessions
   of any agent) and `give-me-tips`. Their own skills go to `~/.numaru/agent/skills/` or `~/.agents/skills/`.
 - **Checks after every edit.** A file must be read before it is changed, the project's own formatter runs after an

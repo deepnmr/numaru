@@ -41,4 +41,4 @@ wrong. Hooks of other products have no counterpart; say so instead of inventing 
 
 One list, grouped by destination, each line naming the source file, what moves, and the command or edit. Mark
 what stays where it is because numaru already reads it. Ask for a yes on the whole or on parts. Afterwards
-record through the memory tool which products they came from and what they kept, moved or refused.
+offer to remember which products they came from and what they kept, moved or refused; write it after a yes.

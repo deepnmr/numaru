@@ -130,3 +130,10 @@ test("every file a skill sends its reader to exists", () => {
     }
   }
 });
+
+test("the audit of a measurement has one verdict line, sends other work away and stays read-only", () => {
+  const text = readFileSync(join(bundled, "eval-integrity", "SKILL.md"), "utf8");
+  for (const verdict of ["PASS", "FAIL", "INCONCLUSIVE"]) expect(text.split(`**Verdict: ${verdict}**`)).toHaveLength(2);
+  for (const other of ["review-work", "code-review", "data-scientist"]) expect(existsSync(join(bundled, other, "SKILL.md")) && text.includes(`\`${other}\``)).toBe(true);
+  expect(text).toContain("You only read.");
+});

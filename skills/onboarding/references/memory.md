@@ -1,13 +1,26 @@
 # Memory during the onboarding
 
-Write the moment you learn something lasting, with the `memory` tool. Never edit the memory files directly:
-the tool commits each change, and the memory is a git repository.
+Write only what they chose: a number of the list in lane 3, a line they said yes to, or something they told you to
+remember. Write it right after the answer, with the `memory` tool. Never edit the memory files directly: the tool
+commits each change, and the memory is a git repository, so what was written once stays in its history.
+
+"Only 2 and 4" means that 1 and 3 are not stored anywhere, neither as part of another line nor in the description
+of a file. "All" means the whole list. An answer that names no number and no finding is not a yes: ask once, then
+let it be.
+
+## How
+
+Give the `scope` of the table each time, and a `reason`; without it the call fails.
+
+- A new file: `op: create` with `file_path`, `description`, `file_text`, `reason`.
+- A file that is there (a new memory starts with a `system/human.md`, so "already exists" is normal): `op: read` with the
+  path as `name`, then `op: str_replace` with `file_path`, `old_string`, `new_string`, `reason`.
 
 ## Where
 
 | What | Scope | File |
 |---|---|---|
-| The person: language, how they talk, machine and setup that matter later, products they came from and what they kept, working habits, stated preferences, every yes and no of this conversation | `global` | `system/human.md` |
+| The person: language, how they talk, machine and setup that matter later, products they came from and what they kept, working habits, stated preferences, and what they decided here, as far as they chose to have it kept | `global` | `system/human.md` |
 | One repository: stack, commands, limits, migration choices made for it | `project` | `system/project.md` (create it with a one-line description when it is missing) |
 | Their planning style, as seeds (below) | `global` | `system/human/planning-style.md`, under `## Seed` |
 
@@ -29,7 +42,7 @@ What lane 3 shows about how they plan is a guess from another tool, so it is kep
 - names where it comes from: the products, the models mostly seen, the session ids, and today as `seeded:`,
 - holds only style, never what a session was about: no code, paths, names of projects or secrets.
 
-One line per seed:
+A seed stands in the numbered list like any other finding and is written only when they chose it. One line per seed:
 
 ```
 - [YYYY-MM-DD] (seed) appears to <hypothesis and when it holds> <!-- src: <product>/<session-id>,...; harness: <products>; model: <models>; seeded: YYYY-MM-DD; pattern: inferred-from-external-sessions; confidence: low -->
