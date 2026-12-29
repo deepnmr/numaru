@@ -61,7 +61,7 @@ Ask the user, unless the request or an earlier record says it: shall the files s
 
 - It writes `.numaru/init-deep.json`: the commit, the number of files and lines, the time. numaru compares with it later and mentions when the files have fallen behind.
 - `local` adds a marked block to `.git/info/exclude`, so that git does not show the files. `committed` takes that block out again. Files that git tracks already stay visible in both modes.
-- In the mode `committed` the user decides about the commit. If they want one, follow the git-master skill.
+- In the mode `committed` the user decides about the commit. If they want one, follow the git skill.
 
 Then remove `.numaru/init-deep/`. Only the record stays.
 

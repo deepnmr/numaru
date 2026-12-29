@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-15: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-16: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -116,13 +116,16 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour |
 | `/review-work` | tries finished work for real, then lets one separate reviewer judge it |
 | `/visual-qa` | takes pictures of pages (phone and desktop, light and dark) or of a terminal program, and has two reviewers go through a checklist |
-| `/git-master` | commits in units that belong together, rebase, search in the history |
+| `/git` | commits in units that belong together, push, worktrees, rebase, search in the history. It was called `/git-master`; the old name still works |
+| `/github` | pull requests, checks and their failed logs, waiting for CI, reviews, merging the commit that was verified, issues, workflow runs |
 
 The other built-in skills are commands as well: `/plan-work`, `/verify-work`, `/debugging`, `/large-research`, `/code-review`, `/dag-library`.
 Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 
-- **Commits made with git-master end with the line "Made with numaru" and a link.** Change it with `{"skills":{"commitFooter":"..."}}`; an
+- **Commits made with the git skill end with the line "Made with numaru" and a link.** Change it with `{"skills":{"commitFooter":"..."}}`; an
   empty text adds none. Author and committer are always you.
+- `/github` needs a login: `gh auth login` once, or `GH_TOKEN` or `GITHUB_TOKEN` before you start `nmr`. The token goes only to `api.github.com`. It does not know
+  GitHub Enterprise Server. Reading needs no request of yours; comments, reviews and merges do. The rule is in the skill's text; no program enforces it.
 - In a project whose larger source folders have no `AGENTS.md`, or where it has fallen behind, a session in a terminal says so in
   one line, at most once in seven days. `/init-deep-advisor off` ends that for the project, `off everywhere` for all.
 - Writing the `AGENTS.md` at the top asks you each time, because later sessions obey it.

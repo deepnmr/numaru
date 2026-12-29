@@ -34,7 +34,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/team/` | 팀: 구성원 시작과 종료, 파일 우편함(한 번만 전달), 공용 작업 목록, 종료 합의. 구성원 쪽 기능은 `member.ts` | `team` |
 | `src/graph/` | 작업 그래프(`workflow` 도구): 검사와 모양 계산, 순서대로 실행, 재시도·수정·되살리기, 이벤트 기록과 재개, 저장해 둔 그래프 찾기와 채우기(`library.ts`, 파일은 모델이 엔진의 write 로 쓴다), `/dag` | - |
 | `src/background/` | 백그라운드 명령, 감시 | - |
-| `src/skills/` | 스킬 찾기와 검사, 묶음 스킬마다 하나인 명령, 끈 스킬 빼기, git-master 를 열 때 커밋 끝줄 규칙 붙이기 | `skills` |
+| `src/skills/` | 스킬 찾기와 검사, 묶음 스킬마다 하나인 명령, 끈 스킬 빼기, git 스킬을 열 때 커밋 끝줄 규칙 붙이기, 이름이 바뀐 스킬의 옛 이름(git-master → git) | `skills` |
 | `src/initdeep/` | AGENTS.md 가 없거나 뒤처졌는지 재기(`measure.ts`, 읽기만 함)와 한 줄 안내, `/init-deep-advisor`. 기록 파일 `.numaru/init-deep.json` 은 init-deep 스킬의 `snapshot.mjs` 가 쓴다 | - |
 | `src/ask/` | 질문 도구 | - |
 | `src/instructions/` | numaru 지시문, 프로젝트 규칙 파일 | - |

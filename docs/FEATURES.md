@@ -1,5 +1,6 @@
 # 기능 판정표 (FEATURES)
 
+> 2026.12.29-16 덧붙임: `git-master` 스킬의 이름이 `git` 이 되고 옛 이름은 명령·도우미의 스킬·끄기 설정에서 그대로 된다. `/skill:git` 으로 열어도 커밋 끝줄 규칙이 붙는다. 새 `github` 스킬은 풀 리퀘스트, 검사 기다리기, 실패 로그, 리뷰, 이슈, 워크플로 실행을 한 프로그램(`github.mjs`)으로 다루고, 병합은 확인한 커밋의 SHA 가 있어야 한다. 배경 명령이 `NODE_USE_SYSTEM_CA` 를 물려받는다.
 > 2026.12.29-15 덧붙임: `ultimate-browsing` 의 가져오기 결과에 `untrusted_content`·`prompt_injection_risk` 표시, `--json-content`, `--field`, 주소 속 비밀 값 가리기, 멈출 때 Chrome 정리가 들어갔다. 사용자의 쿠키는 복사하지 않는다. `programming` 의 Go·TypeScript 뼈대가 만든 그대로 자기 검사를 통과한다. `lsp-setup` 에 Objective-C 항목이 따로 생기고 Kotlin 서버가 `--stdio` 로 켜진다.
 > 2026.12.29-14 덧붙임: `/mass-ulw`·`/ulw-research` 명령, "run mass ulw …", "mass ulw 돌려줘" 처럼 뜻이 분명한 요청은 그 차례의 방식으로 확정하고, 묻는 말이나 문장 속 이름은 전처럼 모델이 판단한다. `ulw-research` 에는 `browser`·`ultimate-browsing` 스킬 안내가 함께 간다. 모델이나 공급자가 거절한 답 뒤에는 목표·할 일·계획이 스스로 이어 가지 않는다. ulw-loop 표시의 폭이 일정하다.
 

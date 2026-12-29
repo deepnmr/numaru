@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { skills } from "../../src/skills/index.ts";
+import type { SkillsService } from "../../src/services.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
 const bundled = fileURLToPath(new URL("../../skills/", import.meta.url));
@@ -41,22 +42,82 @@ test("a skill that is turned off is gone from catalog, commands and service; one
   expect(said()).toContain(own);
 });
 
-test("the footer of commits comes with the git-master skill, however it is opened, and an empty one adds nothing", async () => {
+test("the footer of commits comes with the git skill, however it is opened, and an empty one adds nothing", async () => {
   const read = async (path: string, isError = false) => {
     const results = await fake.fire("tool_result", { toolName: "read", toolCallId: "1", input: { path }, content: [{ type: "text", text: "BODY" }], isError });
     return results.at(-1)?.content?.map((part) => part.text).join("\n");
   };
-  const path = join(fake.home, "skills", "git-master", "SKILL.md");
+  const path = join(fake.home, "skills", "git", "SKILL.md");
   expect(await read(path)).toContain('-m "Made with [numaru](https://www.npmjs.com/package/numaru)"');
   expect(await read(path)).toStartWith("BODY");
   expect(await read(join(fake.home, "skills", "refactor", "SKILL.md"))).toBeUndefined();
+  expect(await read("skills/git/SKILL.md")).toContain("numaru-commit-footer");
+  expect(await read("/elsewhere/git/SKILL.md")).toBeUndefined();
+  expect(await read("/older/skills/git-master/SKILL.md")).toContain("numaru-commit-footer");
   expect(await read(path, true)).toBeUndefined();
-  await fake.run("git-master", "commit this");
+  await fake.run("git", "commit this");
   expect(said()).toContain("numaru-commit-footer");
   fake.setSettings("skills", { commitFooter: "" });
   expect(await read(path)).toBeUndefined();
-  await fake.run("git-master", "commit this");
+  await fake.run("git", "commit this");
   expect(said()).not.toContain("numaru-commit-footer");
+});
+
+const typed = async (text: string, extra: object = {}) => {
+  const [result] = await fake.fire("input", { text, source: "interactive", ...extra });
+  return result as { action?: string; text?: string } | undefined;
+};
+
+test("/skill:git gets the footer although the engine reads the file itself, and the old name still leads there", async () => {
+  expect(await typed("/skill:git commit this")).toBeUndefined();
+  expect(fake.sent.at(-1)).toMatchObject({ kind: "message", type: "skills" });
+  expect(said()).toContain("numaru-commit-footer");
+  expect(await typed("/skill:git-master commit this")).toEqual({ action: "transform", text: "/skill:git commit this" });
+  expect(fake.sent).toHaveLength(2);
+  const queued = await typed("/skill:git-master commit this", { streamingBehavior: "followUp" });
+  expect(queued!.text).toStartWith("/skill:git commit this\n\n<numaru-commit-footer>");
+  expect(await typed("/skill:git commit this", { source: "extension" })).toBeUndefined();
+  expect(await typed("/skill:github look")).toBeUndefined();
+  expect(await typed("say /skill:git")).toBeUndefined();
+  expect(fake.sent).toHaveLength(2);
+  fake.setSettings("skills", { commitFooter: "" });
+  expect(await typed("/skill:git-master")).toEqual({ action: "transform", text: "/skill:git" });
+  expect(await typed("/skill:git")).toBeUndefined();
+  expect(fake.sent).toHaveLength(2);
+});
+
+test("the old name works as command, as skill of a helper and in the list of skills that are off", async () => {
+  const service = fake.shared.service<SkillsService>("skills");
+  expect(service.body("git-master", fake.home)).toBe(service.body("git", fake.home)!);
+  expect(service.body("git-master", fake.home)).toContain("numaru-commit-footer");
+  await fake.run("git-master", "commit this");
+  expect(said()).toContain(join("skills", "git", "SKILL.md"));
+  expect(said()).toContain("numaru-commit-footer");
+  fake.setSettings("skills", { disabled: ["git-master"] });
+  expect(service.body("git", fake.home)).toBeUndefined();
+  expect(await typed("/skill:git-master x")).toBeUndefined();
+  expect(service.body("github", fake.home)).toBeDefined();
+});
+
+test("a skill of the user under either name takes the place of the built-in one, and only git-master takes the footer over", async () => {
+  const service = fake.shared.service<SkillsService>("skills");
+  const own = (name: string) => {
+    const folder = join(fake.home, ".numaru", "agent", "skills", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: The rules of this user for commits.\n---\nOWN ${name}`);
+    return folder;
+  };
+  const old = own("git-master");
+  expect(service.list(fake.home).filter((skill) => skill.name.startsWith("git")).map((skill) => skill.name).sort()).toEqual(["git-master", "github"]);
+  expect(service.body("git", fake.home)).toStartWith("OWN git-master\n\n<numaru-commit-footer>");
+  expect(await typed("/skill:git commit")).toEqual({ action: "transform", text: "/skill:git-master commit" });
+  rmSync(old, { recursive: true });
+  const mine = join(own("git"), "SKILL.md");
+  expect(service.body("git-master", fake.home)).toBe("OWN git");
+  expect(await fake.fire("tool_result", { toolName: "read", toolCallId: "1", input: { path: mine }, content: [], isError: false })).toEqual([]);
+  const before = fake.sent.length;
+  expect(await typed("/skill:git commit")).toBeUndefined();
+  expect(fake.sent).toHaveLength(before);
 });
 
 test("every file a skill sends its reader to exists", () => {

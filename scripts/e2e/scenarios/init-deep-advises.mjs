@@ -1,5 +1,5 @@
 // The hint about AGENTS.md in a real terminal: said once in a project without them, not again, never without a screen.
-// Then two skills: /init-deep hands its procedure over, and reading git-master brings the rule about the commit footer.
+// Then two skills: /init-deep hands its procedure over, and reading git brings the rule about the commit footer.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ export default async function scenario(world) {
   git("commit", "-qm", "first");
   world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
   world.script([
-    { match: "^open the skill", times: 1, toolCalls: [{ name: "read", arguments: { path: join(repoRoot, "skills", "git-master", "SKILL.md") } }] },
+    { match: "^open the skill", times: 1, toolCalls: [{ name: "read", arguments: { path: join(repoRoot, "skills", "git", "SKILL.md") } }] },
     { onTool: "read", text: "rule received" },
     { match: "AGENTS.md for a whole repository", text: "procedure received" },
   ]);

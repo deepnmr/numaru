@@ -90,7 +90,9 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/dream` | Tidy the memory across conversations: [--recent N \| --conversation <ids> \| --from transcript:<file>] [--to <file.md>] [focus]. |
 | `/facts` | Show what waits for fact extraction; retry [--conversation <id>] lets stopped batches run again. |
 | `/frontend` | Work by the frontend skill; a request after it is optional. |
-| `/git-master` | Work by the git-master skill; a request after it is optional. |
+| `/git` | Work by the git skill; a request after it is optional. |
+| `/git-master` | Old name of /git. |
+| `/github` | Work by the github skill; a request after it is optional. |
 | `/give-me-tips` | Work by the give-me-tips skill; a request after it is optional. |
 | `/goal` | Show, pause, resume, or clear the goal. |
 | `/handoff` | Write the goal, pending work, changes, and resume command. |

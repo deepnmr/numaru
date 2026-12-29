@@ -195,6 +195,7 @@ export const background: FeatureModule = {
                 "SHELL",
                 "USER",
                 "LOGNAME",
+                "NODE_USE_SYSTEM_CA",
               ].includes(key),
             ),
           ),

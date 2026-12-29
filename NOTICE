@@ -14,7 +14,7 @@ The Kibitzer feature follows what the feature of that name does in omo: its limi
 prompt text were written for numaru. The same is true of the messages between sessions (src/thread), the panel (src/panel),
 the formatting after edits (src/edits), the model profiles and the search on X. The skills programming, data-scientist and
 the runtime references of debugging, coding-agent-sessions, give-me-tips, onboarding, ast-grep, lsp-setup, browser, ultimate-browsing and visualize follow the rules, numbers and checks of the skills of those names in kbsi; their text,
-examples and scripts were written for numaru.
+examples and scripts were written for numaru. The skills git and github follow the skills of those names in omo in the same way.
 - omowright (MIT License, code-yeongyu) and Tencent BrowserSkill (MIT License): the browser skill follows what they offer; its
   helpers were written for numaru on playwright-core. The fetch engine of ultimate-browsing follows insane-search as changed
   in kbsi; it was written for numaru in Node.js.

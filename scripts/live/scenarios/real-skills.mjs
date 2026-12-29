@@ -64,7 +64,7 @@ export default async function realSkills(world) {
 	if (wanted.includes("commit")) {
 		put("src/price.js", `${readFileSync(join(world.work, "src/price.js"), "utf8")}\nexport const format = (cents) => (cents / 100).toFixed(2);\n`);
 		put("NOTES.md", "Opening hours: 9 to 5.\n");
-		await converse(world, "/git-master Commit everything I changed, the notes too.", { minutes: 4 });
+		await converse(world, "/git Commit everything I changed, the notes too.", { minutes: 4 });
 		const log = git("log", "--format=%an|%s|%b%x00").split("\0").slice(0, -2);
 		console.log(log.join("\n"));
 		check(git("status", "--porcelain").trim() === "" && log.length === 2, "two concerns became two commits");

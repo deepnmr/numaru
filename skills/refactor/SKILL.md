@@ -64,7 +64,7 @@ One step at a time:
 
 **With helpers.** When three or more steps touch different files, they can run side by side. `references/team.md` in the folder of this file says how the work is divided and who checks it.
 
-**Commits.** After each group that belongs together, if the user wants commits or the project works that way; then follow the git-master skill. Otherwise leave the changes uncommitted and name the groups in the report.
+**Commits.** After each group that belongs together, if the user wants commits or the project works that way; then follow the git skill. Otherwise leave the changes uncommitted and name the groups in the report.
 
 ## 6. Check the whole
 

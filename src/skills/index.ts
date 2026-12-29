@@ -1,5 +1,6 @@
-import { existsSync, readdirSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { FeatureModule } from "../contract.ts";
 import type { SkillInfo, SkillsService, UlwService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
@@ -31,6 +32,15 @@ export function parseSkill(text: string): {
   return { name, description, body: match[2]!.trim() };
 }
 
+/** Skills that got another name, old to new. Every place that takes a name takes both. */
+const renamed: Readonly<Record<string, string>> = { "git-master": "git" };
+const otherNames = (name: string): string[] =>
+  Object.entries(renamed).flatMap(([old, now]) => (old === name ? [now] : now === name ? [old] : []));
+
+/** The skill of this name, or the one that has its other name. */
+export const named = (list: readonly SkillInfo[], name: string): SkillInfo | undefined =>
+  [name, ...otherNames(name)].map((known) => list.find((skill) => skill.name === known)).find((skill) => skill !== undefined);
+
 export function createSkills(
   bundled: string,
   user: string,
@@ -46,8 +56,10 @@ export function createSkills(
       if (existsSync(path)) {
         try {
           const skill = parseSkill(readPrivateText(path, 256 * 1024));
-          if (source === "bundled" && disabled().includes(skill.name)) return;
-          if (!found.has(skill.name))
+          if (source === "bundled" && [skill.name, ...otherNames(skill.name)].some((name) => disabled().includes(name))) return;
+          // A skill of the user under the old name still takes the place of the built-in one.
+          const before = found.get(skill.name) ?? (source === "bundled" ? named([...found.values()], skill.name) : undefined);
+          if (!before)
             found.set(skill.name, {
               name: skill.name,
               description: skill.description,
@@ -57,7 +69,7 @@ export function createSkills(
           else
             problems.push({
               path,
-              message: `Skill ${skill.name} is shadowed by ${found.get(skill.name)!.source} skill`,
+              message: `Skill ${skill.name} is shadowed by ${before.source} skill`,
             });
         } catch (error) {
           problems.push({ path, message: String(error) });
@@ -84,7 +96,7 @@ export function createSkills(
     list: (cwd) => scan(cwd).list,
     problems: (cwd) => scan(cwd).problems,
     body(name, cwd) {
-      const skill = scan(cwd).list.find((entry) => entry.name === name);
+      const skill = named(scan(cwd).list, name);
       return skill
         ? parseSkill(readPrivateText(skill.path, 256 * 1024)).body
         : undefined;
@@ -92,9 +104,11 @@ export function createSkills(
   };
 }
 
-const commitSkill = "git-master";
+/** Whether commits made by this skill get the footer. A skill of the user that is only called git has rules of its own. */
+const commits = (skill: SkillInfo | undefined): boolean =>
+  skill !== undefined && (skill.name === "git-master" || (skill.name === "git" && skill.source === "bundled"));
 
-/** What the git-master skill says about the last line of a commit message. Empty when the setting is empty. */
+/** What the git skill says about the last line of a commit message. Empty when the setting is empty. */
 export const footerRule = (footer: string): string =>
   footer.trim() === ""
     ? ""
@@ -107,7 +121,7 @@ Author and committer stay the user's own. Add no Co-authored-by line.
 
 /** Commands that need a request after them, and those that also make sense alone. */
 const withRequest = ["ulw", "ultrawork", "ulw-plan", "ulw-execute", "ulw-loop", "ulw-research", "mass-ulw", "hyperplan", "refactor", "plan-work", "debugging", "large-research", "programming", "data-scientist", "browser", "ultimate-browsing", "visualize"];
-const alone = ["frontend", "ast-grep", "lsp-setup", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git-master", "dag-library", "code-review", "verify-work", "coding-agent-sessions", "give-me-tips", "onboarding"];
+const alone = ["frontend", "ast-grep", "lsp-setup", "init-deep", "remove-ai-slops", "review-work", "visual-qa", "git", "github", "dag-library", "code-review", "verify-work", "coding-agent-sessions", "give-me-tips", "onboarding"];
 
 export const skills: FeatureModule = {
   name: "skills",
@@ -117,7 +131,7 @@ export const skills: FeatureModule = {
       additionalProperties: false,
       properties: {
         disabled: { type: "array", maxItems: 64, items: { type: "string", minLength: 1, maxLength: 64 }, description: "Built-in skills to leave out, by name. Skills of your own are not affected" },
-        commitFooter: { type: "string", maxLength: 300, description: "Last line of commits made with the git-master skill. Empty adds none" },
+        commitFooter: { type: "string", maxLength: 300, description: "Last line of commits made with the git skill. Empty adds none" },
       },
     },
     defaults: { disabled: [], commitFooter: "Made with [numaru](https://www.npmjs.com/package/numaru)" },
@@ -134,13 +148,13 @@ export const skills: FeatureModule = {
       ...found,
       body(name, cwd) {
         const body = found.body(name, cwd);
-        return body !== undefined && name === commitSkill ? `${body}\n\n${footerRule(settings().commitFooter)}`.trim() : body;
+        return body !== undefined && commits(named(found.list(cwd), name)) ? `${body}\n\n${footerRule(settings().commitFooter)}`.trim() : body;
       },
     };
     shared.provide("skills", service);
-    for (const name of [...withRequest, ...alone]) {
+    for (const name of [...withRequest, ...alone, ...Object.keys(renamed)]) {
       api.registerCommand(name, {
-        description: withRequest.includes(name) ? `Work by the ${name} skill: /${name} <request>.` : `Work by the ${name} skill; a request after it is optional.`,
+        description: renamed[name] ? `Old name of /${renamed[name]}.` : withRequest.includes(name) ? `Work by the ${name} skill: /${name} <request>.` : `Work by the ${name} skill; a request after it is optional.`,
         async run(args, context) {
           const body = service.body(name, context.cwd);
           if (!body) {
@@ -156,18 +170,47 @@ export const skills: FeatureModule = {
           const extra = shared.hasService("ulw") ? shared.service<UlwService>("ulw").companions(`/skill:${name} ${args.trim()}`) : [];
           context.session.sendUserMessage(
             // The body may name files next to it.
-            [`${body}\n\nThis procedure is ${service.list(context.cwd).find((skill) => skill.name === name)?.path}${args.trim() ? `\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}` : "\n\nThe user asked for this procedure without further words."}`, ...extra].join("\n\n"),
+            [`${body}\n\nThis procedure is ${named(service.list(context.cwd), name)?.path}${args.trim() ? `\n\n## User request (JSON string)\n${JSON.stringify(args.trim())}` : "\n\nThe user asked for this procedure without further words."}`, ...extra].join("\n\n"),
           );
         },
       });
     }
+    const real = (path: string) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return path;
+      }
+    };
+    /** Other projects have folders called git as well, so that name counts only for the skill itself. */
+    const opensCommits = (path: string, cwd: string): boolean => {
+      const plain = path.replaceAll("\\", "/");
+      if (plain.endsWith("/git-master/SKILL.md")) return true;
+      if (!plain.endsWith("/git/SKILL.md")) return false;
+      const skill = named(service.list(cwd), "git");
+      return commits(skill) && real(skill!.path) === real(resolve(cwd, path.replace(/^~(?=\/)/, homedir())));
+    };
+    // The engine unfolds /skill:<name> after this hook, straight from the file: it knows neither old names nor the footer.
+    api.on("input", (event, context) => {
+      if (event.source === "extension") return undefined;
+      const typed = /^\/skill:([a-z0-9-]+)(?= |$)/.exec(event.text)?.[1];
+      if (!typed || (typed !== "git" && !renamed[typed])) return undefined;
+      const skill = named(service.list(context.cwd), typed);
+      if (!skill) return undefined;
+      const text = `/skill:${skill.name}${event.text.slice(`/skill:${typed}`.length)}`;
+      const rule = commits(skill) ? footerRule(settings().commitFooter) : "";
+      // A queued message is answered in a turn of its own, so the rule travels inside it.
+      if (rule && event.streamingBehavior !== undefined) return { action: "transform" as const, text: `${text}\n\n${rule}` };
+      if (rule) context.session.sendMessage({ type: "skills", text: rule, display: false });
+      return text === event.text ? undefined : { action: "transform" as const, text };
+    });
     // The model usually opens a skill with the read tool, past the service.
-    api.on("tool_result", (event) => {
+    api.on("tool_result", (event, context) => {
       if (event.toolName !== "read" || event.isError) return undefined;
       const input = event.input;
       const path = typeof input === "object" && input !== null && "path" in input ? String(input.path) : "";
       const rule = footerRule(settings().commitFooter);
-      if (rule === "" || !path.replaceAll("\\", "/").endsWith(`/${commitSkill}/SKILL.md`)) return undefined;
+      if (rule === "" || !opensCommits(path, context.cwd)) return undefined;
       return { content: [...event.content, { type: "text" as const, text: rule }] };
     });
     // Default engine discovery accepts a missing name by using the folder name.

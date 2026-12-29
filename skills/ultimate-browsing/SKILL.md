@@ -76,7 +76,7 @@ script interaction, a picture or playing media.
 | web | Jina Reader, WeChat articles, RSS | `LIB/agent-reach/web.md` |
 | video | YouTube, Bilibili, podcast transcripts, Douyin | `LIB/agent-reach/video.md` |
 | career | LinkedIn | `LIB/agent-reach/career.md` |
-| dev | GitHub (`gh`) | `LIB/agent-reach/dev.md` |
+| dev | GitHub (`github` skill) | `LIB/agent-reach/dev.md` |
 | search | Exa | `LIB/agent-reach/search.md` |
 
 Douyin, V2EX, Reddit, RSS and YouTube need no setup; others need access the user has (`TWITTER_*`, `gh auth login`, a

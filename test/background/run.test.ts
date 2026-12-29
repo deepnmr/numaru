@@ -110,3 +110,18 @@ test("partial first-word allow never silently permits complex syntax", async () 
   expect(fake.jobs).toHaveLength(0);
   expect(fake.watches).toHaveLength(0);
 });
+
+test("a command gets no secrets of the environment, but the choice of certificates", async () => {
+  const before = { ca: process.env.NODE_USE_SYSTEM_CA, token: process.env.GH_TOKEN };
+  Object.assign(process.env, { NODE_USE_SYSTEM_CA: "1", GH_TOKEN: "not-for-commands" });
+  try {
+    const fake = setup("allow");
+    await fake.call("bg_run", { command: "echo \"ca=$NODE_USE_SYSTEM_CA token=$GH_TOKEN.\"" });
+    expect(JSON.stringify(await fake.jobs[0]!.job.result())).toContain("ca=1 token=.");
+  } finally {
+    for (const [name, value] of [["NODE_USE_SYSTEM_CA", before.ca], ["GH_TOKEN", before.token]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});

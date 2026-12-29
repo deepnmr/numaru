@@ -50,7 +50,7 @@
 | `memory.compileWarnTokens` | integer | `30000` | minimum 100; maximum 10000000 | Size of system/ that brings a warning; from 80% on a dream is started |
 | `memory.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
 | `skills.disabled` | array of string | `[]` | maxItems 64 | Built-in skills to leave out, by name. Skills of your own are not affected |
-| `skills.commitFooter` | string | `"Made with [numaru](https://www.npmjs.com/package/numaru)"` | maxLength 300 | Last line of commits made with the git-master skill. Empty adds none |
+| `skills.commitFooter` | string | `"Made with [numaru](https://www.npmjs.com/package/numaru)"` | maxLength 300 | Last line of commits made with the git skill. Empty adds none |
 | `delegate.maxConcurrent` | integer | `4` | minimum 1; maximum 32 |  |
 | `delegate.perProvider` | object (free keys) | `{}` |  |  |
 | `delegate.maxQueued` | integer | `64` | minimum 1; maximum 10000 |  |
