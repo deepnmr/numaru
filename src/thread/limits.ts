@@ -19,13 +19,25 @@ export const bucketRefillMs = 5 * second;
 export const backlogMessages = 128;
 export const backlogBytes = 1024 * 1024;
 export const messageLifeMs = day;
+/** How often an open session renews the messages it holds back. */
+export const keepWaitingMs = messageLifeMs / 2;
 
 /** Largest message of the tool; scripts may send up to `backlogBytes`. */
 export const toolMessageBytes = 32 * 1024;
 export const relayTextBytes = 32 * 1024;
 export const readDefaultBytes = 128 * 1024;
 export const readMaxBytes = 1024 * 1024;
+/** Messages of a part that is read backward, and the most of any part. */
 export const readTailItems = 60;
+export const readMostItems = 200;
+/** How far back one part looks once it has found something. */
+export const readScanBytes = 1024 * 1024;
+export const readErrorChars = 500;
+/** Longest wait of a reader for the end of a turn. */
+export const waitMostMs = 600 * second;
+/** How long a session that shows no turn is watched before it counts as idle: a turn just asked for may not show yet. */
+export const waitQuietMs = 3 * second;
+export const waitLookMs = 250;
 
 export const keepMs = 30 * day;
 export const sweepRows = 256;

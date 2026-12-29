@@ -25,6 +25,8 @@ export interface HostedRequest {
   /** Session file to continue from as a copy. */
   fork: string | undefined;
   model: ModelRef | undefined;
+  /** Thinking level it starts with. */
+  level: string | undefined;
   skills: readonly string[];
 }
 
@@ -61,6 +63,7 @@ export async function startHosted(request: HostedRequest, up: (id: string) => Pr
         ...["--mode", "rpc", "--session-id", id],
         ...(request.name ? ["--name", request.name] : []),
         ...(request.model ? ["--model", `${request.model.provider}/${request.model.id}`] : []),
+        ...(request.level ? ["--thinking", request.level] : []),
         ...(request.fork ? ["--fork", request.fork] : []),
       ],
       cwd,

@@ -19,7 +19,10 @@ export interface Author {
   display: string;
   user_id?: string;
 }
-export type Origin = { session: string } | { platform: string; account: string; chat: string; thread: string; message: string; author?: Author };
+export type Origin =
+  /** `opened`: the session was made for this message by the one that sent it. */
+  | { session: string; opened?: true }
+  | { platform: string; account: string; chat: string; thread: string; message: string; author?: Author };
 export interface Message {
   id: string;
   target: string;
@@ -205,13 +208,31 @@ function spend(tx: Tx, { sender, target }: SendRequest, now: number): void {
   tx.run("INSERT INTO buckets (sender, target, tokens, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET tokens = excluded.tokens, at = excluded.at", bucket, target, tokens - 1, now);
 }
 
+/** Messages that wait for a session past their time will not be taken any more, whether it ever opens again or not. */
+const expire = (tx: Tx, now: number, target?: string): number =>
+  tx.run(
+    `UPDATE messages SET state = 'refused', reason = 'expired', changed_at = ? WHERE id IN (SELECT id FROM messages WHERE state = 'queued' AND expires_at <= ? ${target === undefined ? "" : "AND target = ?"} LIMIT ?)`,
+    ...[now, now, ...(target === undefined ? [] : [target]), limits.sweepRows],
+  );
+/** Marks of dead processes that hold expired messages of a session. Nobody will finish those, so they take no room. */
+async function deadHolders(store: Store, target: string, now: number): Promise<string[]> {
+  const marks = await store.read((tx) => tx.all("SELECT DISTINCT claimed_by FROM messages WHERE target = ? AND state IN ('admitting','admitted') AND expires_at <= ?", target, now));
+  const dead: string[] = [];
+  for (const { claimed_by } of marks) {
+    const holder = readHolder(claimed_by as string | null);
+    if (holder && (await gone(holder))) dead.push(String(claimed_by));
+  }
+  return dead;
+}
+
 /** Writes a message with its receipt and spends the budgets, all or nothing. A repeated call gets the answer of the first. */
-export function enqueue(store: Store, request: SendRequest): Promise<{ fresh: string } | { settled: Sent }> {
+export async function enqueue(store: Store, request: SendRequest): Promise<{ fresh: string } | { settled: Sent }> {
   const { sender, target, body, mode, key } = request;
   const now = store.now();
   const bytes = Buffer.byteLength(body);
   const author = "author" in sender.origin ? sender.origin.author : undefined;
   const args = sendArguments(request, sender.binding, author);
+  const dead = await deadHolders(store, target, now);
   return store.write((tx) => {
     const receipt = receiptOf(tx, sender.principal, "send", key, now);
     if (receipt) return { settled: repeated(store, tx, receipt, sender.principal, key, args) };
@@ -223,7 +244,11 @@ export function enqueue(store: Store, request: SendRequest): Promise<{ fresh: st
         throw new Refusal("binding_inactive", "The binding no longer leads to this session.", { binding_id: sender.binding.id });
       if (end !== null) expires = Math.min(expires, end);
     }
-    const load = tx.one(`SELECT count(*) AS n, coalesce(sum(bytes), 0) AS size FROM messages WHERE target = ? AND state IN ${openStates}`, target);
+    expire(tx, now, target);
+    const load = tx.one(
+      `SELECT count(*) AS n, coalesce(sum(bytes), 0) AS size FROM messages WHERE target = ? AND state IN ${openStates} AND NOT (expires_at <= ? AND coalesce(claimed_by, '') IN (${dead.map(() => "?").join(",")}))`,
+      ...[target, now, ...dead],
+    );
     if (Number(load?.n) >= limits.backlogMessages || Number(load?.size) + bytes > limits.backlogBytes)
       throw new Refusal("queue_full", "Too much is already waiting for this session.", { max_messages: limits.backlogMessages, max_bytes: limits.backlogBytes });
     const { chain, hop } = placeInChain(tx, request, now);
@@ -297,6 +322,20 @@ export interface Ledger {
   /** Part of the conversation. */
   seen: ReadonlySet<string>;
 }
+/** Puts a message back among those that wait. The turn a steering one was meant for is gone, but it is still wanted. */
+const release = (tx: Tx, id: string, claimed: string | null, now: number): number =>
+  tx.run(
+    "UPDATE messages SET state = 'queued', mode = CASE mode WHEN 'steer' THEN 'auto' ELSE mode END, expected_turn = NULL, claimed_by = NULL, lane = NULL, outcome = NULL, turn = NULL, changed_at = ? WHERE id = ? AND claimed_by IS ? AND state <> 'applied'",
+    ...[now, id, claimed],
+  );
+/** A process lets go of a session: what the conversation holds is done, the rest waits for whoever opens it next. */
+export function handBack(tx: Tx, target: string, self: Holder, seen: ReadonlySet<string>, now: number): void {
+  const mark = JSON.stringify(self);
+  for (const { id } of tx.all("SELECT id FROM messages WHERE target = ? AND state IN ('admitting','admitted') AND claimed_by = ?", target, mark))
+    if (seen.has(String(id))) tx.run("UPDATE messages SET state = 'applied', changed_at = ? WHERE id = ?", now, id!);
+    else release(tx, String(id), mark, now);
+}
+
 /**
  * The receiver's look at its messages: settles what is done, takes back what a dead process had claimed, drops what is too
  * old, and returns the rest in order. `inFile` tells whether the saved conversation holds a message.
@@ -329,18 +368,49 @@ export async function reconcile(store: Store, target: string, self: Holder, ledg
   return store.write((tx) => {
     for (const message of waiting) {
       const next = verdicts.get(message.id);
-      // The turn a steering message was meant for is gone. It is still wanted, so it becomes an ordinary one.
-      if (next === "queued")
-        tx.run("UPDATE messages SET state = 'queued', mode = CASE mode WHEN 'steer' THEN 'auto' ELSE mode END, expected_turn = NULL, claimed_by = NULL, lane = NULL, outcome = NULL, turn = NULL, changed_at = ? WHERE id = ? AND claimed_by IS ? AND state <> 'applied'", now, message.id, message.claimed_by);
+      if (next === "queued") release(tx, message.id, message.claimed_by, now);
       else if (next) tx.run("UPDATE messages SET state = ?, changed_at = ? WHERE id = ? AND claimed_by IS ?", next, now, message.id, message.claimed_by);
     }
-    tx.run("UPDATE messages SET state = 'refused', reason = 'expired', changed_at = ? WHERE target = ? AND state = 'queued' AND expires_at <= ?", now, target, now);
+    expire(tx, now, target);
     return tx.all("SELECT * FROM messages WHERE target = ? AND state = 'queued' ORDER BY seq", target).map(fromRow);
   });
 }
-/** Takes a message for this process. False when somebody else was faster or it is no longer wanted. */
-export const claim = (store: Store, id: string, self: Holder, lane: "steer" | "follow_up"): Promise<boolean> =>
-  store.write((tx) => tx.run("UPDATE messages SET state = 'admitting', claimed_by = ?, lane = ?, changed_at = ? WHERE id = ? AND state = 'queued'", JSON.stringify(self), lane, store.now(), id) === 1);
+/**
+ * Takes a message for this process. False when somebody else was faster, when it is no longer wanted, or when the session
+ * is by now registered under another mark than `mark`: then the user looks at it in another process.
+ */
+export const claim = (store: Store, id: string, self: Holder, mark: string | null, lane: "steer" | "follow_up"): Promise<boolean> =>
+  store.write(
+    (tx) =>
+      tx.run(
+        "UPDATE messages SET state = 'admitting', claimed_by = ?, lane = ?, changed_at = ? WHERE id = ? AND state = 'queued' AND EXISTS (SELECT 1 FROM sessions WHERE id = messages.target AND holder IS ?)",
+        ...[JSON.stringify(self), lane, store.now(), id, mark],
+      ) === 1,
+  );
+/** An open session still wants what it holds back, however long its user takes. A binding's own end stays the end. */
+export const keepWaiting = (store: Store, target: string, mark: string): Promise<number> =>
+  store.write((tx) => {
+    const until = store.now() + limits.messageLifeMs;
+    return tx.run(
+      `UPDATE messages SET expires_at = max(expires_at, min(?, coalesce((SELECT expires_at FROM bindings WHERE id = messages.binding), ?)))
+       WHERE target = ? AND state = 'queued' AND EXISTS (SELECT 1 FROM sessions WHERE id = messages.target AND holder = ?)`,
+      ...[until, until, target, mark],
+    );
+  });
+/** What became of a message, for the one who sent it. */
+export interface Fate {
+  delivery_id: string;
+  state: "pending" | "admitted" | "applied" | "refused" | "outcome_unavailable";
+  reason?: string;
+  turn_id?: string;
+}
+export const fateOf = (store: Store, id: string, sender: string): Promise<{ target: string; fate: Fate } | undefined> =>
+  store.read((tx) => {
+    const message = findMessage(tx, id);
+    if (message?.sender !== sender) return undefined;
+    const state = message.state === "queued" || message.state === "admitting" ? "pending" : message.state;
+    return { target: message.target, fate: { delivery_id: id, state, ...(message.reason === null ? {} : { reason: message.reason }), ...(message.turn === null ? {} : { turn_id: String(message.turn) }) } };
+  });
 export const admitted = (store: Store, id: string, self: Holder, outcome: "started" | "steered" | "queued", turn: number): Promise<number> =>
   store.write((tx) => tx.run("UPDATE messages SET state = 'admitted', outcome = ?, turn = ?, changed_at = ? WHERE id = ? AND state = 'admitting' AND claimed_by = ?", outcome, turn, store.now(), id, JSON.stringify(self)));
 export const refuse = (store: Store, id: string, reason: Reason): Promise<number> =>
@@ -354,6 +424,7 @@ export function sweep(store: Store, tx: Tx): void {
   const old = now - limits.keepMs;
   const batch = limits.sweepRows;
   const removed = [
+    expire(tx, now),
     tx.run("DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM receipts WHERE expires_at <= ? LIMIT ?)", now, batch),
     ...tx
       .all("SELECT id FROM messages m WHERE state IN ('applied','refused') AND changed_at <= ? AND NOT EXISTS (SELECT 1 FROM receipts WHERE message = m.id) LIMIT ?", old, batch)

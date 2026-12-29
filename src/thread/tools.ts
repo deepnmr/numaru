@@ -2,8 +2,7 @@
 // deferred: a request carries none of them until the model has looked for one with `tool_search`.
 import { textResult, type JsonSchema, type Tool } from "../contract.ts";
 import { answer, Refusal, type Failure } from "./errors.ts";
-import { levels, type Gateway, type SendInput, type Target } from "./gateway.ts";
-import type { HostedRequest } from "./hosting.ts";
+import { levels, states, type CreateFrom, type Gateway, type ReadInput, type SendInput, type Target } from "./gateway.ts";
 import * as limits from "./limits.ts";
 import { events, platforms, requestKinds, statuses, type BindInput, type Event, type RequestKind } from "./relay.ts";
 import type { Receiver } from "./receiver.ts";
@@ -15,13 +14,13 @@ const choice = (values: readonly string[], description: string): JsonSchema => (
 
 const all_scope: JsonSchema = { type: "boolean", description: "Also sessions of other workspaces. Only when the user asked for that" };
 const idempotency_key = words("A repeated call with the same key gets the first result instead of acting twice");
-const thread = words("Id or exact name from thread_list, or self");
+const thread = words("Id, the first 8 or more characters of an id, or exact name from thread_list, or self");
 const session = words("Id or name of the session; default is this one");
 const binding_id = words("From thread_bind or thread_bindings");
 const expected_revision = whole("Revision you know from thread_bindings; a binding that changed since is left alone", 1);
 const delivering: Properties = {
   message: words(`What to tell it, at most ${limits.toolMessageBytes / 1024} KB. Say who you are and what you need`, limits.toolMessageBytes),
-  delivery: choice(["auto", "steer", "follow_up"], "auto (default) and follow_up start a turn when it is idle and else wait for the end of the running one; steer enters the running turn"),
+  delivery: choice(["auto", "steer", "follow_up"], "auto (default) starts a turn when it is idle and else enters the running one; follow_up waits for the end of the running turn; steer is only for the turn you name"),
   expected_turn_id: words("For steer: the turn_id from thread_list"),
   all_scope,
   idempotency_key,
@@ -39,20 +38,20 @@ export interface ToolPorts {
   receiver: Receiver;
   /** Id of this session. */
   session: () => string;
-  hosted: () => Pick<HostedRequest, "agentDir" | "model">;
+  hosted: () => CreateFrom;
 }
 export function createTools({ gateway, receiver, session: self, hosted }: ToolPorts): Tool[] {
   const tools: Tool[] = [];
   /** `search` holds the words a user might say; the model does not see them. */
-  function add(name: string, description: string, search: string, required: readonly string[], properties: Properties, run: (args: Args) => unknown): void {
+  function add(name: string, description: string, search: string, required: readonly string[], properties: Properties, run: (args: Args, signal: AbortSignal | undefined) => unknown): void {
     tools.push({
       name,
       description,
       exposure: "deferred",
       searchText: search,
       parameters: { type: "object", additionalProperties: false, required, properties },
-      async execute(args) {
-        const result = await answer(async () => run(args));
+      async execute(args, { signal }) {
+        const result = await answer(async () => run(args, signal));
         return textResult(JSON.stringify(result), result, (result as Partial<Failure>).kind === "error");
       },
     });
@@ -70,20 +69,34 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
     "List the user's open nmr sessions with id, name, state, model and turn. These are separate conversations, not helpers of yours; for those use task.",
     "which sessions are open, my other sessions, find a session by name",
     [],
-    { all_scope },
-    (args) => gateway().list(args.all_scope === true),
+    {
+      query: words("Only sessions with this in their id, name or folder"),
+      state: { type: "array", minItems: 1, items: { type: "string", enum: states }, description: "Only sessions in one of these states" },
+      limit: whole("Most sessions to list; rows_omitted counts the others", 1),
+      all_scope,
+    },
+    (args) => gateway().list(args),
   );
   add(
     "thread_read",
-    "Read what was said in another session, open or saved: its latest part, or what follows a cursor. This is how you get the answer to a message you sent.",
-    "transcript of another session, what did the other session say, its output, check its progress",
+    "Read what was said in another session, open or saved: its latest part, always with the last message, or what lies after or before a cursor. This is how you get the answer to a message you sent; with wait_ms it waits until the session is done.",
+    "transcript of another session, what did the other session say, its output, check its progress, wait until it is finished",
     ["thread"],
-    { thread, cursor: words("next_cursor of the part before", 1000), max_bytes: whole(`Size of the part, default ${limits.readDefaultBytes}`, 1, limits.readMaxBytes), all_scope },
-    (args) => gateway().read(args as unknown as Target),
+    {
+      thread,
+      wait_ms: whole("Wait up to this long for the session to finish its turn, then read; wait tells how that went", 0, limits.waitMostMs),
+      cursor: words("next_cursor for what came after a part, older_cursor for what came before it", 1000),
+      from_start: { type: "boolean", description: "Begin with the first message. Not with cursor" },
+      limit: whole(`Most messages of the part, default ${limits.readTailItems} for the latest ones, at most ${limits.readMostItems}`, 1),
+      max_bytes: whole(`Size of the part, default ${limits.readDefaultBytes}`, 1, limits.readMaxBytes),
+      delivery_id: words("Only tell what became of this message of yours to that session"),
+      all_scope,
+    },
+    (args, signal) => gateway().read(args as unknown as ReadInput, signal),
   );
   add(
     "thread_send",
-    "Write to another session. An idle one starts on it at once, a busy one takes it when its turn ends, a closed one at its next start. It does not answer by itself: read it later.",
+    "Write to another session. An idle one starts on it at once, a busy one takes it into the running turn, a closed one at its next start. It does not answer by itself: read it with thread_read and wait_ms.",
     "message another session, tell the other session, talk to that session, ask the session called",
     ["thread", "message"],
     { thread, ...delivering },
@@ -105,11 +118,14 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
   );
   add(
     "thread_create",
-    "Open another session beside this one. It has no terminal, outlives yours, and gets its first request through thread_send. For a part of your own work use task instead.",
+    "Open another session beside this one. It has no terminal, outlives yours, and starts on prompt; more goes through thread_send. For a part of your own work use task instead.",
     "new session, second session in parallel, start another conversation, fork a session",
     [],
     {
+      prompt: words(`Its first request, at most ${limits.toolMessageBytes / 1024} KB. The field prompt of the result tells whether it arrived`, limits.toolMessageBytes),
       name: words("Name nobody else has", 200),
+      model: words("provider/id; default is your model"),
+      reasoning: choice(levels, "How much it thinks; the result tells the level its model really uses"),
       cwd: words("Its folder; default is yours", 4096),
       fork_from: words("Session whose conversation it starts with"),
       skills: { type: "array", minItems: 1, maxItems: 16, items: { type: "string", minLength: 1, maxLength: 64 }, description: "Names of installed skills it follows from the start" },
@@ -127,11 +143,11 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
   );
   add(
     "thread_rename",
-    "Give an open session another name. Its id stays.",
-    "rename session, call the session something else, session title",
-    ["thread", "name"],
+    "Give an open session another name, by default this one. Its id stays.",
+    "rename session, call the session something else, session title, name this session",
+    ["name"],
     { thread, name: words("Name nobody else has", 200), all_scope, idempotency_key },
-    (args) => gateway().rename(args as unknown as Target & { name: string }),
+    (args) => gateway().rename(args as unknown as { name: string }),
   );
   add(
     "thread_set_model",

@@ -49,7 +49,7 @@ export const thread: FeatureModule = {
       return { principal: `session:${id}`, session: id, actor: receiver.name() ?? id, cwd: api.context().session.cwd(), ...receiver.sending() };
     };
     const gateway: Gateway = createGateway({ agentDir, store, caller });
-    for (const tool of createTools({ gateway: () => gateway, receiver, session, hosted: () => ({ agentDir, model: api.context().session.model.current() }) })) api.registerTool(tool);
+    for (const tool of createTools({ gateway: () => gateway, receiver, session, hosted: () => ({ agentDir, model: api.context().session.model.current(), models: () => api.context().session.model.list() }) })) api.registerTool(tool);
     // For layers above: the same operations as `nmr thread`, in the name of the user.
     shared.provide("threads", createClient({ agentDir, cwd: () => api.context().cwd, uid: process.getuid?.() ?? 0, user: userInfo().username, store }));
 

@@ -60,7 +60,7 @@ const candidates = (places: readonly Place[]) => ({
 });
 function unusable(address: string): Failure | undefined {
   // oxlint-disable-next-line no-control-regex
-  if (normalName(address) === "" || /[\u0000-\u0008\u000e-\u001f\u007f]/.test(address)) return fail("invalid_arguments", "The address of the session is empty or holds control characters.");
+  if (normalName(address) === "" || /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/.test(address)) return fail("invalid_arguments", "The address of the session is empty or holds control characters.");
 }
 
 export function resolve<T extends Place>(places: readonly T[], address: string, scope: Scope): { kind: "ok"; place: T } | Failure {
@@ -73,6 +73,18 @@ export function resolve<T extends Place>(places: readonly T[], address: string, 
   if (named.length === 1) return { kind: "ok", place: named[0]! };
   if (named.length > 1) return fail("ambiguous_target", `${named.length} sessions are called "${address}".`, candidates(named), "Use the thread_id of the one you mean.");
   return fail("not_found", `No session ${scope.all ? "" : "of this workspace "}has the id or name "${address}".`);
+}
+
+/** Eight or more characters of an id, as somebody copies them from a list. */
+export const isIdStart = (address: string): boolean => /^[0-9a-f]{8}[0-9a-f-]{0,28}$/.test(address);
+/** The only session whose id begins like this. Asked last: a name that looks like an id is still a name. */
+export function byStart<T extends Place>(places: readonly T[], start: string, scope: Scope): { kind: "ok"; place: T } | Failure {
+  const all = places.filter((place) => place.thread_id.startsWith(start));
+  const near = inScope(all, scope);
+  if (near.length === 1) return { kind: "ok", place: near[0]! };
+  if (near.length > 1) return fail("ambiguous_target", `The ids of ${near.length} sessions begin with ${start}.`, candidates(near), "Use the whole thread_id of the one you mean.");
+  if (all.length > 0) return fail("scope_denied", `The session whose id begins with ${start} works in another workspace.`);
+  return fail("not_found", `No session has the id or name "${start}", or an id that begins like that.`);
 }
 
 /** Share of three-letter pieces two texts have in common, from 0 to 1. */

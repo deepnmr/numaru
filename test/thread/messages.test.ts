@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
-import { databaseFile } from "../../src/thread/db.ts";
+import { databaseFile, openStore } from "../../src/thread/db.ts";
 import { answer, LockWait } from "../../src/thread/errors.ts";
-import { admitted, claim, enqueue, findMessage, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
+import { admitted, claim, enqueue, fateOf, findMessage, handBack, keepWaiting, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
 import type { Holder } from "../../src/thread/holder.ts";
 import { agent, errorOf, ok, send, world } from "./support.ts";
 
@@ -17,7 +17,7 @@ const trying = async (...args: Parameters<typeof send>) => errorOf(await answer(
 /** Lets a session take what waits, as its receiver would. */
 async function take(target: string): Promise<void> {
   for (const { id } of await reconcile(w.store, target, self, none, nothing)) {
-    await claim(w.store, id, self, "follow_up");
+    await claim(w.store, id, self, null, "follow_up");
     await admitted(w.store, id, self, "started", 7);
   }
 }
@@ -29,8 +29,8 @@ test("messages wait in order and tell what became of them", async () => {
   expect(second.delivery).toEqual({ kind: "queued_offline", queue_position: 2 });
   const waiting = await reconcile(w.store, "b", self, none, nothing);
   expect(waiting.map(({ body }) => body)).toEqual(["one", "two"]);
-  expect(await claim(w.store, first.delivery_id, self, "follow_up")).toBe(true);
-  expect(await claim(w.store, first.delivery_id, self, "follow_up")).toBe(false);
+  expect(await claim(w.store, first.delivery_id, self, null, "follow_up")).toBe(true);
+  expect(await claim(w.store, first.delivery_id, self, null, "follow_up")).toBe(false);
   await admitted(w.store, first.delivery_id, self, "started", 9);
   await reconcile(w.store, "b", self, { pending: new Set(), seen: new Set([first.delivery_id]) }, nothing);
   expect(await state(first.delivery_id)).toBe("applied");
@@ -113,9 +113,9 @@ test("what a dead process had claimed is delivered once, a live one keeps it", a
   for (let at = 0; at < 3; at++) ids.push(ok(await send(w.store, agent("a"), "b")).delivery_id);
   const dead: Holder = { pid: 2 ** 22 + 1, started: null, instance: "gone" };
   const alive: Holder = { pid: process.ppid, started: null, instance: "busy" };
-  await claim(w.store, ids[0]!, dead, "follow_up");
-  await claim(w.store, ids[1]!, dead, "follow_up");
-  await claim(w.store, ids[2]!, alive, "follow_up");
+  await claim(w.store, ids[0]!, dead, null, "follow_up");
+  await claim(w.store, ids[1]!, dead, null, "follow_up");
+  await claim(w.store, ids[2]!, alive, null, "follow_up");
   const back = await reconcile(w.store, "b", self, none, () => new Set([ids[0]!]));
   expect(back.map(({ id }) => id)).toEqual([ids[1]!]);
   expect(await state(ids[0]!)).toBe("applied");
@@ -161,7 +161,76 @@ test("old rows go, and what somebody may still ask for stays", async () => {
   w.tick(31 * 24 * 3600_000);
   await w.store.write((tx) => sweep(w.store, tx));
   expect(await state(sent.delivery_id)).toBeUndefined();
-  expect(await state(open.delivery_id)).toBe("queued");
+  expect(await state(open.delivery_id)).toBe("refused");
   const left = await w.store.read((tx) => ["receipts", "chains", "links", "buckets"].map((table) => tx.one(`SELECT count(*) AS n FROM ${table}`)?.n));
   expect(left).toEqual([0, 0, 0, 0]);
+});
+
+test("messages nobody took in time make room for new ones, though the session never opens again", async () => {
+  for (let at = 0; at < 128; at++) ok(await send(w.store, agent(`s${at}`), "closed"));
+  w.tick(24 * 3600_000 - 1);
+  expect(await trying(w.store, agent("late"), "closed")).toMatchObject({ code: "queue_full" });
+  w.tick(1);
+  ok(await send(w.store, agent("late"), "closed"));
+  expect(await w.store.read((tx) => tx.one("SELECT count(*) AS n FROM messages WHERE state = 'refused' AND reason = 'expired'")?.n)).toBe(128);
+});
+
+test("what a dead process held past its time takes no room, what a live one holds does", async () => {
+  const dead: Holder = { pid: 2 ** 22 + 1, started: null, instance: "gone" };
+  const alive: Holder = { pid: process.ppid, started: null, instance: "busy" };
+  for (const [target, holder] of [["one", dead], ["two", alive]] as const)
+    for (let at = 0; at < 128; at++) await claim(w.store, ok(await send(w.store, agent(`s${at}`), target)).delivery_id, holder, null, "follow_up");
+  expect(await trying(w.store, agent("x"), "one")).toMatchObject({ code: "queue_full" });
+  w.tick(24 * 3600_000);
+  ok(await send(w.store, agent("x"), "one"));
+  expect(await trying(w.store, agent("x"), "two")).toMatchObject({ code: "queue_full" });
+});
+
+test("a message goes only to the process the session is entered for", async () => {
+  const sent = ok(await send(w.store, agent("a"), "b"));
+  await w.store.write((tx) => tx.run("UPDATE sessions SET holder = 'second' WHERE id = 'b'"));
+  expect(await claim(w.store, sent.delivery_id, self, "first", "follow_up")).toBe(false);
+  expect(await state(sent.delivery_id)).toBe("queued");
+  expect(await claim(w.store, sent.delivery_id, self, "second", "follow_up")).toBe(true);
+});
+
+test("a process that leaves a session settles what was read and gives back the rest", async () => {
+  const ids: string[] = [];
+  for (let at = 0; at < 3; at++) ids.push(ok(await send(w.store, agent("a"), "b")).delivery_id);
+  const alive: Holder = { pid: process.ppid, started: null, instance: "busy" };
+  await claim(w.store, ids[0]!, self, null, "follow_up");
+  await claim(w.store, ids[1]!, self, null, "steer");
+  await admitted(w.store, ids[1]!, self, "steered", 4);
+  await claim(w.store, ids[2]!, alive, null, "follow_up");
+  await w.store.write((tx) => handBack(tx, "b", self, new Set([ids[0]!]), w.store.now()));
+  expect(await Promise.all(ids.map(state))).toEqual(["applied", "queued", "admitting"]);
+  expect(await w.store.read((tx) => findMessage(tx, ids[1]!))).toMatchObject({ lane: null, outcome: null, turn: null, claimed_by: null });
+});
+
+test("an open session keeps what it holds back longer than a day", async () => {
+  const sent = ok(await send(w.store, agent("a"), "b"));
+  await w.store.write((tx) => tx.run("UPDATE sessions SET holder = 'open' WHERE id = 'b'"));
+  w.tick(20 * 3600_000);
+  expect(await keepWaiting(w.store, "b", "another")).toBe(0);
+  expect(await keepWaiting(w.store, "b", "open")).toBe(1);
+  w.tick(20 * 3600_000);
+  expect((await reconcile(w.store, "b", self, none, nothing)).map(({ id }) => id)).toEqual([sent.delivery_id]);
+});
+
+test("only the sender learns what became of a message", async () => {
+  const { delivery_id } = ok(await send(w.store, agent("a"), "b"));
+  expect(await fateOf(w.store, delivery_id, "session:a")).toEqual({ target: "b", fate: { delivery_id, state: "pending" } });
+  await take("b");
+  expect(await fateOf(w.store, delivery_id, "session:a")).toEqual({ target: "b", fate: { delivery_id, state: "admitted", turn_id: "7" } });
+  expect(await fateOf(w.store, delivery_id, "session:c")).toBeUndefined();
+});
+
+test("a store of a newer numaru is used only when it says so", async () => {
+  ok(await send(w.store, agent("a"), "b"));
+  await w.store.write((tx) => tx.all("PRAGMA user_version = 9"));
+  const older = openStore(w.dir);
+  await expect(older.read((tx) => tx.one("SELECT 1 AS yes"))).rejects.toThrow("newer numaru");
+  await w.store.write((tx) => tx.run("INSERT INTO meta (key, value) VALUES ('reader_floor', '1')"));
+  expect(await older.read((tx) => tx.one("SELECT count(*) AS n FROM messages")?.n)).toBe(1);
+  older.close();
 });

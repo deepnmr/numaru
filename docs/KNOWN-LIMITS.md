@@ -81,7 +81,7 @@ Y34 and Y38 await human confirmation. The other checks not run, and why, are lis
 Session history identifies a workspace by path alone. A recorded path that differs from the current directory's physical absolute path requires `crossWorkspace: true` and user approval. If a real directory replaces a former link at the same path, or another project reuses that path, the record cannot distinguish the old directory from the new one.
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
-- Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed.
+- Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed. Open in two terminals, a session gets its messages only in the one opened last. A closed session is not started by a message.
 - Locks and the search for running sessions work within one computer. Do not use one `~/.numaru` from two computers at the same time, for example over a network folder. A process that hangs while it holds a lock keeps it; the message names the process to end.
 - Formatting, the comment check and the check with the language server follow edits of the main session, graphs and teams, not those of `task` sub-agents or of shell commands. The comment check reads code without a full parser and can be wrong in rare places.
 - A language server says when it is done with a file only if it can. When an answer does not come in time, `code_diagnostics` says "not confirmed"; the check after an edit then stays silent. Problems that an edit causes in other files are not part of that check. A TypeScript 7 compiler above the folder numaru was started in is not used.
@@ -91,7 +91,7 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 - `/frontend` leads to outside catalogs that may change or disappear. It was tried with a real model on one small page only. The brand designs describe how sites looked when their authors wrote them.
 - `/coding-agent-sessions` prints the records of other products as they are. They go into the conversation and to the model provider; only the masking of tool results hides secrets in them. Of the 28 products, only numaru, Claude Code, Codex and one other were tried with real records.
 - `/visual-qa` draws terminal programs with a small terminal of its own; rare control sequences may look different from your terminal. Images inside a terminal are not shown.
-- The main session does not go on to `models.mainFallback` when a provider no longer serves the model or the context is full; only sub-agents do. The engine decides this for the main session.
+- The main session does not go on to `models.mainFallback` when the context is full; it is compacted instead. Only sub-agents that have done nothing yet go on. The engine decides this for the main session.
 - `x_search` cannot renew an xAI login that has run out. Use a model of xAI once, or `/login`.
 - `nmr` remembers the Node.js program used at installation. If you remove that Node.js, install again.
 - An installed copy cannot be moved to another folder or account.

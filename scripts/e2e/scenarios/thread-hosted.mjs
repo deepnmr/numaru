@@ -8,17 +8,18 @@ import { call, threadCommand, until } from "./thread-talks.mjs";
 
 export default async function scenario(world) {
   world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
-  world.extraEnv = { NUMARU_THREAD_IDLE_MS: "4000" };
+  world.extraEnv = { NUMARU_THREAD_IDLE_MS: "10000" };
   const skill = join(world.agentDir(), "skills", "night-shift");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: night-shift\ndescription: Works at night.\n---\n\nSKILL-BODY-MARKER\n");
   world.script([
     { match: "^look", toolCalls: [call("tool_search", { query: "session", limit: 17 })] },
-    { match: "^make it", toolCalls: [call("thread_create", { name: "helper", skills: ["night-shift"] })] },
+    { match: "^make it", toolCalls: [call("thread_create", { name: "helper", skills: ["night-shift"], prompt: "FIRST-REQUEST", model: "script/third", reasoning: "low" })] },
     { match: "^copy it", toolCalls: [call("thread_create", { name: "copy", fork_from: "helper" })] },
     { match: "^rename it", toolCalls: [call("thread_rename", { thread: "helper", name: "night helper" })] },
     { match: "^think", toolCalls: [call("thread_set_reasoning", { thread: "helper", level: "max" })] },
     { match: "^stop it", toolCalls: [call("thread_interrupt", { thread: "night helper" })] },
+    { match: "^FIRST-REQUEST[^]*opened this session", text: "HELPER-BEGAN" },
     { match: "THREAD_MESSAGE.*WORK", text: "HELPER-WORKED" },
     { match: "THREAD_MESSAGE.*LONG", toolCalls: [call("bash", { command: "sleep 60" })] },
     { match: "THREAD_MESSAGE.*ASK", toolCalls: [call("ask", { questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue", description: "calm" }] }] })] },
@@ -37,8 +38,11 @@ export default async function scenario(world) {
     await say("look for tools");
     const made = await say("make it");
     check(made.includes("requested_skills"), `the session was made: ${made.slice(-1500)}`);
-    const { thread_id: id, surface } = helper();
-    equal(surface, "hosted", "it has no terminal");
+    const { thread_id: id, surface, model, thinking } = helper();
+    equal([surface, model, thinking], ["hosted", "script/third", "low"], "it has no terminal, and the model and level asked for");
+    const begun = threadCommand(world, "read", id, "--wait-ms", "20000");
+    equal(begun.wait.outcome, "settled", "its first turn ends");
+    check(begun.items.some(({ content }) => content === "HELPER-BEGAN"), `it began with the request it was made for: ${JSON.stringify(begun.items)}`);
     equal(threadCommand(world, "send", "helper", "WORK").delivery.kind, "started", "it starts on its first message");
     await until("it works", () => threadCommand(world, "read", id).items.some(({ content }) => content === "HELPER-WORKED"));
     check(world.modelLog().some((row) => row.kind === "system" && row.systemPrompt.includes("SKILL-BODY-MARKER")), "it follows the skill");

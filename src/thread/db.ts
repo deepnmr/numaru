@@ -139,7 +139,9 @@ export function openStore(agentDir: string, now: () => number = Date.now): Store
   }
   function migrate(database: DatabaseSync, view: Tx): void {
     const level = () => Number(view.one("PRAGMA user_version")?.user_version ?? 0);
-    if (level() === schema.length) return;
+    /** A newer numaru names in the store the oldest version that can still work with it. */
+    const readable = () => level() > schema.length && Number(view.one("SELECT value FROM meta WHERE key = 'reader_floor'")?.value ?? Infinity) <= schema.length;
+    if (level() === schema.length || readable()) return;
     transact(database, () => {
       const from = level();
       if (from > schema.length) throw new Error(`The message store was written by a newer numaru (version ${from}, this one knows ${schema.length}). Update numaru.`);

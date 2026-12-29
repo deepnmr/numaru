@@ -325,8 +325,34 @@ interface ThreadKey {
  * every call answers with data. The fields are those of `nmr thread ... --json`.
  */
 export interface ThreadsService {
-	list(input?: ThreadScope): Promise<ThreadOutcome<{ threads: object[] }>>;
-	read(input: ThreadScope & { thread: string; max_bytes?: number | undefined; cursor?: string | undefined }): Promise<ThreadOutcome<{ thread_id: string; items: { seq: number; role: string; content: string }[]; truncated: boolean; next_cursor?: string }>>;
+	list(input?: ThreadScope & { query?: string | undefined; state?: readonly string[] | undefined; limit?: number | undefined }): Promise<ThreadOutcome<{ threads: object[]; rows_omitted?: number }>>;
+	/**
+	 * The latest part of a conversation, or what lies after or before a cursor. `seq` only orders the items. `truncated`:
+	 * there is more in the direction of reading. `next_cursor` leads to what comes later, also when nothing has come yet.
+	 */
+	read(
+		input: ThreadScope & {
+			thread: string;
+			max_bytes?: number | undefined;
+			cursor?: string | undefined;
+			limit?: number | undefined;
+			from_start?: boolean | undefined;
+			/** Waits up to this long, at most ten minutes, until the session has finished its turn. */
+			wait_ms?: number | undefined;
+			/** Only asks what became of this message; nothing is read. */
+			delivery_id?: string | undefined;
+		},
+	): Promise<
+		ThreadOutcome<{
+			thread_id: string;
+			items: { seq: number; role: string; content: string }[];
+			truncated: boolean;
+			next_cursor?: string;
+			older_cursor?: string;
+			wait?: { outcome: "settled" | "timeout" | "cancelled" | "ended" | "not_waited"; status: string; waited_ms: number };
+			delivery?: { delivery_id: string; state: string; reason?: string };
+		}>
+	>;
 	/** With `binding_id` the text comes from the bound chat and `idempotency_key` is the id of the chat's event. */
 	send(
 		input: ThreadScope &

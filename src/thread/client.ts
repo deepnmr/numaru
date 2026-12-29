@@ -17,7 +17,7 @@ export function createClient({ agentDir, cwd, uid, user, store }: ClientOptions)
   const gateway = createGateway({ agentDir, store, caller: () => ({ principal, actor: user, cwd: cwd() }) });
   const { relay } = gateway;
   return {
-    list: (input = {}) => answer(() => gateway.list(input.all_scope)),
+    list: (input = {}) => answer(() => gateway.list(input)),
     read: (input) => answer(() => gateway.read(input)),
     send: (input) =>
       answer(async () => {

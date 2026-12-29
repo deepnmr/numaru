@@ -5,15 +5,17 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { ThreadAuthor, ThreadOutcome } from "../services.ts";
+import { forTerminal, lineForTerminal } from "../core/terminal-text.ts";
 import { createClient } from "./client.ts";
 import { openStore } from "./db.ts";
 import { fail } from "./errors.ts";
 
 const usage = `Usage:
-  nmr thread list [--all-scope]
+  nmr thread list [--query <text>] [--state <a,b>] [--limit <n>] [--all-scope]
   nmr thread send <session> <text> [--mode auto|steer|follow_up] [--expected-turn <n>]
   nmr thread send --binding <id> [<session>] <text> [--mode auto|follow_up] [--author-id <id> --author-name <name> [--author-user-id <id>]]
-  nmr thread read <session> [--max-bytes <n>] [--cursor <c>]
+  nmr thread read <session> [--max-bytes <n>] [--limit <n>] [--cursor <c> | --from-start] [--wait-ms <n>]
+  nmr thread read <session> --delivery <id>
   nmr thread bind <session> --platform <p> --account <id> --chat <id> [--thread <id>] [--root-message <id>] [--progress-message <id>]
                   [--direction in|out|both] [--inbound-mode auto|follow_up] [--events <a,b>] [--policy <id>] [--ttl <seconds>|none]
   nmr thread unbind <binding> --revision <n>
@@ -34,9 +36,9 @@ const keyed = { "idempotency-key": text };
 const author = { "author-id": text, "author-name": text, "author-user-id": text };
 const place = { platform: text, account: text, chat: text, thread: text };
 const commands: Record<string, { options: ParseArgsOptionsConfig; words: [number, number]; needs?: string[] }> = {
-  list: { options: named, words: [0, 0] },
+  list: { options: { ...named, query: text, state: text, limit: text }, words: [0, 0] },
   send: { options: { ...named, ...keyed, ...author, mode: text, "expected-turn": text, binding: text }, words: [1, 2] },
-  read: { options: { ...named, "max-bytes": text, cursor: text }, words: [1, 1] },
+  read: { options: { ...named, "max-bytes": text, cursor: text, limit: text, "from-start": flag, "wait-ms": text, delivery: text }, words: [1, 1] },
   bind: {
     options: { ...named, ...keyed, ...place, "root-message": text, "progress-message": text, direction: text, "inbound-mode": text, events: text, policy: text, ttl: text },
     words: [1, 1],
@@ -55,6 +57,11 @@ function numberOf(name: string, value: string | boolean | undefined): number | u
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !/^\d{1,15}$/.test(value)) throw new Usage(`${name} must be a whole number.`);
   return Number(value);
+}
+function positive(name: string, value: string | boolean | undefined): number | undefined {
+  const found = numberOf(name, value);
+  if (found === 0) throw new Usage(`${name} must be at least 1.`);
+  return found;
 }
 function pick(name: string, value: string | boolean | undefined, allowed: readonly string[]): string | undefined {
   if (value !== undefined && !allowed.includes(String(value))) throw new Usage(`${name} must be one of: ${allowed.join(", ")}.`);
@@ -88,10 +95,21 @@ function prepare(args: string[]): (threads: ReturnType<typeof createClient>) => 
   const chat = { platform: value.platform, account_id: value.account, chat_id: value.chat, thread_id: value.thread };
   const revision = () => numberOf("--revision", value.revision)!;
   switch (name) {
-    case "list":
-      return (threads) => threads.list({ all_scope });
-    case "read":
-      return (threads) => threads.read(given({ thread: words[0]!, all_scope, max_bytes: numberOf("--max-bytes", value["max-bytes"]), cursor: value.cursor }));
+    case "list": {
+      const limit = positive("--limit", value.limit);
+      return (threads) => threads.list(given({ all_scope, query: value.query, state: value.state?.split(",").map((word) => word.trim()), limit }));
+    }
+    case "read": {
+      const options = given({
+        max_bytes: positive("--max-bytes", value["max-bytes"]),
+        cursor: value.cursor,
+        limit: positive("--limit", value.limit),
+        from_start: values["from-start"] === true ? true : undefined,
+        wait_ms: numberOf("--wait-ms", value["wait-ms"]),
+        delivery_id: value.delivery,
+      });
+      return (threads) => threads.read({ thread: words[0]!, all_scope, ...options });
+    }
     case "send": {
       const bound = value.binding !== undefined;
       const body = words.at(-1)!;
@@ -166,11 +184,15 @@ function prepare(args: string[]): (threads: ReturnType<typeof createClient>) => 
 
 function show(name: string, result: Record<string, unknown>): string {
   const rows = (key: string) => result[key] as Record<string, unknown>[];
-  if (name === "list") return rows("threads").map((row) => [row.thread_id, row.state ?? "closed", row.name ?? "-", row.cwd, row.error_note].filter(Boolean).join("  ")).join("\n") || "No open sessions here.";
+  if (name === "list") {
+    const lines = rows("threads").map((row) => [row.thread_id, row.state ?? "closed", row.name ?? "-", row.cwd, row.error_note].filter(Boolean).map((field) => lineForTerminal(String(field))).join("  "));
+    return [...lines, ...(result.rows_omitted ? [`(${String(result.rows_omitted)} more)`] : [])].join("\n") || "No open sessions here.";
+  }
+  if (name === "read" && result.delivery) return JSON.stringify(result.delivery, null, 2);
   if (name === "read") return rows("items").map((item) => `${String(item.role)}: ${String(item.content)}`).join("\n\n");
   if (name === "send") {
     const delivery = result.delivery as { kind: string };
-    const said: Record<string, string> = { started: "The session has started on it.", steered: "It has entered the running turn.", queued: "It waits for the end of the running turn.", queued_offline: "The session is closed and gets it at its next start." };
+    const said: Record<string, string> = { started: "The session has started on it.", steered: "It has entered the running turn.", queued: "It waits until the session can take it.", queued_offline: "The session is closed and gets it at its next start." };
     return `${said[delivery.kind] ?? delivery.kind} (${String(result.delivery_id)})`;
   }
   if (name === "bindings") return rows("bindings").map((row) => [row.binding_id, `r${String(row.revision)}`, row.status, row.platform, row.chat_id, row.thread_id, row.session_durable_id].join("  ")).join("\n") || "No bindings.";
@@ -183,8 +205,8 @@ export async function main(args: string[], root: string): Promise<void> {
   const json = args.includes("--json");
   const finish = (result: ThreadOutcome<object>, code: number) => {
     if (json) console.log(JSON.stringify(args[0] === "list" && result.kind === "ok" ? (result as unknown as { threads: unknown }).threads : result));
-    else if (result.kind === "error") console.error(`${result.error.code}: ${result.error.message}\n${result.error.next_action}`);
-    else console.log(show(args[0]!, result as Record<string, unknown> & { kind: "ok" }));
+    else if (result.kind === "error") console.error(forTerminal(`${result.error.code}: ${result.error.message}\n${result.error.next_action}`));
+    else console.log(forTerminal(show(args[0]!, result as Record<string, unknown> & { kind: "ok" })));
     process.exitCode = code;
   };
   if (args.length === 0 || args[0] === "help" || args.includes("--help")) return console.log(usage);

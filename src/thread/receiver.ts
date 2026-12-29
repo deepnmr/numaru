@@ -5,14 +5,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, Context } from "../contract.ts";
 import { isRecord, writePrivateFile } from "../core/private-files.ts";
-import { startOf } from "../core/process.ts";
-import { storeExists, type Store } from "./db.ts";
+import { gone, startOf } from "../core/process.ts";
+import { number, storeExists, text, type Store } from "./db.ts";
 import { listen, type Address, type Info } from "./endpoint.ts";
 import { LockWait } from "./errors.ts";
 import type { Holder } from "./holder.ts";
 import type { HostLine } from "./hosting.ts";
 import * as limits from "./limits.ts";
-import { admitted, claim, reconcile, refuse, type Author, type Message } from "./messages.ts";
+import { admitted, claim, handBack, keepWaiting, reconcile, refuse, type Author, type Message } from "./messages.ts";
 import { decision, type HandOver, type Relay, type RequestKind, type RunOutcome } from "./relay.ts";
 import { deliveryType, heldMessages } from "./sessions.ts";
 
@@ -37,6 +37,7 @@ const byline = (author: Author) => [
 export function envelope(message: Message, lane: string, bodies: string): string {
   const { origin } = message;
   const agent = "session" in origin;
+  if (agent && origin.opened) return `${message.body}\n\n(Session ${word(message.actor)}, id ${word(origin.session)}, opened this session with the request above. It reads your answer here.)`;
   const header = [
     "THREAD_MESSAGE",
     `source=${agent ? "agent" : "external"}`,
@@ -67,6 +68,10 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
   let session: string | undefined;
   let endpoint: (Address & { close(): void }) | undefined;
   let mark = "";
+  /** Whether the session is entered in the store under `mark`. */
+  let entered = false;
+  /** Goes up whenever this process leaves a session. */
+  let left = 0;
   let self: Holder = { pid: process.pid, started: null, instance: store.instance };
   let timer: NodeJS.Timeout | undefined;
   // Counts on from the time of the start, so that a turn of an earlier process is never taken for one of this.
@@ -78,6 +83,8 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
   let ending = false;
   /** A message was handed over and the engine has not begun the turn yet. */
   let starting: NodeJS.Timeout | undefined;
+  /** A message for the running turn came before the engine had begun it. */
+  let early = false;
   /** Looks again while messages are held back because the user is writing. */
   let holding: NodeJS.Timeout | undefined;
   let submittedAt = 0;
@@ -126,10 +133,14 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
   }
 
   async function take(message: Message, lane: "steer" | "follow_up", how: "started" | "steered" | "queued"): Promise<void> {
-    if (!(await claim(store, message.id, self, lane))) return;
+    const visit = left;
+    if (!(await claim(store, message.id, self, mark, lane))) return;
+    // The process shows another session by now. This message must not end up in that one.
+    if (visit !== left) return store.write((tx) => handBack(tx, message.target, self, new Set(), store.now()));
     // The session may have moved on while the store was asked. Then the next look decides again.
     const now = phase();
-    if (userWrites() || (how === "started" && now !== "idle") || (how === "queued" && !ending) || (how === "steered" && (now !== "mid_turn" || message.expected_turn !== turn))) return;
+    const missed = how === "steered" && (now !== "mid_turn" || (message.mode === "steer" && message.expected_turn !== turn));
+    if (userWrites() || (how === "started" && now !== "idle") || (how === "queued" && !ending) || missed) return hold();
     pending.add(message.id);
     if (how === "started") {
       starting = setTimeout(() => {
@@ -144,6 +155,17 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     );
     await admitted(store, message.id, self, how, how === "started" ? turn + 1 : turn);
   }
+  /** Whether messages for the session come to this process. Of several that have it open, that is the last one opened. */
+  async function mine(id: string): Promise<boolean> {
+    if (!entered) return false;
+    const row = await store.read((tx) => tx.one("SELECT holder, socket, pid, started FROM sessions WHERE id = ?", id));
+    if (row?.holder === mark) return true;
+    const pid = number(row?.pid);
+    if (row?.socket && pid !== null && !(await gone({ pid, started: text(row.started) }))) return false;
+    // The other one has closed the session, so it is reached here again.
+    if (session === id) await enter(id);
+    return session === id;
+  }
   async function look(): Promise<void> {
     if (session === undefined) return;
     if (pending.size > 0 && phase() === "idle") {
@@ -151,8 +173,11 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
       const kept = api.context().session.queued().map(({ details }) => (isRecord(details) ? details.delivery_id : undefined));
       for (const id of pending) if (!kept.includes(id)) pending.delete(id);
     }
-    const messages = await reconcile(store, session, self, { pending, seen }, (ids) => heldMessages(file(), ids));
+    const id = session;
+    const messages = await reconcile(store, id, self, { pending, seen }, (ids) => heldMessages(file(), ids));
+    if (session !== id || !(await mine(id))) return;
     for (const message of messages) {
+      if (session !== id) return;
       if (userWrites()) {
         notice(message, "you have sent or deleted what you are writing");
         hold();
@@ -166,7 +191,12 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
       } else if (now === "idle") await take(message, "follow_up", "started");
       // Handed over just before the turn would end: until then the store keeps it, and an interruption cannot lose it.
       else if (ending && now === "mid_turn") await take(message, "follow_up", "queued");
-      else notice(message, "this turn has ended");
+      // What a chat says never breaks into a turn; everybody else reaches the running one unless they ask to wait.
+      else if (message.mode === "auto" && message.binding === null && running && now === "mid_turn") await take(message, "steer", "steered");
+      else {
+        if (message.mode === "auto" && message.binding === null && !running) early = true;
+        notice(message, now === "mid_turn" ? "this turn has ended" : "the session can go on");
+      }
     }
   }
   function drain(): Promise<void> {
@@ -280,6 +310,20 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     }
   }
 
+  /** Enters the session in the store as the one that is open here. */
+  const enter = (id: string): Promise<unknown> => {
+    const context = api.context();
+    const { socket, secret } = endpoint!;
+    const values = [id, mark, socket, secret, self.pid, self.started, surface(context), context.session.cwd(), context.session.file()!, name(), store.now()];
+    return store.write((tx) =>
+      tx.run(
+        `INSERT INTO sessions (id, holder, socket, secret, pid, started, surface, cwd, file, name, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET holder = excluded.holder, socket = excluded.socket, secret = excluded.secret, pid = excluded.pid, started = excluded.started,
+         surface = excluded.surface, cwd = excluded.cwd, file = excluded.file, name = excluded.name, opened_at = excluded.opened_at`,
+        ...values,
+      ),
+    );
+  };
   async function start(context: Context): Promise<void> {
     const id = context.session.id();
     // Printing runs end by themselves, and a conversation that is not saved cannot be found again.
@@ -293,21 +337,20 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     const open = await listen(store.dir, handle);
     if (session !== id) return open.close();
     endpoint = open;
-    await store.write((tx) =>
-      tx.run(
-        `INSERT INTO sessions (id, holder, socket, secret, pid, started, surface, cwd, file, name, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT DO UPDATE SET holder = excluded.holder, socket = excluded.socket, secret = excluded.secret, pid = excluded.pid, started = excluded.started,
-         surface = excluded.surface, cwd = excluded.cwd, file = excluded.file, name = excluded.name, opened_at = excluded.opened_at`,
-        ...[id, mark, open.socket, open.secret, self.pid, self.started, surface(context), context.session.cwd(), context.session.file()!, name(), store.now()],
-      ),
-    );
-    if (session !== id) return forget(id, sign);
+    await enter(id);
+    if (session !== id) return forget(id, sign, new Set());
+    entered = true;
     await pickUpArms();
     await drain();
     if (session !== id) return;
     let version = await store.version();
     let looking = false;
+    let kept = store.now();
     timer = setInterval(() => {
+      if (store.now() - kept >= limits.keepWaitingMs) {
+        kept = store.now();
+        void keepWaiting(store, id, mark).catch(() => {});
+      }
       if (looking) return;
       looking = true;
       store
@@ -324,7 +367,11 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
   }
   async function stop(): Promise<void> {
     const id = session;
+    const read = new Set(seen);
     session = undefined;
+    entered = false;
+    early = false;
+    left++;
     clearInterval(timer);
     clearTimeout(starting);
     starting = undefined;
@@ -335,11 +382,16 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     endpoint = undefined;
     for (const set of [pending, seen, noticed, questions, resolved]) set.clear();
     armed = null;
-    if (id !== undefined) await forget(id, mark);
+    if (id !== undefined) await forget(id, mark, read);
   }
   /** Only its own entry: the session may already be open somewhere else. */
-  async function forget(id: string, sign: string): Promise<void> {
-    if (storeExists(agentDir)) await store.write((tx) => tx.run("UPDATE sessions SET socket = NULL, secret = NULL WHERE id = ? AND holder = ?", id, sign), 2000).catch(() => {});
+  async function forget(id: string, sign: string, read: ReadonlySet<string>): Promise<void> {
+    if (!storeExists(agentDir)) return;
+    const change = store.write((tx) => {
+      handBack(tx, id, self, read, store.now());
+      tx.run("UPDATE sessions SET socket = NULL, secret = NULL WHERE id = ? AND holder = ?", id, sign);
+    }, 2000);
+    await change.catch(() => {});
   }
 
   let opening: Promise<unknown> = Promise.resolve();
@@ -374,6 +426,8 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     submittedAt = 0;
     clearTimeout(starting);
     starting = undefined;
+    if (early) soon();
+    early = false;
   });
   api.on("message_start", ({ message }) => {
     if (message.role !== "user" && message.role !== "custom") return;
@@ -383,7 +437,8 @@ export function createReceiver({ api, agentDir, store, relay, line }: ReceiverOp
     if (typeof id !== "string") return;
     pending.delete(id);
     seen.add(id);
-    run.cause = id;
+    // In a turn the user asked for, the session writes for its user, not in answer to a message that came in between.
+    if (!run.typed) run.cause = id;
     if (!run.origins.includes(id)) run.origins.push(id);
   });
   api.on("message_end", ({ message }) => {

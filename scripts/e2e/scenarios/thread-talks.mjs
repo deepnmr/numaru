@@ -1,5 +1,6 @@
-// Two sessions on the real engine that talk: started from idle, queued behind a turn, kept for a closed session and
-// delivered once at its next start, read by the other side, and no reply in a circle.
+// Two sessions on the real engine that talk: started from idle, taken into a running turn or queued behind it, kept for a
+// closed session and delivered once at its next start, read by the other side, and no reply in a circle. A session that is
+// open twice gets its messages where it was opened last.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { check, cleanEnv, equal, repoRoot } from "../lib.mjs";
@@ -35,7 +36,7 @@ export default async function scenario(world) {
     { match: "THREAD_MESSAGE.*REPLY-PLEASE", times: 1, toolCalls: [call("thread_send", { thread: "alpha", message: "CIRCLE" })] },
     { onTool: "^thread_", text: "result $RESULT" },
     { onTool: "bash", text: "no longer busy" },
-    { match: "THREAD_MESSAGE.*(ONE|TWO|THREE)", text: "HEARD-$1" },
+    { match: "THREAD_MESSAGE.*(ONE|NOW|TWO|THREE|FOUR|FIVE)", text: "HEARD-$1" },
     { text: "ok" },
   ]);
   const alpha = await rpc(world, ["--name", "alpha"]);
@@ -59,13 +60,22 @@ export default async function scenario(world) {
     const read = threadCommand(world, "read", "beta");
     check(read.items.some(({ role, content }) => role === "assistant" && content === "HEARD-ONE"), "the answer can be read");
 
-    // Behind a running turn, and once.
+    // Into a running turn, or behind it when asked to; and once.
     await beta.send("prompt", { message: "be busy" });
     await beta.wait((event) => event.type === "tool_execution_start");
-    equal(threadCommand(world, "send", "beta", "TWO").delivery.kind, "queued", "waits for the turn");
+    equal(threadCommand(world, "send", "beta", "TWO", "--mode", "follow_up").delivery.kind, "queued", "waits for the turn");
     equal(custom(beta, "TWO").length, 0, "not in the middle of it");
-    await until("beta takes the second", () => JSON.stringify(beta.events).includes("HEARD-TWO"));
-    equal(custom(beta, "TWO").length, 1, "delivered once");
+    const now = threadCommand(world, "send", "beta", "NOW");
+    equal(now.delivery.kind, "steered", "enters the turn");
+    const waited = threadCommand(world, "read", "beta", "--wait-ms", "20000");
+    equal([waited.wait.outcome, waited.state], ["settled", "idle"], "a reader can wait for the end");
+    const order = waited.items.map(({ content }) => /^HEARD-(NOW|TWO)$/.exec(content)?.[1]).filter(Boolean);
+    equal(order, ["NOW", "TWO"], "the one for the turn came first");
+    await until("both show", () => custom(beta, "NOW").length > 0 && custom(beta, "TWO").length > 0);
+    equal([custom(beta, "NOW").length, custom(beta, "TWO").length], [1, 1], "each delivered once");
+    equal(threadCommand(world, "read", "beta", "--delivery", now.delivery_id).delivery.state, "applied", "the sender can ask what became of it");
+    const news = threadCommand(world, "read", "beta", "--cursor", waited.next_cursor);
+    equal([news.items, news.truncated], [[], false], "nothing new after the last message");
 
     // A reply to the sender is refused; the sender reads instead.
     await alpha.send("prompt", { message: "tell beta REPLY-PLEASE" });
@@ -83,6 +93,18 @@ export default async function scenario(world) {
     await new Promise((done) => setTimeout(done, 1500));
     equal(custom(beta, "THREE").length, 1, "once");
     equal(custom(beta, "ONE").length, 0, "old messages are not delivered again");
+
+    // Open in two processes: the last one opened is the one its user looks at.
+    const second = await rpc(world, ["--session", betaId]);
+    try {
+      await until("the second process holds the session", () => threadCommand(world, "send", "beta", "FOUR", "--idempotency-key", "k4").kind === "ok" && custom(second, "FOUR").length === 1);
+      equal(custom(beta, "FOUR").length, 0, "the first one leaves it alone");
+      await until("the second is idle", () => threadCommand(world, "list").threads.find(({ thread_id }) => thread_id === betaId)?.state === "idle");
+    } finally {
+      await second.close();
+    }
+    threadCommand(world, "send", betaId.slice(0, 23), "FIVE");
+    await until("the first one takes over when the second is closed", () => custom(beta, "FIVE").length === 1);
 
     const missing = threadCommand(world, "send", "nobody", "x");
     equal([missing.status, missing.error.code], [1, "not_found"], "unknown session");

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { closest, resolve, type Place } from "../../src/thread/address.ts";
-import { findSaved, heldMessages, readFacts, readTranscript } from "../../src/thread/sessions.ts";
+import { forTerminal, lineForTerminal } from "../../src/core/terminal-text.ts";
+import { byStart, closest, isIdStart, resolve, type Place } from "../../src/thread/address.ts";
+import { findSaved, findSavedByStart, heldMessages, readFacts, readTranscript } from "../../src/thread/sessions.ts";
 import { errorOf, ok, saveSession, world } from "./support.ts";
 
 let w: ReturnType<typeof world>;
@@ -49,7 +50,11 @@ test("a saved session is found by id anywhere and by name in the workspace", () 
   expect(findSaved(w.dir, "old work", undefined, true)).toEqual([]);
 });
 
-test("reading follows the present branch, in parts that can be continued while the session goes on", async () => {
+const contents = (part: { items: { content: string }[] }) => part.items.map(({ content }) => content);
+/** A conversation of numbered messages. */
+const talk = (count: number, words: (at: number) => string = String) => Array.from({ length: count }, (_, at) => message(`i${at + 1}`, at === 0 ? null : `i${at}`, "user", words(at + 1)));
+
+test("reading follows the present branch, and goes on where a part ended while the session goes on", async () => {
   const entries = [
     message("a", null, "user", "one"),
     message("bb", "a", "assistant", "abandoned"),
@@ -59,21 +64,100 @@ test("reading follows the present branch, in parts that can be continued while t
   ];
   const file = saveSession(w.dir, "abc", { cwd: "/w", entries });
   const all = ok(await readTranscript(file));
-  expect(all.items).toEqual([
-    { seq: 1, role: "user", content: "one" },
-    { seq: 2, role: "assistant", content: "two" },
-    { seq: 3, role: "assistant", content: '[calls read {"path":"x"}]' },
-    { seq: 4, role: "system", content: "from elsewhere" },
+  expect(all.items.map(({ role, content }) => [role, content])).toEqual([
+    ["user", "one"],
+    ["assistant", "two"],
+    ["assistant", '[calls read {"path":"x"}]'],
+    ["system", "from elsewhere"],
   ]);
-  expect(all.truncated).toBe(false);
-  const part = ok(await readTranscript(file, { max_bytes: 6 }));
-  expect(part.items.map(({ content }) => content)).toEqual(["one", "two"]);
+  expect(all.items.map(({ seq }) => seq)).toEqual(all.items.map(({ seq }) => seq).toSorted((a, b) => a - b));
+  expect(all).toMatchObject({ truncated: false });
+  expect(all.older_cursor).toBeUndefined();
+  // Nothing new yet, and the same cursor works again later.
+  expect(ok(await readTranscript(file, { cursor: all.next_cursor }))).toEqual({ kind: "ok", items: [], truncated: false, next_cursor: all.next_cursor! });
+  const start = ok(await readTranscript(file, { from_start: true, max_bytes: 6 }));
+  expect(contents(start)).toEqual(["one", "two"]);
+  expect(start.truncated).toBe(true);
   saveSession(w.dir, "abc", { cwd: "/w", entries: [...entries, message("ffffff", "e", "user", "more")] });
-  expect(ok(await readTranscript(file, { cursor: part.next_cursor })).items.map(({ seq }) => seq)).toEqual([3, 4, 5]);
+  expect(contents(ok(await readTranscript(file, { cursor: all.next_cursor })))).toEqual(["more"]);
+  expect(contents(ok(await readTranscript(file, { cursor: start.next_cursor })))).toEqual(['[calls read {"path":"x"}]', "from elsewhere", "more"]);
+  // Rewound to before the cursor: first by a new branch, then by a file that is another one.
+  saveSession(w.dir, "abc", { cwd: "/w", entries: [...entries, message("g", "a", "user", "other way")] });
+  expect(errorOf(await readTranscript(file, { cursor: all.next_cursor }))).toMatchObject({ code: "cursor_stale" });
   saveSession(w.dir, "abc", { cwd: "/w", entries: entries.slice(0, 2) });
-  expect(errorOf(await readTranscript(file, { cursor: part.next_cursor }))).toMatchObject({ code: "cursor_stale" });
+  expect(errorOf(await readTranscript(file, { cursor: all.next_cursor }))).toMatchObject({ code: "cursor_stale" });
   expect(errorOf(await readTranscript(file, { cursor: "zzz" }))).toMatchObject({ code: "cursor_invalid" });
+  expect(errorOf(await readTranscript(file, { cursor: all.next_cursor, from_start: true }))).toMatchObject({ code: "invalid_arguments" });
   expect(ok(await readTranscript(join(w.dir, "none.jsonl"))).items).toEqual([]);
+});
+
+test("the latest part ends with the last message, whatever its size, and leads back to the first", async () => {
+  const file = saveSession(w.dir, "abc", { cwd: "/w", entries: talk(50, (at) => (at === 50 ? "FINAL ANSWER" : `${at}:`.padEnd(5000, "x"))) });
+  let part = ok(await readTranscript(file));
+  expect(part.items.at(-1)!.content).toBe("FINAL ANSWER");
+  expect(part.truncated).toBe(true);
+  let seen = contents(part);
+  while (part.older_cursor) {
+    part = ok(await readTranscript(file, { cursor: part.older_cursor }));
+    seen = [...contents(part), ...seen];
+  }
+  expect(seen.map((content) => content.split(":")[0])).toEqual([...Array.from({ length: 49 }, (_, at) => String(at + 1)), "FINAL ANSWER"]);
+  expect(part.truncated).toBe(false);
+  const cut = ok(await readTranscript(file, { limit: 2, max_bytes: 5 }));
+  expect(contents(cut)).toEqual(["FINAL\n[cut: 12 bytes in all]"]);
+});
+
+test("a part has sixty messages unless asked for, two hundred at most", async () => {
+  const file = saveSession(w.dir, "abc", { cwd: "/w", entries: talk(300) });
+  const usual = ok(await readTranscript(file));
+  expect([usual.items.length, usual.items[0]!.content, usual.truncated]).toEqual([60, "241", true]);
+  const most = ok(await readTranscript(file, { limit: 500 }));
+  expect([most.items.length, most.reduced]).toEqual([200, { limit: { requested: 500, used: 200 } }]);
+  const first = ok(await readTranscript(file, { from_start: true, limit: 3 }));
+  expect(contents(first)).toEqual(["1", "2", "3"]);
+  expect(contents(ok(await readTranscript(file, { cursor: first.next_cursor, limit: 2 })))).toEqual(["4", "5"]);
+});
+
+test("lines longer than one look and letters of several bytes survive the way backward", async () => {
+  const long = "가나다 ".repeat(30_000);
+  const file = saveSession(w.dir, "abc", { cwd: "/w", entries: talk(3, (at) => `${at}${long}`) });
+  const part = ok(await readTranscript(file, { max_bytes: 1024 * 1024 }));
+  expect(contents(part)).toEqual([`1${long}`, `2${long}`, `3${long}`]);
+});
+
+test("the end of a large conversation is read without the rest of it", async () => {
+  const picture = { type: "image", data: "A".repeat(300_000) };
+  const entries = talk(40).map((entry) => ({ ...entry, message: { role: "user", content: [...entry.message.content, picture] } }));
+  const file = saveSession(w.dir, "abc", { cwd: "/w", entries });
+  const part = ok(await readTranscript(file));
+  expect(part.items.length).toBeLessThan(6);
+  expect(part.items.at(-1)!.content).toBe("40\n[image]");
+  expect(part.truncated).toBe(true);
+  expect(ok(await readTranscript(file, { cursor: part.older_cursor })).items.at(-1)!.content).toBe(`${40 - part.items.length}\n[image]`);
+});
+
+test("the error that ended an answer is shown, but not all of it", async () => {
+  const failed = { type: "message", id: "a", parentId: null, message: { role: "assistant", stopReason: "error", errorMessage: "e".repeat(9000), content: [{ type: "text", text: "half" }] } };
+  const [item] = ok(await readTranscript(saveSession(w.dir, "abc", { cwd: "/w", entries: [failed] }))).items;
+  expect(item!.content).toBe(`half\n[failed: ${"e".repeat(500)}]`);
+});
+
+test("the beginning of an id is enough when only one session has it", () => {
+  const places = [place("0190aaaa-1111", "one"), place("0190aaaa-2222", "two"), place("0190bbbb-3333", "three"), place("0190cccc-4444", null, "/elsewhere")];
+  const here = { cwd: w.dir, all: false };
+  expect(ok(byStart(places, "0190bbbb", here)).place.thread_id).toBe("0190bbbb-3333");
+  expect(errorOf(byStart(places, "0190aaaa", here))).toMatchObject({ code: "ambiguous_target" });
+  expect(errorOf(byStart(places, "0190cccc", here))).toMatchObject({ code: "scope_denied" });
+  expect(["0190bbb", "0190bbbb", "0190bbbb-33", "deadbeefs"].map(isIdStart)).toEqual([false, true, true, false]);
+  saveSession(w.dir, "0190dddd-5555", { cwd: "/w" });
+  expect(findSavedByStart(w.dir, "0190dddd").map(({ id }) => id)).toEqual(["0190dddd-5555"]);
+});
+
+test("nothing another session wrote can steer the terminal", () => {
+  expect(forTerminal("a\u001b]2;HACK\u0007b\u001b[31mc\u001b[0m\n\td\u009b2Je\u202ef\r\ng\u0008")).toBe("abc\n\tdef\ng");
+  // A sequence without an end must not hide what follows it.
+  expect(forTerminal("x\u001b]2;open\nnext message")).toBe("x2;open\nnext message");
+  expect(lineForTerminal(" two\n lines\u0007 ")).toBe("two lines");
 });
 
 test("a delivered message is recognised in the saved conversation, a quoted one is not", () => {

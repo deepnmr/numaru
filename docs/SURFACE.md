@@ -50,17 +50,17 @@
 | `thread_answer` * | Hand the answer somebody gave in the chat to the session that asked. For the program that carries it. |
 | `thread_bind` * | Attach a chat outside to a session: what people write there reaches the session, its reports go there. A program of the user carries the texts. |
 | `thread_bindings` * | List which chats are attached to which sessions, with their revisions. |
-| `thread_create` * | Open another session beside this one. It has no terminal, outlives yours, and gets its first request through thread_send. For a part of your own work use task instead. |
+| `thread_create` * | Open another session beside this one. It has no terminal, outlives yours, and starts on prompt; more goes through thread_send. For a part of your own work use task instead. |
 | `thread_handoff` * | Pass the present work on to a session that knows about it. With match fuzzy a name that is only close is enough, when one session is clearly the closest. |
 | `thread_interrupt` * | Stop the running turn of another session. An idle one stays as it is. |
 | `thread_list` * | List the user's open nmr sessions with id, name, state, model and turn. These are separate conversations, not helpers of yours; for those use task. |
 | `thread_outbox` * | Read the reports that wait to be posted to a chat. For the program that carries them. |
 | `thread_outbox_ack` * | Mark reports up to a row as posted. For the program that carries them, after posting. |
-| `thread_read` * | Read what was said in another session, open or saved: its latest part, or what follows a cursor. This is how you get the answer to a message you sent. |
+| `thread_read` * | Read what was said in another session, open or saved: its latest part, always with the last message, or what lies after or before a cursor. This is how you get the answer to a message you sent; with wait_ms it waits until the session is done. |
 | `thread_rebind` * | Move a chat to another session. Messages still waiting for the old one are refused. |
-| `thread_rename` * | Give an open session another name. Its id stays. |
+| `thread_rename` * | Give an open session another name, by default this one. Its id stays. |
 | `thread_report` * | Post to the chat this session is attached to, by default the one whose message you are answering: a milestone, a report, a question, or a completion that is written when your work ends. The answer to a question comes back to you as a message. |
-| `thread_send` * | Write to another session. An idle one starts on it at once, a busy one takes it when its turn ends, a closed one at its next start. It does not answer by itself: read it later. |
+| `thread_send` * | Write to another session. An idle one starts on it at once, a busy one takes it into the running turn, a closed one at its next start. It does not answer by itself: read it with thread_read and wait_ms. |
 | `thread_set_model` * | Switch an open session to another model. |
 | `thread_set_reasoning` * | Set how much an open session thinks before it answers. |
 | `thread_unbind` * | Detach a chat from its session. |

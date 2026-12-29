@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { waiting } from "../../src/core/waiting.ts";
 import type { ThreadsService } from "../../src/services.ts";
+import { listen } from "../../src/thread/endpoint.ts";
+import type { Message } from "../../src/thread/messages.ts";
+import { envelope } from "../../src/thread/receiver.ts";
 import { createClient } from "../../src/thread/client.ts";
 import { databaseFile, openStore, type Store } from "../../src/thread/db.ts";
 import { thread } from "../../src/thread/index.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
-import { errorOf, ok, saveSession } from "./support.ts";
+import { agent, errorOf, ok, saveSession, send } from "./support.ts";
 
 let fake: Fake;
 let store: Store;
@@ -52,7 +55,7 @@ async function settle(aborted = false): Promise<void> {
   await fake.fire("agent_settled", { aborted });
 }
 
-test("an idle session starts on a message, a busy one takes it when its turn ends", async () => {
+test("an idle session starts on a message, a second one enters the turn once it has begun", async () => {
   const first = ok(await outside.send({ thread: id, text: "one [x]" }));
   expect(first.delivery.kind).toBe("started");
   expect(deliveries()).toHaveLength(1);
@@ -61,17 +64,148 @@ test("an idle session starts on a message, a busy one takes it when its turn end
   expect(deliveries()[0]!.text).toEndWith('\n"one [x]"');
   // The turn has not begun yet; a second one must not start beside it.
   expect(ok(await outside.send({ thread: id, text: "two" })).delivery.kind).toBe("queued");
-  await begin(0);
-  expect(deliveries()).toHaveLength(1);
   expect(fake.notes.some(({ message }) => message.includes("tester"))).toBe(true);
-  await settle();
+  // Longer than the pause between two looks at the store, so that only the beginning of the turn can bring it in.
+  await new Promise((done) => setTimeout(done, 2200));
+  await begin(0);
+  await until(() => deliveries().length === 2);
+  expect(deliveries()[1]).toMatchObject({ options: { deliverAs: "steer" } });
+});
+
+test("a running turn takes a message at once, unless it asks to wait or comes from a chat", async () => {
+  const { binding } = ok(await outside.bind({ session: id, platform: "custom", account_id: "bot", chat_id: "c1" }));
+  ok(await outside.send({ thread: id, text: "go" }));
+  await begin(0);
+  const { turn_id } = ok(await outside.list()).threads[0] as { turn_id: string };
+  expect(ok(await outside.send({ thread: id, text: "now" })).delivery).toEqual({ kind: "steered", turn_id } as never);
+  expect(ok(await outside.send({ thread: id, text: "later", mode: "follow_up" })).delivery.kind).toBe("queued");
+  expect(ok(await outside.send({ binding_id: binding.binding_id, text: "from the chat", idempotency_key: "e1" })).delivery.kind).toBe("queued");
   expect(deliveries()).toHaveLength(2);
+  await settle();
+  expect(deliveries().slice(2).map(({ options }) => (options as { deliverAs: string }).deliverAs)).toEqual(["followUp", "followUp"]);
+});
+
+test("what comes in between does not make the user's own request an answer to it", async () => {
+  saveSession(join(fake.home, ".numaru", "agent"), "peer", { cwd: fake.home, name: "Peer" });
+  fake.idle = false;
+  await fake.fire("agent_start", {});
+  await fake.fire("message_start", { message: { role: "user" } });
+  ok(await outside.send({ thread: id, text: "by the way" }));
+  await fake.fire("message_start", { message: { role: "custom", customType: "layer:numaru:thread-delivery", details: { delivery_id: deliveryId(0) } } });
+  await call("thread_send", { thread: "peer", message: "as my user asked" });
+  expect(await store.read((tx) => tx.one("SELECT hop FROM messages WHERE target = 'peer'"))).toEqual({ hop: 1 });
+});
+
+test("of two processes with the same session only the last one opened takes messages", async () => {
+  await store.write((tx) => tx.run("UPDATE sessions SET holder = 'other', socket = '/nowhere', pid = ?, started = NULL", process.ppid));
+  await send(store, agent("peer"), id);
+  await new Promise((done) => setTimeout(done, 1500));
+  expect(deliveries()).toHaveLength(0);
+  // The other one is closed.
+  await store.write((tx) => tx.run("UPDATE sessions SET socket = NULL, secret = NULL"));
+  await until(() => deliveries().length === 1);
+  expect(ok(await outside.list()).threads).toMatchObject([{ thread_id: id, state: "mid_turn" }]);
+});
+
+test("a message taken while the session is being left goes back instead of into the next one", async () => {
+  const other = new DatabaseSync(databaseFile(join(fake.home, ".numaru", "agent")));
+  const { delivery_id } = ok(await send(store, agent("peer"), id));
+  other.exec("BEGIN IMMEDIATE");
+  await new Promise((done) => setTimeout(done, 1500));
+  const leaving = fake.fire("session_shutdown", { reason: "new" });
+  setTimeout(() => other.exec("COMMIT"), 300);
+  await leaving;
+  await new Promise((done) => setTimeout(done, 300));
+  other.close();
+  expect(deliveries()).toHaveLength(0);
+  expect(await store.read((tx) => tx.one("SELECT state, claimed_by FROM messages WHERE id = ?", delivery_id))).toEqual({ state: "queued", claimed_by: null });
+});
+
+test("a closing session gives back what the engine had not begun", async () => {
+  ok(await outside.send({ thread: id, text: "one" }));
+  await begin(0);
+  ok(await outside.send({ thread: id, text: "two" }));
+  await fake.fire("session_shutdown", { reason: "quit" });
+  expect(await store.read((tx) => tx.all("SELECT state FROM messages ORDER BY seq"))).toEqual([{ state: "applied" }, { state: "queued" }]);
+});
+
+test("a reader can wait for the end of the turn, and is told how the wait ended", async () => {
+  const quiet = ok(await outside.read({ thread: id, wait_ms: 10_000 }));
+  expect(quiet.wait).toMatchObject({ outcome: "settled", status: "idle" });
+  expect(quiet.wait!.waited_ms).toBeGreaterThanOrEqual(3000);
+  ok(await outside.send({ thread: id, text: "go" }));
+  await begin(0);
+  expect(ok(await outside.read({ thread: id, wait_ms: 400 })).wait).toMatchObject({ outcome: "timeout", status: "mid_turn" });
+  const reading = outside.read({ thread: id, wait_ms: 10_000 });
+  setTimeout(() => void settle(), 600);
+  const { turn_id } = ok(await outside.list()).threads[0] as { turn_id: string };
+  const waited = ok(await reading).wait!;
+  expect(waited).toMatchObject({ outcome: "settled", status: "idle", turn_id });
+  expect(waited.waited_ms).toBeLessThan(2500);
+  expect(ok(await outside.read({ thread: id, wait_ms: 0 })).wait).toMatchObject({ outcome: "not_waited" });
+  const last = outside.read({ thread: id, wait_ms: 10_000 });
+  setTimeout(() => void fake.fire("session_shutdown", { reason: "quit" }), 300);
+  expect(ok(await last).wait).toMatchObject({ outcome: "ended", status: "closed" });
+}, 20_000);
+
+test("a waiting tool call stops with its turn, and nobody waits for himself", async () => {
+  expect(await call("thread_read", { thread: "self", wait_ms: 5000 })).toMatchObject({ error: { code: "invalid_arguments" } });
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 300);
+  saveSession(join(fake.home, ".numaru", "agent"), "peer", { cwd: fake.home, name: "Peer" });
+  const open = await listen(store.dir, async () => ({ thread_id: "peer", name: "Peer", cwd: fake.home, file: null, phase: "mid_turn", turn_id: "5", waiting: [] }));
+  await store.write((tx) => tx.run("INSERT INTO sessions (id, holder, socket, secret, pid, cwd, opened_at) VALUES ('peer', 'x', ?, ?, ?, ?, ?)", open.socket, open.secret, process.pid, fake.home, Date.now()));
+  const read = JSON.parse(text(await fake.call("thread_read", { thread: "peer", wait_ms: 60_000 }, stop.signal))) as { wait: object };
+  open.close();
+  expect(read.wait).toMatchObject({ outcome: "cancelled", turn_id: "5" });
+});
+
+test("the sender can ask what became of a message", async () => {
+  const sent = ok(await outside.send({ thread: id, text: "go" }));
+  const fate = async () => ok(await outside.read({ thread: id, delivery_id: sent.delivery_id }));
+  expect(await fate()).toMatchObject({ items: [], delivery: { delivery_id: sent.delivery_id, state: "admitted" } });
+  expect(await call("thread_read", { thread: id, delivery_id: sent.delivery_id })).toMatchObject({ delivery: { state: "outcome_unavailable" } });
+  expect(errorOf(await outside.read({ thread: id, delivery_id: sent.delivery_id, wait_ms: 1 }))).toMatchObject({ code: "invalid_arguments" });
+});
+
+test("a name must be usable and free everywhere; without a session the own one is renamed", async () => {
+  expect(await call("thread_rename", { name: "a\u001b]2;x\u0007" })).toMatchObject({ error: { code: "invalid_arguments" } });
+  const open = await listen(store.dir, async () => ({ thread_id: "far", name: "taken", cwd: "/elsewhere", file: null, phase: "idle", turn_id: "1", waiting: [] }));
+  await store.write((tx) => tx.run("INSERT INTO sessions (id, holder, socket, secret, pid, cwd, opened_at) VALUES ('far', 'x', ?, ?, ?, '/elsewhere', ?)", open.socket, open.secret, process.pid, Date.now()));
+  expect(await call("thread_rename", { name: "Taken" })).toMatchObject({ error: { code: "name_conflict" } });
+  open.close();
+  expect(await call("thread_rename", { name: " my \n work " })).toMatchObject({ kind: "ok", thread_id: id, name: "my work" });
+  expect(fake.sessionName).toBe("my work");
+});
+
+test("the list can be narrowed, and says when a name is only a stand-in", async () => {
+  const list = async (input: object) => ok(await outside.list(input));
+  expect((await list({})).threads[0]).toMatchObject({ unnamed: true });
+  await call("thread_rename", { name: "Payment" });
+  expect((await list({ query: "PAY" })).threads).toHaveLength(1);
+  expect((await list({ query: "PAY" })).threads[0]).not.toHaveProperty("unnamed");
+  expect((await list({ query: "nothing" })).threads).toEqual([]);
+  expect((await list({ state: ["idle"] })).threads).toHaveLength(1);
+  expect((await list({ state: ["mid_turn"] })).threads).toEqual([]);
+  expect(errorOf(await outside.list({ state: ["asleep"] }))).toMatchObject({ code: "invalid_arguments" });
+  expect(await list({ limit: 0 })).toMatchObject({ threads: [], rows_omitted: 1 });
+});
+
+test("a new session is not opened for a model nobody has or an empty prompt", async () => {
+  expect(await call("thread_create", { model: "fake/none" })).toMatchObject({ error: { code: "model_not_found", details: { available: ["fake/main"] } } });
+  expect(await call("thread_create", { prompt: "  " })).toMatchObject({ error: { code: "invalid_arguments" } });
+  expect(await call("thread_create", { prompt: "가".repeat(11_000) })).toMatchObject({ error: { code: "message_too_large" } });
+});
+
+test("the request a session was opened with reads as its own, with one line about where it came from", () => {
+  const message = { id: "m", body: "Do [this]", actor: "my work", origin: { session: "s-1", opened: true } } as unknown as Message;
+  expect(envelope(message, "follow_up", "/nowhere")).toBe("Do [this]\n\n(Session my_work, id s-1, opened this session with the request above. It reads your answer here.)");
 });
 
 test("a locked store does not hold up the end of a turn, and the message follows", async () => {
   ok(await outside.send({ thread: id, text: "one" }));
   await begin(0);
-  ok(await outside.send({ thread: id, text: "two" }));
+  ok(await outside.send({ thread: id, text: "two", mode: "follow_up" }));
   const other = new DatabaseSync(databaseFile(join(fake.home, ".numaru", "agent")));
   other.exec("BEGIN IMMEDIATE");
   const from = Date.now();
