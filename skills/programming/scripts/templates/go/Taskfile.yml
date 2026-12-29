@@ -30,7 +30,7 @@ tasks:
     cmds:
       - golangci-lint run --timeout 5m ./...
       # nilaway reports but does not fail the run
-      - nilaway ./... || true
+      - nilaway -include-pkgs "$(go list -m)/..." ./... || true
 
   test:
     cmds:

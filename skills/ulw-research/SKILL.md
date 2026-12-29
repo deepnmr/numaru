@@ -11,8 +11,8 @@ This is a numaru-native adaptation of the user's local upstream ULW workflows, n
 - Checklist: `todo` with init/start/done/append/view. Each item names one verifiable outcome.
 - Delegation: `task {tasks: [{agent?, category?, prompt, ...}], background: true}`; use actual configured categories (default, quick, deep, plan, review, explore). Give each child TASK, DELIVERABLE, SCOPE, VERIFY, STOP WHEN and all needed context. Use task_output/task_send/task_cancel with id or name. Never use upstream task_id/run_in_background/subagent_type fields. At a home/root cwd, child delegation may be refused: use a project-scoped session rather than pretending a spawn succeeded.
 - Read-only helpers run together; parent writes/edits/bash are blocked until helpers finish or are cancelled. Do not schedule parent mutation work concurrently with those helpers.
-- Evidence: first create a valid `.numaru/plans/<slug>.md` with frontmatter `title`, `status: draft`, ISO `created`, then `## Goal`, `## Steps` (numbered outcomes), `## Verification` (bullet criteria). Use that slug and its exact criterion number/text in `evidence {plan, criterion, kind: "command"|"file"|"note", command?, exitCode?, path?, text?}` records a report, it does NOT execute a check. Run the check first and record its real result. Keep command output/artifacts and unresolved failures.
-- Durable state: use a task-specific `.numaru/ulw/<slug>/` directory in the project, containing brief.md, plan.md, progress.md and evidence references. Do not edit private engine ledgers. After compaction or restart read this state before resuming. Never reconstruct missing evidence from memory.
+- Evidence: first create a valid `.numaru/plans/<slug>.md` with frontmatter `title`, `status: draft`, ISO `created`, then `## Goal`, `## Steps` (numbered outcomes), `## Verification` (bullet criteria). Use that slug and its exact criterion number/text in `evidence {plan, criterion, kind: "command"|"file"|"note", command?, exitCode?, path?, text?}`. That tool records a report, it does NOT execute a check. Run the check first and record its real result. Keep command output/artifacts and unresolved failures.
+- Durable state: use a task-specific `.numaru/ulw/<slug>/` directory in the project, containing brief.md, journal.md, claims.md, sources.md and evidence references. Do not edit private engine ledgers. After compaction or restart read this state before resuming. Never reconstruct missing evidence from memory.
 - Use read before edit, diagnostics on changed code, existing tests plus a real user-surface scenario. Never call tests alone end-to-end proof. Use available browser/computer-use skills when the actual surface requires them.
 - Runs and plans go on by themselves: `ulw_loop` holds the goals of a ulw-loop run, `ulw_work` the plan of a ulw-execute run. After a finished turn numaru starts the next one, at most eight times in a row and only when their state changed. Work with an order runs as a graph with `workflow` (read the mass-ulw skill first); helpers that must talk to each other form a team with `team_create`. Both go on after a restart; `task` helpers do not.
 - Respect existing dirty files and user permissions. No automatic commit, push, merge, purchase, or external delivery without the corresponding user authorization. Preserve higher-priority safety and tool rules.
@@ -30,11 +30,11 @@ Open with `ULW-RESEARCH MODE ENABLED!`. Do not self-activate for an ordinary fac
 
 ## Evidence and recovery checklist
 
-Before changing code, identify the existing tests for that behavior.
+Before a claim enters the synthesis, open its source again and check that it says so.
 A command recorded in a journal is not proof that it ran.
 Capture the command exit status and the artifact it actually produced.
 Distinguish a failed criterion from a tool or environment failure.
-Never mark an untested surface as passing.
+Never present an unchecked claim as established.
 On interruption preserve the last verified outcome and next action.
 Reconcile running children before repeating their work.
 Keep failures and uncertainties visible in the final handoff.

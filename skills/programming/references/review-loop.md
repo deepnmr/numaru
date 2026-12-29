@@ -10,7 +10,7 @@ Count pure LOC (no blank lines, no line comments) for each file you created or c
 awk '!/^[[:space:]]*$/ && !/^[[:space:]]*(\/\/|#|--)/' <file> | wc -l
 ```
 
-Or run the checker this skill ships for the language (`<skill>` is the folder of this skill):
+Then run the checker this skill ships for the language (`<skill>` is the folder of this skill). Only the Python one also reports files over 250 lines; for the others the count above is the measure:
 
 ```bash
 python3 <skill>/scripts/check-python.py <changed paths>        # Python (uv run works too)

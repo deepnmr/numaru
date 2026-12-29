@@ -9,11 +9,11 @@
 
 | Package | Range | Where the number comes from |
 |---|---|---|
-| `hono` | `^4.12.5` | [peer dependency of the Scalar integration](https://github.com/scalar/scalar/blob/8bcf8bf52a0da667d44eeec08648e3b1da044f97/integrations/hono/package.json#L66) |
-| `hono-openapi` | `^1.3.0` | [npm](https://registry.npmjs.org/hono-openapi), released 2 Mar 2026 |
-| `@scalar/hono-api-reference` | `^0.10.11` | [npm](https://www.npmjs.com/package/@scalar/hono-api-reference), released 28 Apr 2026 |
-| `@hono/swagger-ui` | `^0.6.1` | [npm](https://www.npmjs.com/package/@hono/swagger-ui), released Apr 2026 |
-| `zod` | `^4.4.1` | [npm registry](https://registry.npmjs.org/zod), newest stable v4 |
+| `hono` | `^5.0.3` | [npm](https://www.npmjs.com/package/hono); the packages below all accept version 5 |
+| `hono-openapi` | `^1.6.1` | [npm](https://registry.npmjs.org/hono-openapi) |
+| `@scalar/hono-api-reference` | `^0.12.34` | [npm](https://www.npmjs.com/package/@scalar/hono-api-reference) |
+| `@hono/swagger-ui` | `^0.6.3` | [npm](https://www.npmjs.com/package/@hono/swagger-ui) |
+| `zod` | `^4.6.7` | [npm](https://www.npmjs.com/package/zod), version 4 |
 
 Dependency section of `package.json`:
 
@@ -21,14 +21,14 @@ Dependency section of `package.json`:
 {
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5.8.0"
+    "typescript": "^7.1.2"
   },
   "dependencies": {
-    "@hono/swagger-ui": "^0.6.1",
-    "@scalar/hono-api-reference": "^0.10.11",
-    "hono": "^4.12.5",
-    "hono-openapi": "^1.3.0",
-    "zod": "^4.4.1"
+    "@hono/swagger-ui": "^0.6.3",
+    "@scalar/hono-api-reference": "^0.12.34",
+    "hono": "^5.0.3",
+    "hono-openapi": "^1.6.1",
+    "zod": "^4.6.7"
   }
 }
 ```

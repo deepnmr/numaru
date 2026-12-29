@@ -21,7 +21,7 @@ Take the ending of the file and read its text **before** you install or configur
 | `.java` | `DIR/references/java.md` |
 | `.kt .kts` | `DIR/references/kotlin.md` |
 | `.cs .razor .cshtml` | `DIR/references/csharp.md` |
-| `.swift .objc .objcpp` | `DIR/references/swift.md` |
+| `.swift .m .mm` | `DIR/references/swift.md` |
 | `.rb .rake .gemspec .ru` | `DIR/references/ruby.md` |
 | `.php` | `DIR/references/php.md` |
 | `.dart` | `DIR/references/dart.md` |

@@ -48,7 +48,7 @@ numaru starts one server per ending: the first entry whose list has it. To use D
 
 ## Problems
 
-- Not found: the program is in `node_modules/.bin` but the folder is not trusted yet, or a global install is in a folder that was not on PATH when numaru started. `npm bin -g` names that folder.
+- Not found: the program is in `node_modules/.bin` but the folder is not trusted yet, or a global install is in a folder that was not on PATH when numaru started. `$(npm prefix -g)/bin` is that folder.
 - "Could not find tsserver": the `typescript` package is missing.
 - The server ends at once although TypeScript 7 is installed: its `node_modules` is above the folder numaru was started in, or is a link.
 

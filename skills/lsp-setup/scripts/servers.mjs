@@ -1,3 +1,5 @@
+const sourcekit = { command: "sourcekit-lsp", args: [], install: "part of Xcode (xcode-select --install) or of the swift.org toolchain" };
+
 // Language servers the lsp-setup skill knows, one entry per language. `key` is the name in codetools.servers and also the
 // languageId numaru sends to the server when it opens a file. The first server is the one the skill recommends.
 // `local` marks an install that stays in the project folder; every other install needs the user's consent.
@@ -20,10 +22,13 @@ export const languages = [
 		servers: [{ command: "clangd", args: ["--background-index", "--clang-tidy"], install: "macOS: brew install llvm | Debian/Ubuntu: apt install clangd | https://clangd.llvm.org/installation" }],
 	},
 	{ language: "java", key: "java", extensions: [".java"], slow: true, servers: [{ command: "jdtls", args: [], install: "macOS: brew install jdtls | https://github.com/eclipse-jdtls/eclipse.jdt.ls (needs JDK 17+)" }] },
-	{ language: "kotlin", key: "kotlin", extensions: [".kt", ".kts"], slow: true, servers: [{ command: "kotlin-lsp", args: [], install: "release of https://github.com/Kotlin/kotlin-lsp, launcher on PATH (needs a JDK)" }] },
+	{ language: "kotlin", key: "kotlin", extensions: [".kt", ".kts"], slow: true, servers: [{ command: "kotlin-lsp", args: ["--stdio"], install: "release of https://github.com/Kotlin/kotlin-lsp, launcher on PATH (needs a JDK)" }] },
 	{ language: "csharp", key: "csharp", extensions: [".cs"], servers: [{ command: "csharp-ls", args: [], install: "dotnet tool install -g csharp-ls (needs the .NET SDK)" }] },
 	{ language: "razor", key: "razor", reference: "csharp", extensions: [".razor", ".cshtml"], servers: [{ command: "roslyn-language-server", args: ["--stdio"], install: "dotnet tool install -g roslyn-language-server --prerelease (5.8.0 or later)" }] },
-	{ language: "swift", key: "swift", extensions: [".swift", ".objc", ".objcpp"], servers: [{ command: "sourcekit-lsp", args: [], install: "part of Xcode (xcode-select --install) or of the swift.org toolchain" }] },
+	{ language: "swift", key: "swift", extensions: [".swift"], servers: [sourcekit] },
+	// Entries of their own: under the key swift the server would read these files as Swift.
+	{ language: "objective-c", key: "objective-c", reference: "swift", extensions: [".m"], servers: [sourcekit] },
+	{ language: "objective-cpp", key: "objective-cpp", reference: "swift", extensions: [".mm"], servers: [sourcekit] },
 	{ language: "ruby", key: "ruby", extensions: [".rb", ".rake", ".gemspec", ".ru"], servers: [{ command: "rubocop", args: ["--lsp"], install: "gem install rubocop, or rubocop in the Gemfile" }] },
 	{ language: "php", key: "php", extensions: [".php"], servers: [{ command: "intelephense", args: ["--stdio"], install: "npm install -D intelephense", local: true }] },
 	{ language: "dart", key: "dart", extensions: [".dart"], servers: [{ command: "dart", args: ["language-server", "--lsp"], install: "part of the Dart or Flutter SDK" }] },

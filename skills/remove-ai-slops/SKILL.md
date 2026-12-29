@@ -27,7 +27,11 @@ For each file: what can others see of it (exported functions, commands, answers,
 - Before you remove a check at a border (input of users, answers of other systems, files, network), there must be a test with bad input that would fail without the check. No such test, no removal.
 - Texts such as prompts, skills and documents have no such behaviour. Do not test their wording; test only values a program reads out of them.
 
-Run the tests. They must pass now. If they cannot be run or fail already, stop and say so: without a firm ground nothing is removed.
+Run the tests before you change anything.
+
+- A test that fails already is a fault you found, not a reason to stop. Write it down with its message (the list "red before"), use it as proof for nothing, and neither repair nor delete it in this pass. What only a red test would hold counts as not held: write a test of your own for it, or leave that code alone.
+- All others must pass now and after each step.
+- If the tests cannot be run at all, stop and say so: without a firm ground nothing is removed.
 
 ## 3. Should it exist at all?
 
@@ -57,7 +61,7 @@ After each file run its tests.
 | Check | Passes when |
 |---|---|
 | Tests from step 2 | all pass |
-| All tests of the project | as before; old failures are named |
+| All tests of the project | only those of the list "red before" fail, with the same message |
 | Types and `code_diagnostics` | nothing new |
 | Lint | no errors |
 | Security scan, if the project has one | nothing new |
@@ -73,6 +77,7 @@ Find the one removal that did it, take back only that, and write down why it was
 ```text
 Files: <number>, from <branch difference | list>
 Held by: <tests that were there>, <tests added>
+Red before: <test>: <message>, or none
 Removed: <file>: <what> -> <what takes its place, or nothing>
 Left on purpose: <file:line>: <why>
 Checks: <each with its result>

@@ -30,7 +30,7 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json` (th
 { "codetools": {
   "timeoutMs": 60000, "diagnosticsWaitMs": 10000,
   "servers": {
-    "kotlin": { "command": "kotlin-lsp", "args": [], "extensions": [".kt", ".kts"] }
+    "kotlin": { "command": "kotlin-lsp", "args": ["--stdio"], "extensions": [".kt", ".kts"] }
   }
 } }
 ```
@@ -40,10 +40,10 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json` (th
 When the server finds no Java runtime, it needs `JAVA_HOME`. numaru does not pass that variable through. On macOS and Linux, start the server through `env`:
 
 ```json
-"kotlin": { "command": "env", "args": ["JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home", "kotlin-lsp"], "extensions": [".kt", ".kts"] }
+"kotlin": { "command": "env", "args": ["JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home", "kotlin-lsp", "--stdio"], "extensions": [".kt", ".kts"] }
 ```
 
-On Windows, write a small wrapper script that sets `JAVA_HOME` and calls `kotlin-lsp`, and give that script as `command`.
+On Windows, write a small wrapper script that sets `JAVA_HOME` and calls `kotlin-lsp`, and give that script as `command`. Without `--stdio` the server does not talk over standard input and output, and numaru waits until the time is up.
 
 ## Other servers
 
@@ -55,6 +55,7 @@ Only one server serves `.kt`: to switch, give the `kotlin` entry the other comma
 
 ## Problems
 
+- `kotlin-lsp.sh is deprecated` in newer releases: link `bin/intellij-server` of the archive as `kotlin-lsp` instead. These releases bring their own Java runtime.
 - Not found: `kotlin-lsp` is not in a folder that was on PATH when numaru started. Restart numaru, or use an absolute path.
 - It breaks after an update: the server is young and changes fast. Stay on a release that is known to work.
 - It does not start at all: no JDK. Install one, or pass `JAVA_HOME` as shown above.

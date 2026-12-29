@@ -108,6 +108,19 @@ test("detect finds the languages, skips build folders and says what numaru would
   expect(text).toContain("3 of 4 language(s) without a usable server in numaru yet");
 });
 
+test("Objective-C has entries of its own, and Kotlin talks over standard input and output", () => {
+  for (const path of ["a.swift", "b.m", "c.mm", "d.kt"]) file(path);
+  const { results, snippet } = detect("--settings", join(dir, "absent.json"));
+  // The key is the language id the server gets: under "swift" it would read Objective-C as Swift.
+  expect(results.map((result) => [result.key, result.suggestion])).toEqual([
+    ["kotlin", { command: "kotlin-lsp", args: ["--stdio"], extensions: [".kt", ".kts"] }],
+    ["swift", { command: "sourcekit-lsp", args: [], extensions: [".swift"] }],
+    ["objective-c", { command: "sourcekit-lsp", args: [], extensions: [".m"] }],
+    ["objective-cpp", { command: "sourcekit-lsp", args: [], extensions: [".mm"] }],
+  ]);
+  expect(schemaProblems(snippet!.codetools, schema, "codetools")).toEqual([]);
+});
+
 test("the snippet keeps what the settings hold, passes numaru's check, and gives slow servers time", () => {
   file("Main.java");
   file("x.go");

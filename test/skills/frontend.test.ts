@@ -122,3 +122,12 @@ test("a lower threshold passes; wrong calls and a missing Lighthouse say what to
   expect(missing.code).toBe(2);
   expect(missing.error).toContain("--install");
 }, 30_000);
+
+test("the search for thick side borders finds the usual spellings and leaves ordinary borders alone", () => {
+  const source = /rg -in '(border-[^']+)'/.exec(texts.get("quality.md")!)![1]!;
+  const stripe = new RegExp(source, "i");
+  const found = ['class="rounded-lg border-l-4 border-indigo-500"', "border-left: 4px solid #6366f1", 'borderLeft: "3px solid red"', "borderLeftWidth: 4", "border-l-[6px]", "border-inline-start: 3px solid"];
+  const fine = ['class="border border-b border-primary"', "border-left: 1px solid", "border-top: 0", "border-radius: 8px", "border: 2px solid"];
+  expect(found.filter((line) => !stripe.test(line))).toEqual([]);
+  expect(fine.filter((line) => stripe.test(line))).toEqual([]);
+});

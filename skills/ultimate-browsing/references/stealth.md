@@ -36,12 +36,14 @@ explains. Their live profile is never launched by you and never cleared of cooki
 depends on their login is never produced with your own browser instead. If ego lite is not ready, the browser skill's
 doctor names the user's step; pass it on.
 
-## Signing in with exported cookies
+## Signing in with the cookies of an automation account
 
 `DIR/scripts/cookies.mjs` reads cookies of the domains you name from a Chromium-family browser or Firefox on this
 computer and decrypts them with the key the operating system holds (macOS Keychain, which prompts the user; Linux secret
-service or Chromium's fixed fallback password; Windows DPAPI). It is for the user's own accounts, on their request, and
-the cookies go only into a browser you own.
+service or Chromium's fixed fallback password; Windows DPAPI). It always reads the default profile. On a computer where a
+person works that is their live session, which is not copied: use 2b. Run it only where
+the profile belongs to the task, for example on a machine or system account made for automation. The cookies go only into a
+browser you own.
 
 ```bash
 node DIR/scripts/cookies.mjs --browser chrome --domain youtube.com --output ~/.numaru/ultimate-browsing/cookies/youtube.json

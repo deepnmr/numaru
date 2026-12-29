@@ -44,7 +44,7 @@ The AGENTS.md at the top of the project is a protected file, because every later
 
 The prompts for all four kinds are in `references/nodes.md`, the scoring and the form of the files in `references/files.md`, both in the folder of this file. Read `nodes.md`. Put the absolute path of `files.md` into the prompts that ask for it; the helpers read it themselves.
 
-Start everything as one graph with `workflow` (key `init-deep-<date>`), and end your turn or do something else until it wakes you. For every `FAIL`, use `send` or `amend` on the writer that owns the file, with the exact reason, then let `verify` run again. Do not repair files yourself from reports. After three rounds with the same failure, tell the user what is left.
+Start everything as one graph with `workflow` (key `init-deep-<date>`), and end your turn or do something else until it wakes you. A `FAIL` line is a finding, not a failed node, so the run is completed and `send` and `retry` are refused. For every `FAIL`, `amend` the run: the whole definition again, with the exact reason added to the prompt of the writer that owns the file (of `top` for the top file). That node, `top` and `verify` run once more in the same run, the others keep their results. Do not repair files yourself from reports. After three rounds with the same failure, tell the user what is left.
 
 ## The short way (`inline`)
 

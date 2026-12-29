@@ -1,3 +1,4 @@
+// Package main starts the server.
 package main
 
 import (
@@ -10,6 +11,8 @@ import (
 	"@@module@@/internal/cmd"
 )
 
+const errKey = "err"
+
 func main() {
 	// Cancel the context on Ctrl-C or SIGTERM so every call below can wind down.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -19,6 +22,7 @@ func main() {
 	if err == nil {
 		return
 	}
-	slog.Error("fatal", slog.Any("err", err))
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger.Error("fatal", slog.Any(errKey, err))
 	os.Exit(1)
 }

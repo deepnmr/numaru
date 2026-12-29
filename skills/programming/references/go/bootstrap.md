@@ -6,12 +6,12 @@ and why.
 
 ## Pinning the toolchain
 
-A single module relies on the `go 1.23` line in `go.mod`; a monorepo uses `go.work`. Since Go
+A single module relies on the `go 1.26` line in `go.mod`; a monorepo uses `go.work`. Since Go
 1.21 an older local `go` binary fetches the matching toolchain by itself. **You do not need
 `.tool-versions`, `asdf` or `mise`** unless your team has standardised on one.
 
 ```bash
-go version           # must report 1.23 or later
+go version           # the version in go.mod or later
 go env GOTOOLCHAIN   # expect "auto" or the pinned version
 ```
 
@@ -22,7 +22,7 @@ missing, show the user the matching command and let them run it. Do not run it y
 
 ```bash
 go install github.com/go-task/task/v3/cmd/task@latest
-go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 go install github.com/pressly/goose/v3/cmd/goose@latest
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 go install go.uber.org/mock/mockgen@latest
@@ -196,7 +196,7 @@ pipeline.
 ```go
 module github.com/your-org/billing
 
-go 1.23
+go 1.26
 
 require (
     github.com/caarlos0/env/v11 v11.2.2
@@ -267,32 +267,41 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
         with:
           cache: true
-          go-version: '1.23'
+          go-version-file: go.mod
 
-      - name: Install tools
+      # Installs the linter and runs it with .golangci.yml.
+      - name: Lint
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16
+
+      - name: Install format and nil tools
         run: |
-          go install github.com/go-task/task/v3/cmd/task@latest
-          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
           go install go.uber.org/nilaway/cmd/nilaway@latest
           go install mvdan.cc/gofumpt@latest
 
+      # Any file gofumpt would rewrite fails the job.
       - name: Format check
         run: gofumpt -l . | (! grep .)
-      - name: Lint
-        run: golangci-lint run --timeout 5m ./...
+
+      # Advisory only, like in the Taskfile.
       - name: Nilaway
-        run: nilaway ./...
+        run: nilaway -include-pkgs "$(go list -m)/..." ./... || true
+
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...
+
       - name: Build
         run: go build -trimpath ./...
 ```
 
-Keep the step order: format, lint, nilaway, test, build. The cheap checks fail first.
+`go-version-file` takes the version from `go.mod`, so the two cannot drift apart. Keep the step order:
+lint, format, nilaway, test, build.
 
 ## `AGENTS.md`
 
@@ -302,7 +311,7 @@ no sales prose. For example:
 ```markdown
 # AGENTS.md
 
-HTTP service in Go 1.23+ that {does one thing}.
+HTTP service in Go that {does one thing}.
 
 ## Commands
 - `task`: fmt, lint, test

@@ -199,12 +199,13 @@ only fire when someone adds a variant and forgets this switch.
 
 ```yaml
 # .golangci.yml
+version: "2"
 linters:
   enable: [exhaustive]
-linters-settings:
-  exhaustive:
-    default-signifies-exhaustive: false
-    check: [switch, map]
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+      check: [switch, mapliteral, typeswitch]
 ```
 
 Add `ledger.Refunded` without touching `Describe` and lint fails. That is as close as Go gets to

@@ -2,7 +2,8 @@
 // Reads the cookies of chosen domains from a browser on this machine (Chromium family or Firefox), decrypted with the key
 // the operating system keeps for it, and writes them to a file of the owner only or into a running browser over CDP.
 //   node cookies.mjs --browser chrome|brave|chromium|firefox --domain <domain>... [--output <file>] [--inject [--cdp 9242]]
-// These are the user's sessions: use it only for their own accounts, at their request, into a browser of your own.
+// It always reads the default profile. Run it only where that is not the profile a person uses, for example an account made
+// for automation; a login the user holds is used in their own browser instead (SKILL.md, tier 2b).
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createHash, pbkdf2Sync } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync, closeSync } from "node:fs";

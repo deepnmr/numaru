@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const skill = join(repo, "skills", "programming");
 const scripts = join(skill, "scripts");
+const references = join(skill, "references");
 const ownTypescript = dirname(createRequire(import.meta.url).resolve("typescript/package.json"));
 
 type Run = { status: number | null; stdout: string; stderr: string };
@@ -338,6 +339,14 @@ describe("scripts", () => {
       expect(check("narrow.ts", source).status).toBe(0);
     });
 
+    test("the entry point the README shows as good passes the checker", () => {
+      const readme = readFileSync(join(references, "typescript", "README.md"), "utf8");
+      const example = /\/\/ GOOD: the process entry point[^]*?(?=```)/.exec(readme)![0];
+      const result = check("entry.ts", `declare function serve(): Promise<void>;\n${example}`);
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+    });
+
     test("folders are walked without node_modules, dist or declaration files", () => {
       put("caller/src/ok.ts", "export const ok = 1;\n");
       put("caller/src/types.d.ts", "export declare let loose: any;\n");
@@ -525,26 +534,33 @@ describe("scripts", () => {
       const lint = Bun.YAML.parse(readFileSync(join(project, ".golangci.yml"), "utf8"));
       expect(at(lint, "version")).toBe("2");
       expect(at(lint, "run")).toEqual({ timeout: "5m", tests: true, "modules-download-mode": "readonly" });
-      const linters = "bodyclose contextcheck copyloopvar dupl dupword errcheck errorlint exhaustive fatcontext funlen gocognit gocyclo gofumpt goimports gosec govet ineffassign intrange lll makezero misspell nestif nilerr nilnil perfsprint prealloc revive rowserrcheck sloglint sqlclosecheck staticcheck testifylint unconvert unparam unused usetesting whitespace";
+      const linters = "bodyclose contextcheck copyloopvar dupl dupword errcheck errorlint exhaustive fatcontext funlen gocognit gocyclo gosec govet ineffassign intrange lll makezero misspell nestif nilerr nilnil perfsprint prealloc revive rowserrcheck sloglint sqlclosecheck staticcheck testifylint unconvert unparam unused usetesting whitespace";
       expect([...(at(lint, "linters", "enable") as string[])].sort()).toEqual(linters.split(" "));
       expect([...(at(lint, "formatters", "enable") as string[])].sort()).toEqual(["gofumpt", "goimports"]);
-      expect(at(lint, "linters-settings", "funlen")).toEqual({ lines: 90, statements: 60 });
-      expect(at(lint, "linters-settings", "gocognit", "min-complexity")).toBe(25);
-      expect(at(lint, "linters-settings", "gocyclo", "min-complexity")).toBe(15);
-      expect(at(lint, "linters-settings", "lll")).toEqual({ "line-length": 120, "tab-width": 4 });
-      expect(at(lint, "issues", "exclude-rules")).toContainEqual({ path: "_test\\\\.go", linters: ["funlen", "lll", "dupl", "gosec"] });
+      expect(at(lint, "linters", "settings", "funlen")).toEqual({ lines: 90, statements: 60 });
+      expect(at(lint, "linters", "settings", "gocognit", "min-complexity")).toBe(25);
+      expect(at(lint, "linters", "settings", "gocyclo", "min-complexity")).toBe(15);
+      expect(at(lint, "linters", "settings", "lll")).toEqual({ "line-length": 120, "tab-width": 4 });
+      expect(at(lint, "linters", "settings", "exhaustive", "check")).toEqual(["switch", "mapliteral", "typeswitch"]);
+      const [relaxed] = at(lint, "linters", "exclusions", "rules") as { path: string; linters: string[] }[];
+      expect(relaxed!.linters).toEqual(["funlen", "lll", "dupl", "gosec"]);
+      expect(["store_test.go", "store.go"].map((name) => new RegExp(relaxed!.path).test(name))).toEqual([true, false]);
+      expect(Object.keys(lint as object).sort()).toEqual(["formatters", "issues", "linters", "run", "version"]);
+      expect(Object.keys(at(lint, "issues") as object).sort()).toEqual(["max-issues-per-linter", "max-same-issues"]);
       const tasks = Bun.YAML.parse(readFileSync(join(project, "Taskfile.yml"), "utf8"));
       expect(at(tasks, "tasks", "default", "deps")).toEqual(["fmt", "lint", "test"]);
       expect(at(tasks, "tasks", "ci", "deps")).toEqual(["fmt", "lint", "test", "build"]);
       const ci = Bun.YAML.parse(readFileSync(join(project, ".github/workflows/ci.yml"), "utf8"));
-      expect(at(ci, "jobs", "ci", "steps")).toContainEqual({ uses: "actions/setup-go@v5", with: { "go-version": "1.23", cache: true } });
+      expect(at(ci, "jobs", "ci", "steps")).toContainEqual({ uses: "actions/setup-go@v7", with: { "go-version-file": "go.mod", cache: true } });
+      expect(at(ci, "jobs", "ci", "steps")).toContainEqual({ name: "Lint", uses: "golangci/golangci-lint-action@v10.0.0", with: { version: "v2.16" } });
+      expect(readFileSync(join(references, "go", "bootstrap.md"), "utf8")).toContain(readFileSync(join(project, ".github/workflows/ci.yml"), "utf8").replace(/^#.*\n/, ""));
       expect(result.stderr).toContain("go get github.com/caarlos0/env/v11");
     });
 
-    test("go: when go mod init fails a go.mod for go 1.23 is written, and the module defaults to the name", () => {
+    test("go: when go mod init fails a go.mod for go 1.26 is written, and the module defaults to the name", () => {
       const result = scaffold(["go", "ledger"], { FAKE_GO_FAIL: "1" });
       expect(result.status).toBe(0);
-      expect(readFileSync(join(dir, "ledger", "go.mod"), "utf8")).toBe("module ledger\n\ngo 1.23\n");
+      expect(readFileSync(join(dir, "ledger", "go.mod"), "utf8")).toBe("module ledger\n\ngo 1.26\n");
       expect(readFileSync(join(dir, "ledger", "AGENTS.md"), "utf8")).toContain("HTTP service");
     });
 
@@ -556,9 +572,9 @@ describe("scripts", () => {
       const manifest = parseJson(join(project, "package.json"));
       expect(at(manifest, "name")).toBe("storefront");
       expect(at(manifest, "type")).toBe("module");
-      expect(at(manifest, "dependencies")).toEqual({ hono: "^4.12.5", zod: "^3.24.0" });
-      expect(at(manifest, "devDependencies")).toEqual({ "@biomejs/biome": "^1.9.0", "@types/bun": "latest", typescript: "^5.8.0" });
-      expect(at(manifest, "scripts", "check")).toBe("bunx biome check . && bunx tsc --noEmit && bun test");
+      expect(at(manifest, "dependencies")).toEqual({ hono: "^5.0.3", zod: "^4.0.0" });
+      expect(at(manifest, "devDependencies")).toEqual({ "@biomejs/biome": "^2.6.0", "@types/bun": "latest", typescript: "^7.1.2" });
+      expect(at(manifest, "scripts", "check")).toBe("biome check . && tsc --noEmit && bun test");
       const options = at(parseJson(join(project, "tsconfig.json")), "compilerOptions");
       for (const flag of ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "noFallthroughCasesInSwitch", "verbatimModuleSyntax", "isolatedModules", "noEmit", "skipLibCheck"]) {
         expect([flag, at(options, flag)]).toEqual([flag, true]);
@@ -566,10 +582,13 @@ describe("scripts", () => {
       expect(at(options, "moduleResolution")).toBe("bundler");
       expect(at(options, "types")).toEqual(["bun-types"]);
       const biome = parseJson(join(project, "biome.json"));
-      expect(at(biome, "linter", "rules", "suspicious")).toEqual({ noExplicitAny: "error", noAssertion: "warn" });
+      expect(at(biome, "linter", "rules", "suspicious")).toEqual({ noExplicitAny: "error" });
       expect(at(biome, "linter", "rules", "style", "noNonNullAssertion")).toBe("error");
       expect(at(biome, "formatter", "lineWidth")).toBe(100);
       expect(readFileSync(join(project, "src", "index.ts"), "utf8")).toContain("new Hono()");
+      // Without a test file `bun test`, and with it the check of a fresh project, fails.
+      expect(readFileSync(join(project, "src", "index.test.ts"), "utf8")).toContain('import { app } from "./index";');
+      expect(readFileSync(join(project, "tsconfig.json"), "utf8")).toContain('"include": ["src/**/*.ts"],');
       expect(readFileSync(join(project, ".gitignore"), "utf8").split("\n")).toContain("node_modules/");
       expect(result.stdout).toContain("cd storefront && bun install && bun run check");
     });
@@ -623,7 +642,6 @@ describe("scripts", () => {
 });
 
 describe("references", () => {
-  const references = join(skill, "references");
   const listFiles = (folder: string): string[] =>
     readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? listFiles(join(folder, entry.name)).map((name) => `${entry.name}/${name}`) : [entry.name]));
   const referenceFiles = listFiles(references).map((name) => `references/${name}`);

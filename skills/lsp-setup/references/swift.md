@@ -1,10 +1,10 @@
-# Swift
+# Swift and Objective-C
 
 | | |
 |---|---|
-| Entry in `codetools.servers` | `swift` (not a default of numaru: the user adds it) |
+| Entries in `codetools.servers` | `swift`, `objective-c`, `objective-cpp` (no defaults of numaru: the user adds those the project needs) |
 | Program | `sourcekit-lsp` |
-| Endings | `.swift .objc .objcpp` |
+| Endings | `.swift` for `swift`, `.m` for `objective-c`, `.mm` for `objective-cpp` |
 
 ## Install
 
@@ -28,11 +28,13 @@ The user adds the entry to `~/.numaru/agent/layer-data/numaru/settings.json` (th
 
 ```json
 { "codetools": { "servers": {
-  "swift": { "command": "sourcekit-lsp", "args": [], "extensions": [".swift", ".objc", ".objcpp"] }
+  "swift": { "command": "sourcekit-lsp", "args": [], "extensions": [".swift"] },
+  "objective-c": { "command": "sourcekit-lsp", "args": [], "extensions": [".m"] },
+  "objective-cpp": { "command": "sourcekit-lsp", "args": [], "extensions": [".mm"] }
 } } }
 ```
 
-No initialization options are needed. To find modules the server needs a SwiftPM `Package.swift` or a `compile_commands.json` in the project. Files that live only in an Xcode project, with neither of these, give weak results.
+Do not put `.m` or `.mm` into the `swift` entry: the key is the language id the server gets, so it would read them as Swift and report errors in correct files. No initialization options are needed. To find modules the server needs a SwiftPM `Package.swift` or a `compile_commands.json` in the project. Files that live only in an Xcode project, with neither of these, give weak results.
 
 ## Other servers
 
@@ -43,7 +45,7 @@ None worth naming. `sourcekit-lsp` is the official server from Apple and swift.o
 - Not found: the toolchain folder was not on PATH when numaru started, or `xcode-select -s` changed it later. Restart numaru.
 - Old or missing answers on macOS: `xcode-select` points at the wrong Xcode or toolchain. Point it at the right one.
 - Poor indexing: there is no `Package.swift` and no compilation database. Add a SwiftPM manifest or generate `compile_commands.json`.
-- `.objc` and `.objcpp` files cannot find headers or frameworks: they need a compilation database.
+- `.m` and `.mm` files cannot find headers or frameworks: they need a compilation database.
 - The first answers take long: on the first open the server builds the module graph. Wait, or raise `codetools.timeoutMs` and `codetools.diagnosticsWaitMs`.
 
 ## Check

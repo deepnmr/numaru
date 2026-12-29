@@ -20,7 +20,7 @@ guides are in `LIB/agent-reach/` (Chinese). None of these tools ships with numar
 
 ```bash
 mcporter call 'douyin.parse_douyin_video_info(share_link: "<URL>")'      # Douyin
-yt-dlp --dump-json "<bilibili-url>"                                      # Bilibili; abroad add --cookies-from-browser
+yt-dlp --dump-json "<bilibili-url>"                                      # Bilibili; abroad add --cookies <file the user exported>
 curl -s "https://www.v2ex.com/api/topics/hot.json" -H "User-Agent: agent-reach/1.0"   # V2EX
 yt-dlp --write-sub --skip-download -o "/tmp/%(id)s" "<URL>"              # YouTube and Bilibili subtitles
 ```
@@ -31,11 +31,14 @@ Weibo and other pages read through Jina Reader need `JINA_API_KEY` now (see [arc
 
 Set a channel up only with credentials the user has and gives you: `TWITTER_*` variables for twitter-cli, `gh auth login`
 for GitHub, a transcription key (Groq) for podcasts, a logged-in session for LinkedIn and Xiaohongshu. Never take them out
-of a browser on your own: when a channel needs cookies, the user exports them (or says to use the cookie tool of this
-skill for their own account).
+of a browser: when a channel needs cookies, the user exports them and names the file.
 
 ## Where the LIB text is older than what holds
 
+- Agent-Reach must be 1.6.2 or later (`agent-reach --version`): older ones follow a short link to local files and addresses
+  of the internal network. Commands and channels change; when one fails, read the project's current README at
+  https://github.com/Panniantong/Agent-Reach.
+- Where a text there adds `--cookies-from-browser`, use `--cookies <file>` with a file the user exported.
 - Xiaohongshu: a note cannot be read by its bare id; every note carries a signed token. Search or read the feed first and
   read with the address or id from the result. Writing (post, comment, like) works again since xiaohongshu-cli 0.6.4.
 - X with twitter-cli: export the session cookie of an account you have access to and put the `auth_token` and `ct0` values

@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-14: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-15: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -134,7 +134,7 @@ Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 - `/debugging` now has references for each runtime (Python, Node, Bun, Rust, Go, native programs, macOS and Linux tools) and `bytes.mjs`, which tells how a program was packed and cuts its modules out.
 - `/coding-agent-sessions` needs Node.js 22.19 or later for the SQLite stores. The savings estimate of `/onboarding` fetches prices from `https://models.dev/api.json` when it runs.
 - `/ast-grep` needs the ast-grep program; `node skills/ast-grep/scripts/sg.mjs install` puts 0.45.0 into `~/.numaru/ast-grep` only when asked. The code tools (`code_search`, `code_rewrite`) look for ast-grep in `PATH` and the project, not in that folder.
-- `/ultimate-browsing` imitates the TLS of browsers with `python3` and curl_cffi, which `node skills/ultimate-browsing/scripts/fetch.mjs --install` puts into `~/.numaru/ultimate-browsing` only when asked (with the Python 3.9 of macOS, curl_cffi 0.13 at most). Its Chrome step uses an installed Google Chrome. Reading cookies needs Node.js 22.13 or later and is meant for your own accounts, when you ask.
+- `/ultimate-browsing` imitates the TLS of browsers with `python3` and curl_cffi, which `node skills/ultimate-browsing/scripts/fetch.mjs --install` puts into `~/.numaru/ultimate-browsing` only when asked (with the Python 3.9 of macOS, curl_cffi 0.13 at most). Its Chrome step uses an installed Google Chrome. What it prints is marked as text of strangers, with a rating of how much a page reads like orders to the model; the rating knows common wordings only. A login you hold is used in your own browser, not by copying its cookies; the cookie script (Node.js 22.13 or later) is for browser profiles made for automation.
 - `/visualize` and `/browser` need a browser like `/visual-qa`.
 - `/visual-qa` needs a browser for web pages (`nmr browser install`, or an installed Chrome) and `python3` for terminal programs.
 

@@ -3,6 +3,7 @@
 // profile of the chain's own, prints the page's HTML. Reads JSON on stdin:
 //   {"url", "profileDir", "waitSelector"?, "timeout"? (ms, 60000), "headless"? (false), "mobile"? (false), "device"? ("iPhone 13 Pro")}
 // Exit 0 with HTML on stdout, 1 on failure, 2 on a wrong call. Best-effort steps that fail are told on stderr.
+// SIGTERM closes Chrome first (playwright does that); when the program that started this one is gone, it ends the same way.
 // No branch on any host: every site detail comes in the input.
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -31,6 +32,9 @@ function stealthy(core) {
 	chromium.use(plugin());
 	return chromium;
 }
+
+const starter = process.ppid;
+setInterval(() => process.ppid !== starter && process.kill(process.pid, "SIGTERM"), 1000).unref();
 
 async function main() {
 	let input = "";

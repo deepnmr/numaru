@@ -47,7 +47,8 @@ Points do not see this, so search the code:
 - colors in hex or `rgb()` that the file does not name
 - sizes of type outside the scale; distances that are no step
 - shadows where depth is made by lines, lines where it is made by tones
-- `border-(l|r|t|b)?-?(primary|warning|destructive|success)` and thick side borders as a mark of state (focus rings are fine)
+- a thick border on one side as a mark of state or decoration (focus rings are fine):
+  `rg -in 'border-[lrtbse]-([2-9]|\[)|border-?(left|right|top|bottom|inline-start|inline-end)(-?width)?\W{1,4}([2-9]|[1-9][0-9])' <source folder>`
 - parts used twice that section 5 does not know
 
 A hundred points with fourteen stray colors is not done.

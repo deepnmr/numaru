@@ -55,7 +55,7 @@ None as a server. `shellcheck` alone works as a linter without LSP, and `shfmt` 
 
 ## Problems
 
-- Not found: the folder is not trusted yet, or a global install went to a folder that was not on PATH when numaru started (`npm bin -g` shows it).
+- Not found: the folder is not trusted yet, or a global install went to a folder that was not on PATH when numaru started (it is `$(npm prefix -g)/bin`).
 - No diagnostics: `shellcheck` is missing or not on PATH. Install it, then start a new session.
 - False findings in `.zsh` or `.ksh` files: shellcheck checks them as bash and can flag syntax that only that shell has.
 

@@ -43,7 +43,7 @@ Only endpoints a platform itself published. Details in `LIB/insane-search/` (Kor
 
 | Platform | Way | Read |
 |---|---|---|
-| X / Twitter | syndication timeline, oEmbed for one post, `cdn.syndication.twimg.com/tweet-result` for structured JSON; search: `web_search` then oEmbed | `LIB/insane-search/twitter.md` |
+| X / Twitter | syndication timeline, oEmbed for one post, `cdn.syndication.twimg.com/tweet-result` for structured JSON; search: `web_search` then oEmbed. A long post that comes back cut: `https://api.fxtwitter.com/<user>/status/<id>`, a relay of a third party | `LIB/insane-search/twitter.md` |
 | Reddit | the `.rss` feeds; `.json` without login is blocked by now; scores and comment counts only through OAuth | `LIB/insane-search/json-api.md`, `LIB/insane-search/rss.md` |
 | Bluesky, Mastodon, Stack Overflow, arXiv, CrossRef, OpenLibrary, GitHub, Wayback CDX | public REST, AT or Atom APIs | `LIB/insane-search/public-api.md` |
 | Hacker News, Lobsters, V2EX, dev.to, Wikipedia, npm, PyPI | JSON APIs and the address forms that give JSON | `LIB/insane-search/json-api.md` |
@@ -62,7 +62,8 @@ grid       each profile's address forms x TLS targets x Referer values, without 
            150 to 400 ms between attempts (NUMARU_JITTER_MS_MIN, NUMARU_JITTER_MS_MAX)
 fallback   the profile's own order: surrogate_* (copies, Phase 2.5), curl_grid_exhaust (done already),
            playwright_real_chrome / playwright_mobile_chrome (Chrome, Phase 3), playwright_mcp (the session's browser)
-report     ok, verdict, profile_used, the trace of every attempt, summary, provenance, snapshot_timestamp, trust
+report     ok, verdict, profile_used, the trace of every attempt, summary, provenance, snapshot_timestamp, trust, and
+           untrusted_content, content_origin, prompt_injection_risk, prompt_injection_signals
 ```
 
 **Success needs all of these:** no challenge marker (`Access Denied`, `Just a moment...`, `DataDome`, `captcha` and the
@@ -86,7 +87,7 @@ weak. Give a proof selector whenever you know what the content looks like. The s
 recognised; `NUMARU_BROWSER` names another program, at that cost), visible because Akamai and others detect headless, at 1366 x 900, on the chain's own profile in
 `~/.numaru/ultimate-browsing/chrome-profile`: a visit to the site root first, 3.5 s for the sensor, the page, 2.5 s, the
 first selector for up to 20 s with one reload if it is missing. `playwright_mobile_chrome` uses the same Chrome with the
-iPhone 13 Pro description. Both run up to 90 s. `--headless` hides the window where a desktop cannot show one.
+iPhone 13 Pro description. Both run up to 90 s; after 100 s, or when the chain is stopped, Chrome is told to close and has 5 s for it. `--headless` hides the window where a desktop cannot show one.
 `playwright_mcp` cannot run inside the program: its attempt says so, and you open the address yourself with the `browser`
 tool (`open`, then `snapshot`).
 
@@ -94,6 +95,13 @@ tool (`open`, then `snapshot`).
 `node DIR/scripts/fetch.mjs --install` once, which makes a virtual environment in `~/.numaru/ultimate-browsing/venv`; until
 then every attempt says `curl_cffi not installed`. `--transport node` is a plain fetch with browser headers and no
 fingerprint: fine for open hosts, nearly useless against a TLS-based WAF.
+
+**What is printed.** The user part of an address and parameters named like a secret (`token`, `sig`, `code`, `session` ...)
+appear as `REDACTED` in the trace, `final_url`, `content_origin`, `summary` and errors; the requests themselves are sent
+unchanged. The risk is `high` when a page tells a reader to drop its instructions and also speaks of secrets, commands or
+sending data, `medium` for one of the two (the first alone, or two of the others), `low` for a mention. Technical
+documents reach `low` and at times `medium`; the level is a reason to look, not a proof. `--field` reads values from
+the raw HTML, names what is `missing` and gives up to three lines as `evidence`.
 
 ## Hints for one run
 

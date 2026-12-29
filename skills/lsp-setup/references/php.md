@@ -14,7 +14,7 @@ Intelephense is written for Node, so Node.js and npm come first. Then, the same 
 npm install -D intelephense
 ```
 
-numaru takes `node_modules/.bin/intelephense` once the folder is trusted. A global `npm install -g intelephense` also works, but it changes the user's machine: only when they ask for it. Its folder (`npm bin -g`) must have been on PATH when numaru started.
+numaru takes `node_modules/.bin/intelephense` once the folder is trusted. A global `npm install -g intelephense` also works, but it changes the user's machine: only when they ask for it. Its folder (`$(npm prefix -g)/bin`) must have been on PATH when numaru started.
 
 ```bash
 command -v intelephense || ls node_modules/.bin/intelephense
@@ -44,7 +44,7 @@ numaru starts one server per ending. To use Phpactor, give the `php` entry `"com
 
 ## Problems
 
-- Not found: the package is in `node_modules/.bin` but the folder is not trusted yet, or a global install went to a folder that was not on PATH when numaru started. `npm bin -g` names it.
+- Not found: the package is in `node_modules/.bin` but the folder is not trusted yet, or a global install went to a folder that was not on PATH when numaru started. It is `$(npm prefix -g)/bin`.
 - It does not start: Node.js is missing. Install Node, then install the package again.
 - Findings for the wrong PHP version: the version cannot be set through numaru. The server's default stays.
 - Rename or implementations missing: these are premium features (see Settings).

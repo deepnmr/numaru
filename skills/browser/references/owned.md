@@ -33,7 +33,17 @@ run needs.
 
 `owned.page` and `owned.context` are playwright objects: `goto`, `click`, `fill`, `press`, `hover`, `check`,
 `selectOption`, `dragTo`, `setInputFiles`, `screenshot`, `pdf`, `evaluate`, `waitForURL`, `keyboard`, `mouse`,
-`frameLocator`, `waitForResponse`. Wait on a condition (an element, an address, a response), never on a clock.
+`frameLocator`, `waitForResponse`, `emulateMedia`. Wait on a condition, never on a clock:
+
+| Wait for | Call |
+|---|---|
+| an element, or that it is gone | `locator.waitFor({ state: "visible" })`, `"hidden"` |
+| an address | `page.waitForURL(pattern)` |
+| the answer to a click | `const answer = page.waitForResponse(match)` **before** the click, `await answer` after it |
+| anything the page can say | `page.waitForFunction(fn, undefined, { timeout })`: the options are the third argument |
+| loading | `page.waitForLoadState("domcontentloaded")`; `networkidle` never comes on pages that poll |
+
+`pointer()` alone pauses, 600 ms after an action by coordinates: a canvas offers no condition to wait for.
 
 ## Owned or attached?
 

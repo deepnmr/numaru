@@ -71,10 +71,10 @@ In a Bun project, add these to `compilerOptions`:
 
 ```jsonc
 {
-  "$schema": "https://biomejs.dev/schemas/2.0.6/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    // generated or vendored folders
-    "ignore": [".next", ".nuxt", "build", "coverage", "dist", "node_modules"]
+    // generated folders; node_modules is always left out
+    "includes": ["**", "!**/.next", "!**/.nuxt", "!**/build", "!**/coverage", "!**/dist"]
   },
   "formatter": {
     "enabled": true,
@@ -88,13 +88,13 @@ In a Bun project, add these to `compilerOptions`:
       "semicolons": "asNeeded"
     }
   },
-  "organizeImports": {
-    "enabled": true
+  "assist": {
+    "actions": { "source": { "organizeImports": "on" } }
   },
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "complexity": {
         "noBannedTypes": "error"
       },

@@ -11,20 +11,6 @@ run:
   tests: true
   timeout: 5m
 
-issues:
-  # Show every finding; a cap only hides work.
-  max-same-issues: 0
-  max-issues-per-linter: 0
-  exclude-rules:
-    # Generated protobuf and connect code is not ours to lint.
-    - path: \\.connect\\.go$
-      linters: [all]
-    - path: \\.pb\\.go$
-      linters: [all]
-    # Tests may be long, wide and repetitive.
-    - path: _test\\.go
-      linters: [funlen, lll, dupl, gosec]
-
 linters:
   default: none
   enable:
@@ -59,8 +45,6 @@ linters:
     - nestif
     # style
     - dupword
-    - gofumpt
-    - goimports
     - intrange
     - misspell
     - perfsprint
@@ -70,34 +54,47 @@ linters:
     - unparam
     - whitespace
 
-linters-settings:
-  sloglint:
-    attr-only: true
-    context: scope
-    key-naming-case: snake
-    no-global: all
-    no-mixed-args: true
-    no-raw-keys: true
-    static-msg: true
-  exhaustive:
-    check: [switch, map]
-    default-signifies-exhaustive: false
-  errcheck:
-    check-blank: true
-    check-type-assertions: true
-  errorlint:
-    asserts: true
-    comparison: true
-    errorf: true
-  funlen:
-    statements: 60
-    lines: 90
-  gocyclo:
-    min-complexity: 15
-  gocognit:
-    min-complexity: 25
-  nestif:
-    min-complexity: 4
-  lll:
-    tab-width: 4
-    line-length: 120
+  settings:
+    sloglint:
+      attr-only: true
+      context: scope
+      key-naming-case: snake
+      no-global: all
+      no-mixed-args: true
+      no-raw-keys: true
+      static-msg: true
+    exhaustive:
+      check: [switch, mapliteral, typeswitch]
+      default-signifies-exhaustive: false
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    errorlint:
+      asserts: true
+      comparison: true
+      errorf: true
+    funlen:
+      statements: 60
+      lines: 90
+    gocyclo:
+      min-complexity: 15
+    gocognit:
+      min-complexity: 25
+    nestif:
+      min-complexity: 4
+    lll:
+      tab-width: 4
+      line-length: 120
+
+  exclusions:
+    # Files with a "Code generated ... DO NOT EDIT." line are not ours to lint.
+    generated: lax
+    rules:
+      # Tests may be long, wide and repetitive.
+      - path: _test\.go$
+        linters: [funlen, lll, dupl, gosec]
+
+issues:
+  # Show every finding; a cap only hides work.
+  max-same-issues: 0
+  max-issues-per-linter: 0

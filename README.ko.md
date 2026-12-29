@@ -3,7 +3,7 @@
 터미널에서 쓰는 코딩 에이전트의 작업 층입니다. mitdol(밑돌) 엔진 위에서 돌고, `nmr` 로 시작합니다.
 하위 에이전트, 모델 배정, 할 일과 목표, 세션이 끝나도 남는 메모, 세션끼리 주고받는 메시지, 코드 도구, 고칠 때마다 하는 검사, 진행 상황 패널, 웹·브라우저 도구, 기본 권한 규칙을 더합니다.
 
-초기 판(2026.12.29-14)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
+초기 판(2026.12.29-15)입니다. 버전은 `년.월.일-그날의 몇 번째`입니다. 심각한 보안 지적 1건과 중간 17건이 아직 열려 있습니다. 중요한 일에 쓰기 전에
 [알려진 한계](docs/KNOWN-LIMITS.ko.md)를 먼저 읽어 주세요.
 
 ## 필요한 것
@@ -119,7 +119,7 @@ nmr
 - `/debugging` 에 런타임마다(Python, Node, Bun, Rust, Go, 네이티브 프로그램, macOS·리눅스 도구) 참고 자료와, 프로그램이 어떻게 묶였는지 알아내고 모듈을 잘라 내는 `bytes.mjs` 가 생겼습니다.
 - `/coding-agent-sessions` 의 SQLite 저장소는 Node.js 22.19 이상이 필요합니다. `/onboarding` 의 절약 추정은 돌 때 `https://models.dev/api.json` 에서 가격을 받습니다.
 - `/ast-grep` 은 ast-grep 프로그램이 필요합니다. `node skills/ast-grep/scripts/sg.mjs install` 을 할 때만 0.45.0 을 `~/.numaru/ast-grep` 에 받습니다. 코드 도구(`code_search`, `code_rewrite`)는 그 폴더가 아니라 `PATH` 와 프로젝트에서 ast-grep 을 찾습니다.
-- `/ultimate-browsing` 은 `python3` 와 curl_cffi 로 브라우저의 TLS 를 흉내 냅니다. `node skills/ultimate-browsing/scripts/fetch.mjs --install` 을 할 때만 `~/.numaru/ultimate-browsing` 에 받습니다(macOS 의 Python 3.9 로는 curl_cffi 0.13 까지). Chrome 단계는 설치된 Google Chrome 을 씁니다. 쿠키 읽기는 Node.js 22.13 이상이 필요하고, 내 계정에 내가 요청할 때만 씁니다.
+- `/ultimate-browsing` 은 `python3` 와 curl_cffi 로 브라우저의 TLS 를 흉내 냅니다. `node skills/ultimate-browsing/scripts/fetch.mjs --install` 을 할 때만 `~/.numaru/ultimate-browsing` 에 받습니다(macOS 의 Python 3.9 로는 curl_cffi 0.13 까지). Chrome 단계는 설치된 Google Chrome 을 씁니다. 가져온 글에는 남의 글이라는 표시와, 모델에게 내리는 지시처럼 읽히는 정도가 붙습니다. 이 판정은 흔한 표현만 압니다. 내가 로그인한 계정은 쿠키를 복사하지 않고 내 브라우저에서 씁니다. 쿠키 도구(Node.js 22.13 이상)는 자동화용으로 따로 만든 브라우저 프로필에만 씁니다.
 - `/visualize` 와 `/browser` 도 `/visual-qa` 처럼 브라우저가 필요합니다.
 - `/visual-qa` 는 웹 페이지에 브라우저(`nmr browser install` 이나 설치된 Chrome), 터미널 프로그램에 `python3` 가 필요합니다.
 

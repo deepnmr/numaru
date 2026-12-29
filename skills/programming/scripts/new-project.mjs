@@ -285,7 +285,7 @@ function go(name, dir, options) {
 	if (init.ok) say(`  ran go mod init ${module}`);
 	else {
 		say(`  warn go mod init failed (${init.stderr.trim() || "no go"}); writing fallback go.mod`);
-		writeFileSync(join(dir, "go.mod"), `module ${module}\n\ngo 1.23\n`);
+		writeFileSync(join(dir, "go.mod"), `module ${module}\n\ngo 1.26\n`);
 	}
 	for (const [template, target] of GO_FILES) {
 		const raw = readFileSync(join(GO_TEMPLATES, template), "utf8");
@@ -299,7 +299,11 @@ function go(name, dir, options) {
 
 // ---------------------------------------------------------------- typescript
 
-const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+/** JSON as Biome formats it: a list of plain values that fits stays on one line. */
+const json = (value) => `${JSON.stringify(value, null, 2).replace(/\[\n\s+([^[\]{}]+?)\n\s+\]/g, (whole, items) => {
+	const line = `[${items.replace(/\n\s+/g, " ")}]`;
+	return line.length <= 80 ? line : whole;
+})}\n`;
 
 function typescript(name, dir) {
 	const manifest = {
@@ -308,14 +312,14 @@ function typescript(name, dir) {
 		private: true,
 		type: "module",
 		scripts: {
-			check: "bunx biome check . && bunx tsc --noEmit && bun test",
-			"check:fix": "bunx biome check --write .",
+			check: "biome check . && tsc --noEmit && bun test",
+			"check:fix": "biome check --write .",
 			dev: "bun --hot src/index.ts",
 			start: "bun src/index.ts",
 			test: "bun test",
 		},
-		devDependencies: { "@biomejs/biome": "^1.9.0", "@types/bun": "latest", typescript: "^5.8.0" },
-		dependencies: { hono: "^4.12.5", zod: "^3.24.0" },
+		devDependencies: { "@biomejs/biome": "^2.6.0", "@types/bun": "latest", typescript: "^7.1.2" },
+		dependencies: { hono: "^5.0.3", zod: "^4.0.0" },
 	};
 	const compilerOptions = {
 		// strictness
@@ -344,26 +348,40 @@ function typescript(name, dir) {
 		skipLibCheck: true,
 	};
 	const biome = {
-		$schema: "https://biomejs.dev/schemas/1.9.0/schema.json",
+		// The schema of the installed version, so an update of Biome never leaves the two apart.
+		$schema: "./node_modules/@biomejs/biome/configuration_schema.json",
+		files: { includes: ["**", "!**/dist"] },
 		formatter: { enabled: true, indentStyle: "space", indentWidth: 2, lineWidth: 100 },
-		organizeImports: { enabled: true },
+		assist: { actions: { source: { organizeImports: "on" } } },
 		linter: {
 			enabled: true,
 			rules: {
-				recommended: true,
+				preset: "recommended",
 				correctness: { noUnusedImports: "error", noUnusedVariables: "error", useExhaustiveDependencies: "warn" },
-				suspicious: { noAssertion: "warn", noExplicitAny: "error" },
+				suspicious: { noExplicitAny: "error" },
 				style: { noNonNullAssertion: "error", noParameterAssign: "error", useConst: "error" },
 				complexity: { noBannedTypes: "error", noExtraBooleanCast: "error", noUselessConstructor: "error", noUselessRename: "error", noVoid: "error" },
 			},
 		},
 	};
-	const entry = ['import { Hono } from "hono";', "", "const app = new Hono();", "", 'app.get("/", (c) => c.json({ status: "ok" }));', "", "export default app;", ""].join("\n");
+	const entry = ['import { Hono } from "hono";', "", "export const app = new Hono();", "", 'app.get("/", (c) => c.json({ status: "ok" }));', "", "export default app;", ""].join("\n");
+	const entryTest = [
+		'import { expect, test } from "bun:test";',
+		'import { app } from "./index";',
+		"",
+		'test("GET / says the service is up", async () => {',
+		'  const answer = await app.request("/");',
+		"  expect(answer.status).toBe(200);",
+		'  expect(await answer.json()).toEqual({ status: "ok" });',
+		"});",
+		"",
+	].join("\n");
 	mkdirSync(join(dir, "src"), { recursive: true });
 	writeFileSync(join(dir, "package.json"), json(manifest));
 	writeFileSync(join(dir, "tsconfig.json"), json({ compilerOptions, include: ["src/**/*.ts"], exclude: ["node_modules", "dist"] }));
 	writeFileSync(join(dir, "biome.json"), json(biome));
 	writeFileSync(join(dir, "src", "index.ts"), entry);
+	writeFileSync(join(dir, "src", "index.test.ts"), entryTest);
 	writeFileSync(join(dir, ".gitignore"), ["node_modules/", "dist/", "*.tsbuildinfo", ".env", ".env.*", ""].join("\n"));
 	console.log(`✓ Created: ${dir}`);
 	console.log(`  cd ${name} && bun install && bun run check`);

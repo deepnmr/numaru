@@ -31,11 +31,11 @@ Five models that think differently argue better than one model five times. If `m
 
 ## The rounds
 
-A message to a member wakes it; its answer arrives by itself. After sending, do something else or end your turn. Never wait in a loop, and do not ask `task_output` about members: it knows only `task` helpers. A text that is the same for all goes out once, with `to: "*"`. **A round is over when all five have answered.** Remind a silent member once. If it stays silent or has failed, go on without it and say in the end which voice is missing. With fewer than four left, stop and tell the user.
+A message to a member wakes it; its answer arrives by itself. After sending, do something else or end your turn. Never wait in a loop, and do not ask `task_output` about members: it knows only `task` helpers. A text that is the same for all goes out once, with `to: "*"`. **A round is over when every member has answered.** Remind a silent member once. If it stays silent or has failed, go on without it and say in the end which voice is missing; every count and every list of names in the texts below then follows the members that are left. With fewer than four left, stop and tell the user.
 
 1. **Team.** One `team_create` with `inline_spec`, name `hyperplan`, the five members with their prompts from `references/members.md`. Keep the `team_run_id`.
 2. **Round 1, findings.** Everybody gets the same request and your notes. Each returns three to seven numbered findings from its own point of view. Nobody criticizes yet.
-3. **Round 2, attack.** Put all findings into one text, by member and number, unchanged. Everybody gets the same text and attacks the findings of the other four. A finding that holds is marked `STANDS` with a reason.
+3. **Round 2, attack.** Put all findings into one text, by member and number, unchanged. Everybody gets the same text and attacks the findings of the others. A finding that holds is marked `STANDS` with a reason.
 4. **Round 3, answer.** Sort the attacks by finding. Every member gets only the attacks on its own findings and answers each one: `DEFEND` with proof, `REFINE` into a stronger form, or `CONCEDE`.
 
 If a text is too long for a message (32 KB), write it to `.numaru/ulw/hyperplan/<slug>/round-<n>.md` and send the path.
@@ -75,7 +75,7 @@ Give the findings to a helper that was not in the dispute, and wait for it:
 - The planner answers with text and writes no file. Compare its plan with the findings: every limit is respected, every risk has its step, every open question is asked before the first step that depends on it, every step can be checked. Send back exactly what is missing, at most twice.
 - If it returns questions, pass them to the user as they are.
 
-Show the user the plan unchanged, under one line that says where it comes from: five members, three rounds, a separate planner. If it is to be carried out later, write it to `.numaru/plans/<slug>.md` in the form that `/work` and `/ulw-execute` read. Do not begin to carry it out; the request was for a plan.
+Show the user the plan unchanged, under one line that says where it comes from: <number of members that took part> members, three rounds, a separate planner. If it is to be carried out later, write it to `.numaru/plans/<slug>.md` in the form that `/work` and `/ulw-execute` read. Do not begin to carry it out; the request was for a plan.
 
 ## Clearing up
 

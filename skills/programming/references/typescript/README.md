@@ -16,7 +16,7 @@ These choices are made on purpose. Breaking one is a defect, not a question of t
 | Job | Pick | Not allowed |
 |---|---|---|
 | Runtime | Bun (runs TS natively, one binary) | ts-node, tsx |
-| Packages | `pnpm` | npm, yarn (unless the workspace forces it) |
+| Packages | Bun (`bun install`); `pnpm` when Node is forced | npm, yarn (unless the workspace forces it) |
 | Lint and format | Biome | ESLint, Prettier |
 | Type check | `tsc --noEmit` on a strict config | skipping the check |
 | Web | Hono | Express |
@@ -109,10 +109,10 @@ try {
 }
 
 // GOOD: the process entry point is the one place a catch-all belongs
-async function main(): Promise<void> {  // no-excuse-ok: catch
+async function main(): Promise<void> {
   try {
     await serve()
-  } catch (err) {
+  } catch (err) { // no-excuse-ok: catch
     console.error("fatal:", err)
     process.exit(1)
   }
@@ -148,7 +148,7 @@ node <skill>/scripts/new-project.mjs typescript billing-api --path ./workspace
 ```
 
 It writes `package.json` (Hono, Zod, Biome), an ultra-strict `tsconfig.json`, `biome.json`,
-`src/index.ts` and `.gitignore`. It works on macOS, Linux and Windows.
+`src/index.ts` with its test, and `.gitignore`. It works on macOS, Linux and Windows.
 
 To set up by hand: run `bunx tsc --init`, then read `references/typescript/tsconfig-strict.md`
 for the complete strict config.

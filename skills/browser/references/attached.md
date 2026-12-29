@@ -37,7 +37,7 @@ the action you take now; to find an element again later, write a `loc=` from its
 | Need | Call |
 |---|---|
 | Read | `page.snapshot()`, `page.snapshot({ scope: "full_page" })`, a frame: `page.snapshot({ scope: "subtree", root: "@12" })` |
-| Exact markup or values | `page.evaluate(fn, arg)`, return plain JSON |
+| Exact markup or values | `page.evaluate(fn, arg)`, return plain JSON with only the fields you need, never the whole `innerText` or HTML |
 | Click, fill, hover, select | `click`, `fill`, `hover`, `selectOption(target, { label })` (by value, label or index) |
 | Keys | `page.press(target, "Enter")`, `page.keyboard.press("ControlOrMeta+A")` |
 | Wait | `waitForURL`, `waitForSelector(..., { state: "hidden" })`, `waitForFunction`; never a fixed sleep |

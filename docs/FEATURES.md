@@ -1,5 +1,6 @@
 # 기능 판정표 (FEATURES)
 
+> 2026.12.29-15 덧붙임: `ultimate-browsing` 의 가져오기 결과에 `untrusted_content`·`prompt_injection_risk` 표시, `--json-content`, `--field`, 주소 속 비밀 값 가리기, 멈출 때 Chrome 정리가 들어갔다. 사용자의 쿠키는 복사하지 않는다. `programming` 의 Go·TypeScript 뼈대가 만든 그대로 자기 검사를 통과한다. `lsp-setup` 에 Objective-C 항목이 따로 생기고 Kotlin 서버가 `--stdio` 로 켜진다.
 > 2026.12.29-14 덧붙임: `/mass-ulw`·`/ulw-research` 명령, "run mass ulw …", "mass ulw 돌려줘" 처럼 뜻이 분명한 요청은 그 차례의 방식으로 확정하고, 묻는 말이나 문장 속 이름은 전처럼 모델이 판단한다. `ulw-research` 에는 `browser`·`ultimate-browsing` 스킬 안내가 함께 간다. 모델이나 공급자가 거절한 답 뒤에는 목표·할 일·계획이 스스로 이어 가지 않는다. ulw-loop 표시의 폭이 일정하다.
 
 > 2026.12.29-13 덧붙임: "avoid ulw", "no ulw", "ulw 말고" 처럼 빼 달라는 말, 작은따옴표 속 이름, 다른 세션의 보고 머리말은 ultrawork 를 켜지 않는다. `/skill:ultrawork` 로 켠 세션에 규칙 전체가 다시 들어가지 않는다. `[~]` 칸이 남은 계획은 일부만 된 것으로 닫힌다.

@@ -14,7 +14,7 @@ du -h ./target                         # 50 MB or more for a small CLI: suspect 
 node DIR/scripts/bytes.mjs identify ./target
 ```
 
-`identify` searches the bytes for the markers of each bundler (the same list as `strings -n 12 ./target | rg -iE 'bun|node_modules|webpack|esbuild|deno|pkg/lib|electron|pyinstaller|nexe|NODE_SEA_FUSE|tauri'`, without losing short runs) and reports `bundled` with the names it found, or `native`.
+`identify` searches the bytes for the markers of each bundler (the same list as `strings -n 12 ./target | rg -i 'bun|node_modules|webpack|esbuild|deno|pkg/lib|electron|pyinstaller|nexe|NODE_SEA_FUSE|tauri'`, without losing short runs) and reports `bundled` with the names it found, or `native`.
 
 - **Any bundler found:** stop here and continue in `bundled-js-binary.md`.
 - **Mach-O or ELF, under about 20 MB, nothing found:** continue below.

@@ -3,8 +3,10 @@
 This file decides whether Go code is acceptable. Copy the config as it is. **Each linter is on
 for a reason; read that reason before you turn one off.**
 
-golangci-lint v2 uses a new schema with `version: "2"` at the top. No v1 config works with it.
-The config below is written for v2.
+golangci-lint v2 uses a new schema with `version: "2"` at the top. No v1 config works with it:
+`linters-settings` is now `linters.settings`, `issues.exclude-rules` is `linters.exclusions.rules`,
+and gofumpt and goimports are formatters, not linters. `golangci-lint config verify` checks a file
+against the schema; `golangci-lint migrate` converts an old one.
 
 ## The config
 
@@ -15,11 +17,6 @@ run:
   modules-download-mode: readonly
   tests: true
   timeout: 5m
-
-formatters:
-  enable:
-    - gofumpt
-    - goimports
 
 linters:
   default: none
@@ -59,8 +56,6 @@ linters:
 
     # style: deliberately small so nobody argues about taste
     - dupword            # repeated words like "the the"
-    - gofumpt            # gofmt with stricter rules
-    - goimports          # import groups and the local prefix
     - ineffassign        # values assigned and never read
     - misspell           # spelling in comments and strings
     - unconvert          # conversions that change nothing
@@ -78,117 +73,118 @@ linters:
     - perfsprint         # fmt.Sprintf where strconv would do
     - prealloc           # slices whose length is known up front
 
-linters-settings:
-  errcheck:
-    check-blank: true           # assigning an error to _ counts as a finding
-    check-type-assertions: true
+  settings:
+    errcheck:
+      check-blank: true           # assigning an error to _ counts as a finding
+      check-type-assertions: true
 
-  errorlint:
-    asserts: true               # use errors.As, never assert on an error's type
-    comparison: true            # use errors.Is, never ==
-    errorf: true                # fmt.Errorf must wrap with %w
+    errorlint:
+      asserts: true               # use errors.As, never assert on an error's type
+      comparison: true            # use errors.Is, never ==
+      errorf: true                # fmt.Errorf must wrap with %w
 
-  exhaustive:
-    check:
-      - switch
-      - map
-    default-signifies-exhaustive: false
+    exhaustive:
+      check:
+        - switch
+        - mapliteral
+        - typeswitch
+      default-signifies-exhaustive: false
 
-  funlen:
-    ignore-comments: true
-    lines: 90
-    statements: 60
+    funlen:
+      ignore-comments: true
+      lines: 90
+      statements: 60
 
-  gocognit:
-    min-complexity: 25
+    gocognit:
+      min-complexity: 25
 
-  gocyclo:
-    min-complexity: 15
+    gocyclo:
+      min-complexity: 15
 
-  goimports:
-    local-prefixes:
-      - github.com/your-org
+    gosec:
+      excludes:
+        - G104    # errcheck and errorlint already cover unchecked errors
+        - G304    # path from input: far too noisy for CLI tools
 
-  gosec:
-    excludes:
-      - G104    # errcheck and errorlint already cover unchecked errors
-      - G304    # path from input: far too noisy for CLI tools
-
-  govet:
-    enable-all: true
-    settings:
-      fieldalignment:
-        # Enabled through enable-all; flags struct layouts that waste memory.
+    govet:
+      enable-all: true
+      settings:
+        # fieldalignment comes with enable-all and flags struct layouts that waste memory.
         # Only boundary types whose JSON tag order keeps OpenAPI docs stable may
-        # opt out, per file, via //nolint:fieldalignment.
-      shadow:
-        strict: true
+        # opt out, per file, via //nolint:govet.
+        shadow:
+          strict: true
 
-  lll:
-    line-length: 120
-    tab-width: 4
+    lll:
+      line-length: 120
+      tab-width: 4
 
-  nestif:
-    min-complexity: 4
+    nestif:
+      min-complexity: 4
 
-  perfsprint:
-    bool-format: true
-    error-format: true
-    integer-format: true
-    string-format: true
+    perfsprint:
+      bool-format: true
+      error-format: true
+      integer-format: true
+      string-format: true
 
-  revive:
-    severity: warning
+    revive:
+      severity: warning
+      rules:
+        - name: error-naming
+        - name: error-return
+        - name: errorf            # fmt.Errorf, not errors.New(fmt.Sprintf(...))
+        - name: exported
+        - name: if-return
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range-val-in-closure
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: unhandled-error
+          arguments:
+            - "fmt.Print.*"
+            - "fmt.Fprint.*"
+        - name: var-naming
+
+    sloglint:
+      attr-only: true             # only the slog.String(...) style
+      context: scope              # *Context variants whenever a ctx is visible
+      key-naming-case: snake
+      kv-only: false
+      no-global: all              # no package-level slog.Info; log through a logger value
+      no-mixed-args: true         # one call uses one style, attrs or key-values
+      no-raw-keys: true           # keys go through slog.String("key", ...), not bare pairs
+      static-msg: true            # message is a literal, never fmt.Sprintf output
+
+    testifylint:
+      enable-all: true
+      disable:
+        - require-error           # table-driven loops use assert.Error on purpose
+
+  exclusions:
+    generated: lax              # skips files with a "Code generated" line: protobuf, connect, sqlc
     rules:
-      - name: error-naming
-      - name: error-return
-      - name: errorf            # fmt.Errorf, not errors.New(fmt.Sprintf(...))
-      - name: exported
-      - name: if-return
-      - name: indent-error-flow
-      - name: package-comments
-      - name: range-val-in-closure
-      - name: redefines-builtin-id
-      - name: superfluous-else
-      - name: unhandled-error
-        arguments:
-          - "fmt.Print.*"
-          - "fmt.Fprint.*"
-      - name: var-naming
+      # test files get more room
+      - path: _test\.go$
+        linters:
+          - dupl
+          - funlen
+          - gosec
+          - lll
 
-  sloglint:
-    attr-only: true             # only the slog.String(...) style
-    context: scope              # *Context variants whenever a ctx is visible
-    key-naming-case: snake
-    kv-only: false
-    no-global: all              # no package-level slog.Info; log through a logger value
-    no-mixed-args: true         # one call uses one style, attrs or key-values
-    no-raw-keys: true           # keys go through slog.String("key", ...), not bare pairs
-    static-msg: true            # message is a literal, never fmt.Sprintf output
-
-  testifylint:
-    enable-all: true
-    disable:
-      - require-error           # table-driven loops use assert.Error on purpose
+formatters:
+  enable:
+    - gofumpt            # gofmt with stricter rules
+    - goimports          # import groups and the local prefix
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/your-org
 
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    # generated files are never linted
-    - path: \.pb\.go$
-      linters: [all]
-    - path: \.connect\.go$
-      linters: [all]
-    - path: ^.*sqlc/.*\.sql\.go$
-      linters: [all]
-    # test files get more room
-    - path: _test\.go
-      linters:
-        - dupl
-        - funlen
-        - gosec
-        - lll
 ```
 
 ## Why each linter stays on

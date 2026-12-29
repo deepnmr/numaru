@@ -44,7 +44,7 @@ In this order, and say what each step showed instead of trying variants blindly:
 1. `sg.mjs validate` catches regular expressions, missing bodies and Python colons.
 2. The language: `.tsx` needs `tsx`, not `typescript`, or JSX does not parse.
 3. The parsed pattern: `ast-grep run -p '<pattern>' --lang <lang> --debug-query=ast --stdin <<< '<sample>'`. `ERROR` nodes mean the pattern is broken.
-4. The tree of the file: `ast-grep run -p '$_' --lang <lang> --debug-query=cst <file> | head -40` shows the `kind` you need.
+4. The tree of the code you want to hit: give a piece of it as the pattern, `ast-grep run -p '<piece of that code>' --lang <lang> --debug-query=cst <file> 2>&1 >/dev/null | head -40`. It shows each `kind` and field. The dump describes the pattern, not the file, and goes to stderr, hence the redirections.
 5. The playground at https://ast-grep.github.io/playground.html with code and pattern side by side.
 
 ## Inline pattern or YAML rule
