@@ -2,6 +2,17 @@
 
 A report rarely fails by an invented fact. It fails because a sentence says a little more than its source. Read this before you write the brief and again before you deliver.
 
+A program holds what can be compared letter by letter; people and helpers hold the meaning. `DIR` is the folder of the skill (above this one), `TASK` the task folder `.numaru/ulw/<slug>`:
+
+```
+node DIR/scripts/faithful.mjs keep TASK papers/a.md https://example.org/b     copies that later checks compare with: S1, S2, ...
+node DIR/scripts/faithful.mjs check TASK report.md                            numbers, dates and quotations against the copies
+node DIR/scripts/faithful.mjs read TASK report.md --by <helper> answer.txt    takes what the reader of section 4 found
+node DIR/scripts/faithful.mjs handover TASK report.md                         whether this file may go out
+```
+
+**Keep every source the moment you decide to use it**, before you write from it. A page that refuses or is drawn by a program: save it with the browser and keep the file. A PDF: `keep TASK a.pdf --text a.txt` with the text taken out of it. The output of a measurement: `keep TASK -- <command>`. Name sources in the report as `[S1]` in the sentence that rests on them; the numbers are the ones `keep` printed.
+
 ## 1. Settle four things in `brief.md`
 
 Under `## Faithful to`, one line each, with where the answer comes from (request, user, default). Infer first. Ask only if the request leaves a line open and the answer would change the report, all open lines in one `ask` with your default first, and start collecting meanwhile. Nobody answers: the default holds, and the report names it.
@@ -46,11 +57,23 @@ Everything else moves to "Open" or "Refuted" in the report, or stays with its ow
 
 Count the risky claims that passed. The confidence you state for the whole is at most: high from 90 of 100, good from 75, fair from 60, weak from 40, below that none. Lower is always allowed, and one weak study stays weak with a perfect quote.
 
+A limit the source itself puts on a figure stands beside the figure: who was measured, for how long, what "may be" otherwise, what was not looked at. Leaving it out says more than the source does.
+
 Three kinds of numbers never look alike: **measured** (a source states it), **assumed** (you chose it; say why), **calculated** (the steps are shown). A result is no more exact than its inputs, and a difference between two percentages is in points. If an assumption moves the answer, show by how much.
+
+Every number no source states goes into `TASK/figures.json`, once, before `check`; the check calculates the formula again and wants an origin for each number in it:
+
+```json
+[{"value": "141.00 EUR", "kind": "calculated", "how": "104 + 2 * 18.50"},
+ {"value": "2", "kind": "counted", "why": "cartridges of six months in a year"},
+ {"value": "130 litres", "kind": "assumed", "why": "use without the filter, S2"}]
+```
+
+What `check` finds is repaired in the report. A number goes into `figures.json` because you calculated, chose or counted it, never to silence the check.
 
 ## 4. Read every sentence against its source
 
-After the last change to the text. The writer does not see these faults, so give them to a `task` helper that did not write: the report, and the sources, nothing else. For each sentence it answers "same" or names the drift with the words of both sides:
+After `check` is in order. It has written `TASK/reading.md`: every sentence with a number, where the sources lie, and how to answer. The writer does not see these faults, so a `task` helper that did not write gets that file and nothing else ("Read TASK/reading.md and answer as it says"). Save its answer unchanged and hand it to `read`. For a long report share the numbers among several helpers. What it looks for:
 
 | Drift | Source | Report |
 |---|---|---|
@@ -64,7 +87,7 @@ After the last change to the text. The writer does not see these faults, so give
 | better evidence than it is | one user's post | users report |
 | number smoothed | 3.1 to 19.7 | 5 to 20 |
 
-Shortening and translating are fine as long as none of this happens. Read headings, the summary at the top and the closing advice too: most drift is there, not in the details. Repair by writing the sentence again from the quote, never by adding "possibly" to your own, and have the changed sentences read once more. A sentence that fails twice becomes the quote itself, or goes. Without a helper do it yourself, source open, one sentence at a time, and say that the writer checked it.
+Shortening and translating are fine as long as none of this happens. Read headings, the summary at the top and the closing advice too: most drift is there, not in the details. `read` also names limits of a source that the report leaves out: put them in. Repair by writing the sentence again from the quote, never by adding "possibly" to your own, then `check` again: the new `reading.md` holds only the changed sentences, and those are read once more. A sentence that fails twice becomes the quote itself, or goes. Without a helper do it yourself, source open, one sentence at a time, and say that the writer checked it.
 
 ## 5. Language last
 
@@ -74,6 +97,7 @@ A correction of style changes words, not facts: list each as before, after and r
 
 - Show the answer in the conversation first: what was found, how sure, the two or three numbers that matter. Then the paths. A report as a page or with charts goes through `/visualize`, or `html_render` at the width of a phone too, before anybody gets it.
 - What rebuilds something visible is set beside the original, same moment and same view, and both are looked at.
-- The file you hand over is the one that was checked. Changed since, by whatever tool: check it again.
+- `handover` comes last, on the very file you deliver. It checks again, wants every sentence read, and notes the hash; after any change, by whatever tool, run it again. A PDF or a slide: `handover TASK report.pdf --from report.html`. A quick answer that was not read: `--unread "<why>"`, and the user hears it. Exit code 1 means the file does not go out.
+- The program does not see a right number in a wrong sentence, numbers written as words, or what a chart draws. That is the reader's part, and `/visualize` holds charts.
 - Stop repairing after three rounds, or when two rounds bring nothing. A wrong number, a quote that is not in its source or a drift you know of is not delivered: take the sentence out and list it under "Open".
 - Close with: sources read and how many are primary, risky claims passed of all, what stayed open, orders found in pages, and which of these checks did not run.

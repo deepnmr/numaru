@@ -1,0 +1,46 @@
+// The checking program of /ulw-research in an installed copy: the model gets the procedure with its folder and runs the
+// program from there. A page and a file are kept, a smoothed number is refused, and the report goes out once it was read.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { check, equal } from "../lib.mjs";
+
+export default async function scenario(world) {
+  world.settings({ kibitzer: { enabled: false }, memory: { facts: { enabled: false } } });
+  mkdirSync(world.agentDir(), { recursive: true });
+  writeFileSync(join(world.agentDir(), "engine.json"), JSON.stringify({ permissions: { default: "allow", rules: [{ tool: "bash", action: "allow", match: "*" }] } }));
+  const app = createServer((_, response) => response.setHeader("content-type", "text/html").end("<h1>Trial</h1><p>Use fell by <b>11.4%</b> (3.1% to 19.7%).</p><script>var x = 20</script>"));
+  await new Promise((done) => app.listen(0, "127.0.0.1", done));
+  try {
+    world.script([{ text: "procedure received" }]);
+    const first = await world.ask("/ulw-research what does the filter save");
+    equal(first.code, 0, first.stderr);
+    const file = /This procedure is ([^"\\]+\/skills\/ulw-research\/SKILL\.md)/.exec(JSON.stringify(world.modelLog()))?.[1];
+    check(file, "the command says where the procedure lies");
+    writeFileSync(join(world.work, "prices.csv"), "from,eur\n2026-10-01,104.00\n");
+    const run = async (args) => {
+      world.script([
+        { match: "go on", times: 1, toolCalls: [{ name: "bash", arguments: { command: `node ${JSON.stringify(join(file, "..", "scripts", "faithful.mjs"))} ${args}; echo "ENDED $?"` } }] },
+        { onTool: "bash", text: "$RESULT" },
+      ]);
+      const done = await world.ask("go on");
+      equal(done.code, 0, done.stderr);
+      return done.answer;
+    };
+    const kept = await run(`keep task prices.csv http://127.0.0.1:${app.address().port}/trial`);
+    for (const part of ["S1  prices.csv", "S2  http://127.0.0.1", "ENDED 0"]) check(kept.includes(part), `${part}: ${kept}`);
+    writeFileSync(join(world.work, "report.md"), "Use fell by 11.4%, between 5% and 20% [S2]. The filter costs 104.00 euros [S1].\n");
+    const refused = await run("check task report.md");
+    for (const part of ["20 is in no source. S2 has 19.7", "ENDED 1"]) check(refused.includes(part), `${part}: ${refused}`);
+    writeFileSync(join(world.work, "report.md"), "Use fell by 11.4%, between 3.1% and 19.7% [S2]. The filter costs 104.00 euros [S1].\n");
+    check((await run("check task report.md")).includes("2 of 2 sentences are unread"), "the list for the reader is there");
+    check((await run("handover task report.md")).includes("NOT YET"), "unread it does not go out");
+    writeFileSync(join(world.work, "answer.txt"), "1 same\n2 same\n");
+    check((await run("read task report.md --by helper answer.txt")).includes("OK: 2 sentences read"), "the answers are taken");
+    check((await run("handover task report.md")).includes("MAY GO OUT"), "then it does");
+    equal(JSON.parse(readFileSync(join(world.work, "task", "handover.json"), "utf8")).read_by, ["helper"], "and the record says who read it");
+  } finally {
+    app.closeAllConnections();
+    await new Promise((done) => app.close(done));
+  }
+}
