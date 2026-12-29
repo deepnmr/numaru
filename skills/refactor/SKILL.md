@@ -45,7 +45,7 @@ Find the commands for tests, types, lint and build, and run them **now**. What f
 | little (under 50%) | stop: propose to write tests first |
 | none | no `aggressive`; tests first, or the user decides to go on without |
 
-Measure the coverage where the project can; otherwise estimate from the tests and call it an estimate. For little or none, ask: tests first (recommended), go on with checks by hand, or leave it. New tests describe what the code does today, faults included. A fault you find is reported, not repaired in passing.
+Measure the coverage where the project can; otherwise estimate from the tests and call it an estimate. For little or none, ask: tests first (recommended), go on with checks by hand, or leave it. New tests describe what the code does today, faults included, and you have seen each of them fail once: `<programming>/scripts/mutation-proof.mjs` breaks a place, runs the tests and puts it back (`<programming>` is the folder of that skill, beside the folder of this file). If a cancel, a retry, a time limit or a second call can come between two steps of the target, one of the tests lets it come there. A fault you find is reported, not repaired in passing.
 
 ## 4. Plan
 

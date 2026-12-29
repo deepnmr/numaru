@@ -123,6 +123,10 @@ test("a skill of the user under either name takes the place of the built-in one,
 test("every file a skill sends its reader to exists", () => {
   for (const name of readdirSync(bundled)) {
     const text = readFileSync(join(bundled, name, "SKILL.md"), "utf8");
-    for (const [path] of text.matchAll(/\b(?:references|scripts)\/[\w-]+\.(?:md|mjs)\b/g)) expect([name, path, existsSync(join(bundled, name, path))]).toEqual([name, path, true]);
+    // `<programming>/scripts/x.mjs` belongs to the skill of that name, everything else to the skill itself.
+    for (const [, other, path] of text.matchAll(/(?:<([\w-]+)>\/)?\b((?:references|scripts)\/[\w-]+\.(?:md|mjs))\b/g)) {
+      const owner = other !== undefined && existsSync(join(bundled, other)) ? other : name;
+      expect([name, owner, path, existsSync(join(bundled, owner, path!))]).toEqual([name, owner, path, true]);
+    }
   }
 });

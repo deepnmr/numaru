@@ -80,7 +80,6 @@ reportUnknownMemberType = false
 reportUnknownParameterType = false
 reportUnknownVariableType = false
 reportImplicitOverride = false
-reportMissingParameterType = false
 reportMissingTypeStubs = false
 reportUnnecessaryIsInstance = false
 reportUnusedCallResult = false
@@ -92,9 +91,8 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "ANN101",   # self annotation, rule is deprecated
-    "ANN102",   # cls annotation, rule is deprecated
     "COM812",   # fights the formatter (trailing commas)
+    "CPY001",   # no copyright header per file
     "ISC001",   # fights the formatter (implicit string concatenation)
     "D1",       # missing docstrings, too loud for a young project
     "FBT",      # boolean positional args are normal in CLIs
@@ -112,6 +110,20 @@ convention = "google"
 `;
 
 const PYTHON_GITIGNORE = ["__pycache__/", "*.py[cod]", "*.so", ".venv/", "dist/", "*.egg-info/", ".coverage", "htmlcov/", ".basedpyright/", ".ruff_cache/", ""].join("\n");
+
+const helloPy = (name) => `"""Entry point of ${name}."""
+
+import sys
+
+
+def main() -> None:
+    """Say that the program runs."""
+    _ = sys.stdout.write("Hello from ${name}!\\n")
+
+
+if __name__ == "__main__":
+    main()
+`;
 
 /** Drops the `[dependency-groups]` table that uv wrote, up to the next table header. */
 function withoutDependencyGroups(text) {
@@ -131,16 +143,21 @@ function withoutDependencyGroups(text) {
 function python(name, dir, options) {
 	const init = tool("uv", ["init", options.lib ? "--lib" : "--app", dir]);
 	if (!init.ok) {
-		console.log(`uv init failed: ${init.stderr}`);
+		console.error(init.missing ? "Error: uv not found. Install it: curl -LsSf https://astral.sh/uv/install.sh | sh" : `uv init failed: ${init.stderr}`);
 		process.exit(1);
 	}
 	const manifest = join(dir, "pyproject.toml");
 	writeFileSync(manifest, withoutDependencyGroups(readFileSync(manifest, "utf8")) + PYTHON_TOOLS);
-	tool("uv", ["add", "--dev", "basedpyright", "ruff", "pytest", "pytest-cov"], dir);
+	const added = tool("uv", ["add", "--dev", "basedpyright", "ruff", "pytest", "pytest-cov"], dir);
+	if (!added.ok) console.error(`warn: uv add --dev failed; pyproject.toml lists the tools, run \`uv sync\` once uv can reach them:\n${added.stderr}`);
 	mkdirSync(join(dir, "tests"), { recursive: true });
 	touch(join(dir, "tests", "__init__.py"));
 	writeFileSync(join(dir, ".gitignore"), PYTHON_GITIGNORE);
 	const pkg = join(dir, "src", name.replaceAll("-", "_"));
+	// uv greets with print(), which the rules of this very project refuse (T201).
+	for (const entry of [join(dir, "main.py"), join(pkg, "__init__.py")]) {
+		if (existsSync(entry) && readFileSync(entry, "utf8").includes('print("Hello from')) writeFileSync(entry, helloPy(name));
+	}
 	if (options.lib && existsSync(pkg)) touch(join(pkg, "py.typed"));
 	console.log(`✓ Created: ${dir}`);
 	console.log(`  cd ${name} && uv sync && uv run basedpyright . && uv run ruff check .`);

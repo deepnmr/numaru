@@ -61,7 +61,7 @@ Run the whole chain before every commit and in CI. Each step must pass before th
 
 ```bash
 # Python
-ruff check . && basedpyright && pytest
+ruff format --check . && ruff check . && basedpyright && pytest
 
 # Rust
 cargo clippy --all-targets -- -D warnings \

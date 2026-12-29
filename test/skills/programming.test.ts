@@ -152,6 +152,14 @@ describe("scripts", () => {
       expect(check(join(dir, "empty")).status).toBe(0);
     });
 
+    test("the entry point the README shows as good passes the checker", () => {
+      const readme = readFileSync(join(references, "python", "README.md"), "utf8");
+      const example = /# GOOD: the top-level boundary[^]*?(?=```)/.exec(readme)![0];
+      const result = check(put("entry.py", example));
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+    });
+
     test("no arguments and a missing path exit 2", () => {
       expect(check().status).toBe(2);
       const missing = check(join(dir, "absent.py"));
@@ -347,6 +355,15 @@ describe("scripts", () => {
       expect(result.status).toBe(0);
     });
 
+    test("the size rule: 250 lines of code pass, 251 do not, a marker with a reason waives it", () => {
+      const source = (count: number, head = "") => `${head}${Array.from({ length: count }, (_, index) => `export const v${index} = ${index};\n`).join("")}// a comment\n`;
+      expect(check("big.ts", source(250)).status).toBe(0);
+      const over = check("big.ts", source(251));
+      expect(over.status).toBe(1);
+      expect(over.stderr).toContain("big.ts:1:1: [oversized-file] 251 lines of code");
+      expect(check("big.ts", source(251, "// allow: SIZE_OK — one table\n")).status).toBe(0);
+    });
+
     test("folders are walked without node_modules, dist or declaration files", () => {
       put("caller/src/ok.ts", "export const ok = 1;\n");
       put("caller/src/types.d.ts", "export declare let loose: any;\n");
@@ -424,7 +441,6 @@ describe("scripts", () => {
         reportUnknownVariableType: false,
         reportUnknownLambdaType: false,
         reportUnknownParameterType: false,
-        reportMissingParameterType: false,
         reportUnnecessaryIsInstance: false,
         reportUnusedCallResult: false,
         reportImplicitOverride: false,
@@ -432,7 +448,7 @@ describe("scripts", () => {
       expect(at(pyproject, "tool", "ruff", "target-version")).toBe("py313");
       expect(at(pyproject, "tool", "ruff", "line-length")).toBe(120);
       expect(at(pyproject, "tool", "ruff", "lint", "select")).toEqual(["ALL"]);
-      expect([...(at(pyproject, "tool", "ruff", "lint", "ignore") as string[])].sort()).toEqual(["ANN101", "ANN102", "COM812", "D1", "FBT", "FIX", "ISC001", "PLR2004", "S101", "TD"]);
+      expect([...(at(pyproject, "tool", "ruff", "lint", "ignore") as string[])].sort()).toEqual(["COM812", "CPY001", "D1", "FBT", "FIX", "ISC001", "PLR2004", "S101", "TD"]);
       expect(at(pyproject, "tool", "ruff", "lint", "per-file-ignores")).toEqual({ "tests/**/*.py": ["S101", "PLR2004", "SLF001", "D", "ARG", "ANN"] });
       expect(at(pyproject, "tool", "ruff", "lint", "pydocstyle", "convention")).toBe("google");
       expect(at(pyproject, "tool", "pytest", "ini_options")).toEqual({ testpaths: ["tests"], addopts: "-ra --strict-markers --strict-config" });
@@ -440,6 +456,26 @@ describe("scripts", () => {
       expect(readFileSync(join(project, ".gitignore"), "utf8").trim().split("\n").sort()).toEqual(["*.egg-info/", "*.py[cod]", "*.so", ".basedpyright/", ".coverage", ".ruff_cache/", ".venv/", "__pycache__/", "dist/", "htmlcov/"]);
       expect(existsSync(join(project, "src", "ledger", "py.typed"))).toBe(false);
       expect(result.stdout).toContain("cd ledger && uv sync && uv run basedpyright . && uv run ruff check .");
+    });
+
+    test("python: the greeting of uv is replaced by one that passes the rules, other entry points are left alone", () => {
+      const greets = (text: string) => ({ ...process.env, PATH: `${bin}:/usr/bin:/bin`, FAKE_LOG: log, FAKE_MAIN: text });
+      writeFileSync(join(bin, "uv"), `#!/bin/sh\n${fakes.uv}\nif [ "$1" = init ]; then mkdir -p "$target/src/$name"; printf '%s\\n' "$FAKE_MAIN" > "$target/src/$name/__init__.py"; fi\n`);
+      expect(node("new-project.mjs", ["python", "ledger"], { cwd: dir, env: greets('def main() -> None:\n    print("Hello from ledger!")') }).status).toBe(0);
+      const entry = readFileSync(join(dir, "ledger", "src", "ledger", "__init__.py"), "utf8");
+      expect(entry).toContain('sys.stdout.write("Hello from ledger!\\n")');
+      expect(entry).not.toContain("print(");
+      expect(node("new-project.mjs", ["python", "shop"], { cwd: dir, env: greets("VALUE = 1") }).status).toBe(0);
+      expect(readFileSync(join(dir, "shop", "src", "shop", "__init__.py"), "utf8")).toBe("VALUE = 1\n");
+    });
+
+    test("python: without uv it says how to install it, and a failed uv add is told but ends well", () => {
+      mkdirSync(join(dir, "nothing"));
+      const none = node("new-project.mjs", ["python", "ledger"], { cwd: dir, env: { ...process.env, PATH: join(dir, "nothing") } });
+      expect([none.status, none.stdout, none.stderr.includes("https://astral.sh/uv/install.sh")]).toEqual([1, "", true]);
+      writeFileSync(join(bin, "uv"), `#!/bin/sh\nif [ "$1" = add ]; then echo "no network" >&2; exit 2; fi\n${fakes.uv}\n`);
+      const offline = scaffold(["python", "ledger"]);
+      expect([offline.status, offline.stderr.includes("no network")]).toEqual([0, true]);
     });
 
     test("python --lib: uv init --lib and a py.typed marker in the package", () => {
@@ -689,7 +725,7 @@ describe("references", () => {
 
   test("every script a text names exists in the skill", () => {
     for (const [name, text] of texts)
-      for (const [, script] of text.matchAll(/scripts\/((?:check|new)-[\w-]+\.(?:mjs|py))/g)) expect([name, script, existsSync(join(scripts, script!))]).toEqual([name, script, true]);
+      for (const [, script] of text.matchAll(/scripts\/((?:check|new|mutation)-[\w-]+\.(?:mjs|py))/g)) expect([name, script, existsSync(join(scripts, script!))]).toEqual([name, script, true]);
   });
 
   test("the description routes all four languages", () => {

@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-18: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-19: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -100,7 +100,7 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | Command | What it does |
 |---|---|
 | `/frontend` | designs, builds and polishes web pages: a `DESIGN.md` first, style guides and 69 brand designs to choose from, measured with Lighthouse and looked at with `/visual-qa` |
-| `/programming <request>` | strict practice for Python, Rust, TypeScript and Go: reads the rules of the language first, checks the result with its own checkers and a review loop |
+| `/programming <request>` | strict practice for Python, Rust, TypeScript, JavaScript and Go: reads the rules of the language first, checks the result with its own checkers and a review loop; finds tests that guard nothing and can show whether a test notices a mistake |
 | `/data-scientist <question>` | answers questions about CSV, Parquet and JSON files with DuckDB and Polars in a Python session that stays alive, and draws charts it has looked at |
 | `/coding-agent-sessions` | finds and reads sessions of 29 coding agents on this computer (numaru, Claude Code, Codex, OpenCode, Antigravity CLI and others), a piece of a long one at a time if wanted. It only reads; what it reads goes into the conversation and to the model provider |
 | `/give-me-tips` | explains a line or a feature that numaru showed, from the installed sources |
@@ -113,7 +113,7 @@ Procedures the agent follows when a request fits, or when you type the command. 
 | `/hyperplan <request>` | five helpers with opposed positions dispute a plan in three rounds, a separate planner writes down what holds. More than fifteen model turns |
 | `/init-deep` | writes `AGENTS.md` files: one for the project, one for each folder that deserves it. Large projects are read by helpers in portions |
 | `/refactor <target>` | restructures code in small steps, each checked by tests |
-| `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour |
+| `/remove-ai-slops` | takes needless comments, guards, layers and dead code out of recent changes, after tests hold the behaviour; a needless test goes only with a proof |
 | `/review-work` | tries finished work for real, then lets one separate reviewer judge it |
 | `/visual-qa` | takes pictures of pages (phone and desktop, light and dark) or of a terminal program, and has two reviewers go through a checklist |
 | `/git` | commits in units that belong together, push, worktrees, rebase, search in the history. It was called `/git-master`; the old name still works |
@@ -132,7 +132,7 @@ Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 - `/frontend` reads from public catalogs on the web when a task needs them. To measure speed it needs Lighthouse: the project's own, or about 100 MB
   in `~/.numaru/lighthouse` that it loads only when asked with `--install`. Its search needs `python3`. The brand designs are descriptions by
   other authors ([NOTICE](NOTICE)); they are not from the brands and give no right to their names or pictures.
-- `/programming` needs Python 3.10 or later for its Python checker; its TypeScript checker uses the project's `typescript`. It does not install compilers or tools; it names the command.
+- `/programming` needs Python 3.10 or later for its Python checker; its TypeScript checker uses the project's `typescript`. To test a test it breaks one place of a source file for a moment and puts it back; let nothing else build or edit there meanwhile. It does not install compilers or tools; it names the command.
 - `/data-scientist` needs `python3`; packages go to `~/.cache/numaru-data-scientist` or come through `uv run`. It never installs uv by itself.
 - `/debugging` now has references for each runtime (Python, Node, Bun, Rust, Go, native programs, macOS and Linux tools) and `bytes.mjs`, which tells how a program was packed and cuts its modules out.
 - `/coding-agent-sessions` needs Node.js 22.19 or later for the SQLite stores. The savings estimate of `/onboarding` fetches prices from `https://models.dev/api.json` when it runs.

@@ -142,7 +142,11 @@ export function streamBackend(
       } catch {
         return error("Protocol");
       }
-      const timer = setTimeout(() => fail("Timeout"), ttl);
+      // Timers run before input is read: after a stall of this process the answer may lie unread in the pipe.
+      const timer = setTimeout(
+        () => setImmediate(() => pending.has(id) && fail("Timeout")),
+        ttl,
+      );
       pending.set(id, {
         read: (s) => {
           const r = decode(s, op, sid, id);

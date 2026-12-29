@@ -15,11 +15,13 @@
 // unsafe-no-safety-comment  `unsafe {` with no `// SAFETY:` on that line or the 5 lines before it
 // allow-attribute           #[allow(...)] or #![allow(...)]
 // expect-without-reason     #[expect(...)] with no `reason =` within its first 4 lines
+// oversized-file            more than 250 lines of code; waived by `// allow: SIZE_OK — <reason>` in the first 10 lines
 // narrowing-as-cast         a wide integer `as` a narrower one (heuristic; clippy::cast_possible_truncation is exact)
 //
 // Test code (tests/, benches/, examples/, build.rs, *_test.rs, #[cfg(test)] blocks) is exempt from the first seven.
 // Exit status: 0 clean, 1 findings, 2 no arguments. Arguments that are not existing .rs files are skipped.
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { sizeProblem } from "./file-size.mjs";
 
 const files = process.argv.slice(2);
 if (files.length === 0) {
@@ -66,7 +68,10 @@ function scan(file) {
 		console.error(`::error file=${file},line=${line}::[${rule}] ${message}`);
 		total++;
 	};
-	const lines = readFileSync(file, "utf8").split("\n");
+	const text = readFileSync(file, "utf8");
+	const size = sizeProblem(text, { multiline: "" });
+	if (size !== undefined) report(1, "oversized-file", size);
+	const lines = text.split("\n");
 	if (lines.at(-1) === "") lines.pop();
 	const testFile = TEST_PATH.some((pattern) => pattern.test(file));
 	const library = isLibraryFile(file);

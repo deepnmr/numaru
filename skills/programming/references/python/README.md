@@ -33,8 +33,10 @@ taste.
 1. **Immutable first.** Write `@dataclass(frozen=True, slots=True)`; on Pydantic models set
    `model_config = ConfigDict(frozen=True)`. Allow mutation only when mutating is the stated job
    of the type.
-2. **Brand distinct IDs with `NewType`.** Example: `OrderId = NewType("OrderId", int)`. Where a
-   branded type exists, never hand over a bare `int`.
+2. **A value has the type of what it is.** IDs are branded, for example
+   `OrderId = NewType("OrderId", int)`, and a bare `int` is never handed over in their place. Money
+   is `Decimal`, a moment is a `datetime` with its time zone, a duration `timedelta`, a file or
+   folder `Path`, a closed set of words `StrEnum` or `Literal`.
 3. **`match` for variants, `if` for booleans.** Discriminating on a type (`isinstance`), an enum
    member or a literal variant with `if/elif/else` is **never** allowed; `match/case` is
    required, without exception. The last arm is **always** `case unreachable:
@@ -44,7 +46,9 @@ taste.
 4. **Protocol before ABC.** Interfaces are `typing.Protocol`. Reach for ABC only when subclasses
    must share method bodies.
 5. **No bare dicts at signatures.** Parameters and return values are `TypedDict`, dataclass or
-   Pydantic model. A throwaway dict inside a function body is fine.
+   Pydantic model. A throwaway dict inside a function body is fine. Generic types name their
+   content (`list[Order]`, never bare `list`); parameters ask for the least they need, such as
+   `Sequence`, `Mapping` or `Iterable` from `collections.abc`.
 6. **Parse, don't validate.** A constructor either yields a typed object or raises. Unchecked
    data never travels further down the call stack.
 7. **Errors carry types.** Errors are exceptions or dataclasses with typed fields; a bare-string
@@ -66,14 +70,13 @@ taste.
 14. **No broad except.** `except Exception` and `except BaseException` are banned. Catch the
     **specific** exception you expect; a wide catch makes `KeyError`, `AttributeError` and
     `TypeError` disappear without a trace. A real catch-all is allowed only at a top-level
-    boundary (CLI entry point, HTTP handler), marked `# noqa: BROAD_EXCEPT_OK`, and it must log
-    and re-raise.
+    boundary (CLI entry point, HTTP handler), marked `# noqa: BROAD_EXCEPT_OK` on the line of
+    the `except`, and it must log and re-raise.
 
 ### Types and safety
 
-- basedpyright runs with `typeCheckingMode = "all"`. Public functions carry complete
-  annotations. Internal helpers must annotate the return type; their parameter types may be
-  inferred.
+- basedpyright runs with `typeCheckingMode = "all"`. Every function, internal ones too,
+  annotates all parameters and the return type.
 - ruff runs with `select = ["ALL"]`. Adjust single rules per project in `pyproject.toml`; never
   switch off the strict baseline as a whole.
 - Each new function gets a docstring, unless its name and signature already say everything
@@ -181,19 +184,19 @@ except Exception:
 # GOOD: name what you expect
 try:
     quote = rates.lookup(currency)
-except httpx.ConnectError:
+except httpx2.ConnectError:
     raise UpstreamDownError(service="rates") from None
-except httpx.HTTPStatusError as exc:
+except httpx2.HTTPStatusError as exc:
     log.error("rates %d: %s", exc.response.status_code, exc.request.url)
     return None
 
 # GOOD: the top-level boundary, the only place a wide catch is allowed
-def main() -> int:  # noqa: BROAD_EXCEPT_OK
+def main() -> int:
     try:
         return serve()
-    except Exception:
+    except Exception:  # noqa: BROAD_EXCEPT_OK
         log.exception("unhandled failure")
-        return 1
+        raise
 ```
 
 ### Async
@@ -204,6 +207,18 @@ def main() -> int:  # noqa: BROAD_EXCEPT_OK
 - Limit concurrency with `anyio.CapacityLimiter`, not `asyncio.Semaphore`.
 - For the full set of patterns, read `references/python/async-anyio.md` before writing async
   code.
+
+### Threads and processes
+
+- Work that waits (files, a blocking library) goes to a `ThreadPoolExecutor`, work that computes to
+  a `ProcessPoolExecutor`. Open either with `with` and always say `max_workers`.
+- Never block the event loop: `anyio.to_thread.run_sync(work, limiter=limiter)` for waiting,
+  `anyio.to_process.run_sync` for computing.
+- Every wait has a limit: `future.result(timeout=...)` or `anyio.fail_after(...)`. A thread goes on
+  after its limit, only a process can be ended; what must be stoppable belongs in a process.
+- A process gets functions of a module and plain data, since both are pickled. Create the pool with
+  `mp_context=multiprocessing.get_context("spawn")` (a fork of a program with threads can hang) and
+  keep the start of the program behind `if __name__ == "__main__":`.
 
 ### Picking a data container
 
@@ -362,7 +377,8 @@ that truly needs mutable state gets `# noqa: MUTABLE_OK`.
 
 When you touch a file that predates these rules, **write the new code strictly and leave the
 old code alone in that change.** Mixing a feature with a style migration makes review harder
-and bugs more likely.
+and bugs more likely. The size limit is the exception: before you add lines to a file that is
+already over 250, move the unit you are touching into a file of its own.
 
 ## When this applies
 

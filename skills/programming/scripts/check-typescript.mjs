@@ -16,6 +16,7 @@
 // empty-catch              a catch block with no statements          // no-excuse-ok: catch (catch line)
 // catch-without-narrowing  a catch that binds the error but neither uses `instanceof`
 //                          nor re-throws (`throw <name>` / `throw new`)    // no-excuse-ok: catch (catch line)
+// oversized-file           more than 250 lines of code               // allow: SIZE_OK — <reason> (first 10 lines)
 //
 // Files: .ts .tsx .mts .cts, declaration files (.d.ts .d.mts .d.cts) left out; folders are walked
 // without .git .next .nuxt .turbo .yarn coverage dist build node_modules.
@@ -30,6 +31,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
+import { sizeProblem } from "./file-size.mjs";
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts"]);
 const SKIPPED = new Set([".git", ".next", ".nuxt", ".turbo", ".yarn", "build", "coverage", "dist", "node_modules"]);
@@ -165,6 +167,8 @@ function inspect(ts, file, tree) {
 	visit(tree);
 
 	const source = readFileSync(file, "utf8");
+	const size = sizeProblem(source, { regex: true });
+	if (size !== undefined) out.push({ ruleId: "oversized-file", file, line: 1, column: 1, message: size });
 	for (const hit of source.matchAll(SUPPRESS)) {
 		const { line, character } = tree.getLineAndCharacterOfPosition(hit.index);
 		const kind = hit[1];

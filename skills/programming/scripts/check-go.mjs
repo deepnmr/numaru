@@ -14,12 +14,15 @@
 // fmt-print-in-lib        fmt.Print / fmt.Println / fmt.Printf              not in _test.go, not in package main
 // nolint-no-reason        //nolint without `//nolint:linters // reason`     everywhere
 // todo-no-owner           TODO / FIXME / XXX without (#issue), @owner or [  everywhere
+// oversized-file          more than 250 lines of code                       everywhere; waived by
+//                         `// allow: SIZE_OK — <reason>` in the first 10 lines
 //
 // Line comments are cut before the code checks (block comments are not understood). A line that carries
 // `// no-excuse-ok: <reason>` is skipped whole. Generated files (*.pb.go, *.connect.go, *.gen.go, *_string.go,
 // or a `// Code generated ... DO NOT EDIT.` line among the first 5) are skipped, as are arguments that are not .go files.
 // The package clause is looked up in the first 5 lines. Exit status: 0 clean, 1 findings, 2 no arguments.
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { sizeProblem } from "./file-size.mjs";
 
 const files = process.argv.slice(2);
 if (files.length === 0) {
@@ -40,6 +43,8 @@ function scan(file, text) {
 	if (lines.at(-1) === "") lines.pop();
 	const head = lines.slice(0, 5);
 	if (head.some((line) => GENERATED_MARK.test(line))) return;
+	const size = sizeProblem(text);
+	if (size !== undefined) report(1, "oversized-file", size);
 	const production = !file.endsWith("_test.go");
 	const library = production && head.find((line) => line.startsWith("package ")) !== "package main";
 

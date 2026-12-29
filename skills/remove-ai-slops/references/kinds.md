@@ -10,7 +10,7 @@ Stays: why something is done, limits and traps, links to tickets and standards, 
 ## 2. Checks for what cannot happen
 
 Goes: null checks for values whose type rules it out, `try` around code that does not fail, type tests of typed parameters, the same check in three layers, compatibility with a version that never existed, a `catch` that swallows everything or only prints.
-Stays: checks where data comes from outside, errors of files, network and databases, fields that may be empty, a last `catch` at the top that records the error and ends properly.
+Stays: checks where data comes from outside, errors of files, network and databases, fields that may be empty, a last `catch` at the top that records the error and ends properly. Also what guards an order: a lock, a mark for "already running", a check whether an answer is still wanted, a second look before a retry. From one caller it looks needless. It goes only when a test that lets the second event arrive between the two steps passes without it, and you can say what else keeps the order.
 Instead: catch the error you expect and pass on the others. When two layers check, the one at the border stays.
 
 ## 3. Tangled code
@@ -44,9 +44,11 @@ Stays: code that looks alike and changes for different reasons. Two similar plac
 Goes, only when the result is obviously the same: searching a list inside a loop where a set would do, computing the same value in every round, a copy nobody changes, one query per element where one for all exists.
 Stays: everything whose order, errors or rounding could change; hot paths without a measurement.
 
-## 9. Behaviour without a test
+## 9. Tests: missing, or good for nothing
 
-Here something is added: the narrowest test that fails when the behaviour changes. Not for the wording of texts.
+Missing: a behaviour of these files that no test holds, in a project that keeps tests for such things. Add the narrowest one that fails when the behaviour changes. Not for the wording of texts.
+Goes, each with its proof: what `references/junk-tests.md` in the folder of the `programming` skill lists, such as a test that cannot fail, one that pins the wording of a text, one that searches the source, one whose mock returns what is asserted, one that another test makes needless. If only the assertion is weak, repair it.
+Stays: the only guard of anything, whatever its name; tests for a public interface, stored data, a security border, a platform or a reported bug; tests that were red before.
 
 ## 10. Files that are too large
 
@@ -58,4 +60,4 @@ A source file with more than 250 lines of code (without blank lines and comments
 4. Move without changing. The old place passes the names on where others import them.
 5. Run tests and types again.
 
-Stays: a file with one subject that is long by nature (a table, a grammar, a self-contained script), generated files. If the project draws its line elsewhere, that line counts.
+Stays: a file with one subject that is long by nature (a table, a grammar, a self-contained script), if one of its first ten lines says so with the reason (`// allow: SIZE_OK — <reason>`, in Python `# noqa: SIZE_OK  — <reason>`); generated files. If the project draws its line elsewhere, that line counts.

@@ -10,13 +10,14 @@ Count pure LOC (no blank lines, no line comments) for each file you created or c
 awk '!/^[[:space:]]*$/ && !/^[[:space:]]*(\/\/|#|--)/' <file> | wc -l
 ```
 
-Then run the checker this skill ships for the language (`<skill>` is the folder of this skill). Only the Python one also reports files over 250 lines; for the others the count above is the measure:
+Then run the checker this skill ships for the language (`<skill>` is the folder of this skill). Each one also reports files with more than 250 lines of code. The four that read a language know block comments, so their number can be lower than the count above:
 
 ```bash
 python3 <skill>/scripts/check-python.py <changed paths>        # Python (uv run works too)
 node <skill>/scripts/check-rust.mjs <changed files>            # Rust
 node <skill>/scripts/check-typescript.mjs <changed paths>      # TypeScript
 node <skill>/scripts/check-go.mjs <changed files>              # Go
+node <skill>/scripts/check-test-junk.mjs <changed test files>  # tests in any of them
 ```
 
 ## 2. Read the number
@@ -37,7 +38,7 @@ Do this every time, even for an 80-line file. Answer each question in your reply
 4. **Escape hatches?** Look for `Any`, `# type: ignore`, `unwrap`, `expect` outside tests, numeric `as` casts, `!`, `@ts-ignore`, `@ts-expect-error`, or a Rust `#[allow]` where `#[expect(lint, reason)]` belongs. Fix the type, or explain the case in a comment.
 5. **Defensive code?** Any null check, `try/except` or `isinstance` that guards a value the types already prove? Delete it.
 6. **One-off helpers?** Any function, class or trait with a single caller that will never get a second one? Inline it. Axiom 0 should have stopped it before writing; this question is the safety net.
-7. **Tests?** Would some test fail if this commit were reverted? See `references/testing.md`.
+7. **Tests?** Would some test fail if this commit were reverted? Did you see each new or reshaped test go red for a break in its code, and is none of them a kind from `references/junk-tests.md`? See `references/testing.md`.
 8. **Too many parameters?** Does a function you wrote or changed take more than 3 parameters, or hide them in a dict, kwargs, `...args` or a throwaway options object? Group related ones into a typed value object. See `references/code-smells.md`, section Smell 2.
 9. **Checking a destructive action again?** After a delete, remove or clear, did you query again to "confirm"? After a setter, did you call the getter to "verify"? Delete that check; the contract of the operation is the proof. See `references/code-smells.md`, section Smell 3.
 10. **Negative names?** Is a variable, function or flag named for a missing quality (`isNotValid`, `noErrors`, `DisableX`) where a positive name (`isValid`, `isClean`, `EnableX`) works? Rename it and flip the branch. See `references/code-smells.md`, section Smell 4.
@@ -48,7 +49,7 @@ Do this every time, even for an 80-line file. Answer each question in your reply
 ## 4. Refactor through the right skill
 
 - **Use the `refactor` skill** when any smell from `references/code-smells.md` fires (over 250 LOC, more than 3 parameters, a redundant check after a destructive action, negative naming), or when step 3 found more than two problems. Follow its safe protocol: codemap, plan, edits driven by `code_references` / `code_rename` / `code_diagnostics`, and a test run after every step. Never improvise a refactor in a hurry; that skill exists so behavior survives while the structure changes.
-- **Use the `remove-ai-slops` skill** when you inherit a branch full of AI-written patterns: broad `except`, needless null checks, vague TODOs, oversized modules, dead helpers, re-checks after actions. It pins regression tests first, then cleans the branch by category.
+- **Use the `remove-ai-slops` skill** when you inherit a branch full of AI-written patterns: broad `except`, needless null checks, vague TODOs, oversized modules, dead helpers, junk tests, re-checks after actions. It pins regression tests first, then cleans the branch by category.
 
 Neither skill is cosmetic. They are how you recover from the smells this loop exists to catch.
 

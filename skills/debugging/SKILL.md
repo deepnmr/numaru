@@ -58,7 +58,8 @@ Stop this step when its stated outcome can be checked.
 
 ## Protect the result
 
-Add a regression test that fails without the change.
+Add a regression test that fails without the change, for the reason you found. See it: take the repair back for one run, or let `<programming>/scripts/mutation-proof.mjs` do so and put it back (`<programming>` is the folder of that skill, beside the folder of this file).
+If the failure came and went with timing, let the test bring the events into the bad order itself. Do not wait and hope.
 Separate observed facts from assumptions.
 Keep notes concise and connect each claim to its evidence.
 Stop this step when its stated outcome can be checked.

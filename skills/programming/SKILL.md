@@ -1,6 +1,6 @@
 ---
 name: programming
-description: "Strict modern practice for Python, Rust, TypeScript and Go: typed errors, exhaustive matching, tests that can fail. Use for any work on .py, .rs, .ts or .go files and their manifests."
+description: "Strict modern practice for Python, Rust, TypeScript, JavaScript and Go. Use for any work on .py, .rs, .ts, .js or .go files and their manifests, and to write, change, judge or delete a test."
 ---
 
 # Programming
@@ -20,8 +20,10 @@ Do not write or edit code before this gate is done. Small or one-off code gets n
 |---|---|
 | `.py`, `.pyi`, "Python" | `references/python/README.md` |
 | `.rs`, `Cargo.toml`, "Rust" | `references/rust/README.md`. If the change touches `unsafe`, `*mut`, `*const`, `MaybeUninit`, FFI, `unsafe impl Send/Sync` or a hand-made lock-free primitive, also `references/rust-ub/README.md` and every other file in `references/rust-ub/` |
-| `.ts`, `.tsx`, `.mts`, `.cts`, "TypeScript" | `references/typescript/README.md` |
+| `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, "TypeScript", "JavaScript" | `references/typescript/README.md` |
 | `.go`, `go.mod`, `go.sum`, `.golangci.yml`, `*.proto` beside a Go module, "Go", "Golang" | `references/go/README.md` |
+| A test, in any language: written, changed, judged or deleted | the README of its language, `references/testing.md` and `references/junk-tests.md` |
+| A page or other surface a browser shows | the README of its language, and the `frontend` skill before the first line; it is finished when the `visual-qa` skill has passed on the real page |
 
 3. Only then apply the axioms below and the iron list of that language.
 
@@ -37,13 +39,14 @@ Every recipe in `references/` follows from these. They are not taste.
 3. **One name, one concept.** `UserId` is no `string`, seconds are no milliseconds: `NewType`, newtype structs, branded types, named Go types.
 4. **Variants are matched exhaustively.** `match` + `assert_never`, Rust `match`, `switch` + `assertNever`, Go type switch + the `exhaustive` linter. Never `if`/`elif`/`else` on a tagged variant: it swallows new cases silently.
 5. **Trust what the framework guarantees.** No null check on a value the types prove, no `try` around code that cannot throw, no `unwrap`/`!`/`as` over a contract that belongs in a type, no guard for a case you cannot name. Check only at boundaries.
-6. **Tests record behavior and count only if they can fail.** Read the tests of the area before you change it; a wrong one is a finding, never something to edit green. Reproduce a bug before the fix. Add a test only where the repository keeps tests for that behavior and a regression would otherwise slip through. Full rules: `references/testing.md`.
+6. **Tests record behavior and count only if they can fail.** Read the tests of the area before you change it; a wrong one is a finding, never something to edit green. Reproduce a bug before the fix. Add a test only where the repository keeps tests for that behavior, a regression would otherwise slip through, and the four questions of `references/testing.md` have an answer. See it go red once.
 
 ## 2. What to read for what
 
 | Topic | Read |
 |---|---|
-| Test pyramid, Given/When/Then, mocks, prompt tests, rejected test patterns | `references/testing.md` |
+| Four questions before a test, pyramid, Given/When/Then, mocks, prompt tests, testing the test | `references/testing.md` |
+| Kinds of tests that guard nothing, what stays, how a deletion is proven | `references/junk-tests.md` |
 | Iron list across the four languages, canonical libraries of 2026, toolchain and gate commands, dependency upgrades | `references/stack.md` |
 | The four code smells with measuring and splitting | `references/code-smells.md` |
 | Any change to log lines, logger setup, a new service entry point or error handling at a boundary: read **before** the change | `references/logging.md` |
@@ -74,12 +77,14 @@ Read the README of the language first; it says which of these to load.
 |---|---|
 | `python3 <skill>/scripts/check-python.py <paths>` | 16 rules for Python (and syntax errors), needs Python 3.10 or newer (`uv run` works too) |
 | `node <skill>/scripts/check-rust.mjs <files>` | text rules for Rust; clippy, miri and nextest do the rest |
-| `node <skill>/scripts/check-typescript.mjs <paths>` | 12 rules, run from the project so its own `typescript` is used |
+| `node <skill>/scripts/check-typescript.mjs <paths>` | 13 rules, run from the project so its own `typescript` is used |
 | `node <skill>/scripts/check-go.mjs <files>` | text rules for Go; golangci-lint, nilaway and `-race` do the rest |
+| `node <skill>/scripts/check-test-junk.mjs <paths>` | 7 rules for the tests of all these languages: pinned prose, searched source, fixed waits, `.only`, skipped, compared with itself, lower bounds |
+| `node <skill>/scripts/mutation-proof.mjs --file <source> --find <text> --replace <text> --test '<label>=<command>'` | breaks one place, shows which tests notice, puts the file back |
 | `node <skill>/scripts/new-project.mjs <python\|rust\|typescript\|go> <name>` | a new project with the strict configuration of the references |
 | `node <skill>/scripts/new-script.mjs <name> [--deps <dep>]` | a PEP 723 script with the uv header |
 
-Exit 0 means clean, 1 means findings, 2 means a wrong call. A finding is fixed, or carries the opt-out marker the reference names together with a reason. The scripts install nothing; when a project tool is missing, tell the user the command from the reference.
+All four language checkers also report a file with more than 250 lines of code. Exit 0 means clean, 1 means findings, 2 means a wrong call. A finding is fixed, or carries the opt-out marker the reference names together with a reason. The scripts install nothing; when a project tool is missing, tell the user the command from the reference.
 
 ## 5. Before you say done
 

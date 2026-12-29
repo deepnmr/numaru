@@ -28,11 +28,12 @@ Then go through this list:
 1. Goal. Take it apart into single demands, also those that go without saying. For each: MET, PARTLY or MISSING, with file and line.
 2. Limits. Each one: kept or broken, with the place.
 3. Behaviour. Follow at least three usual cases and five unusual ones (empty, border, broken, simultaneous, failing) through the code.
-4. Code. Fits its neighbours? Errors passed on? Types honest? Tests that would fail if the behaviour were wrong? Callers of changed interfaces dealt with?
+4. Code. Fits its neighbours? Errors passed on? Types honest? Tests that would fail if the behaviour were wrong, and none that cannot fail, repeats the change or pins the wording of a text? Callers of changed interfaces dealt with?
 5. Safety. Input from outside, commands and paths built from text, rights, secrets in code and logs, new dependencies.
 6. Forgotten. Reasons in the history that this change goes against. Documents, settings and callers that should have changed too.
 7. Proof. Open every file the table names. Does it show what the line says? Which demand has no line?
 8. Extent. What was added that nobody asked for?
+9. Order. Where a second call or event (cancel, retry, time limit, close, reconnect) can come between two steps of one action: is there a test that lets it come there, was it seen to fail without this change, and does it pass now? If the change is about such an order and there is no such test, or an assertion was weakened until it passed, that blocks. Elsewhere it is a note.
 
 REJECT only for something that breaks a demand, a limit or a line of the table, and prove it. Everything else, such as taste, another design, wishes nobody had, additions that do no harm, is a note. If nothing blocks, APPROVE, also when you would have built it differently.
 

@@ -51,7 +51,7 @@ Send one `task` with the agent `review` and the category `review`, in the backgr
 
 It judges what you give it. Do not tell it that the work is good, and do not defend decisions; name them.
 
-Reading while files change leads to a wrong verdict: change nothing until the answer is there. An answer without a verdict is no approval. Ask once for the missing part, then start one new reviewer with a smaller task. If that fails too, the result is `UNDECIDED`.
+Reading while files change leads to a wrong verdict: change nothing until the answer is there. A reviewer that is still at work is waited for, however long it takes; only one that has ended can be missing a verdict. An answer without a verdict is no approval. Ask once for the missing part, then start one new reviewer with a smaller task. If that fails too, the result is `UNDECIDED`.
 
 ## 4. Result
 

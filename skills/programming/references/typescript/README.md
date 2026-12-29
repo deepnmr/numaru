@@ -197,6 +197,10 @@ This file, `references/typescript/README.md`, is the index of the 7 TypeScript r
 | `no-explicit-any-return` | `(): any` or `(): Promise<any>` | `// no-excuse-ok: any` |
 | `empty-catch` | `catch { }` or `catch (e) { }` with nothing inside | `// no-excuse-ok: catch` |
 | `catch-without-narrowing` | `catch (e)` with neither `instanceof` nor rethrow | `// no-excuse-ok: catch` |
+| `oversized-file` | more than 250 lines of code, blank lines and comments not counted | `// allow: SIZE_OK — <reason>` in the first 10 lines |
+
+A `no-excuse-ok` comment stands on the line that is reported; for the two catch rules that is the line
+of the `catch`.
 
 Biome covers further rules (noExplicitAny, noNonNullAssertion, noDefaultExport,
 useImportType). The script catches what Biome cannot see.
@@ -209,16 +213,20 @@ Tests are held to the same bar, with a few exceptions set as overrides in `biome
 |---|---|
 | `expect()` assertions | that is what a test is |
 | Magic numbers | they are test data |
-| Bracket access to private members | tests exercise internals |
 | Mutable fixtures without readonly | setup and teardown mutate |
 
-The iron list still holds in tests: branded types, typed errors, exhaustive switch.
+The iron list still holds in tests: branded types, typed errors, exhaustive switch. So do the four
+questions of `references/testing.md`. Private members are reached through the public border, never
+as `object["member"]`: such a test copies the implementation and breaks when only the inside changes.
 
 ## Legacy code
 
 When you touch a file that predates these rules, **write the new code strictly and leave the
-old code alone in that change.**
+old code alone in that change.** The size limit is the exception: before you add lines to a file that
+is already over 250, move the unit you are touching into a file of its own.
 
 ## When this applies
 
-Every `.ts` and `.tsx` file you create or change. One-off scripts get the same treatment.
+Every `.ts`, `.tsx`, `.mts` and `.cts` file you create or change, and `.js`, `.jsx`, `.mjs` and `.cjs`
+too: the same design, lint and test rules, without what only TypeScript can write. The checker above
+reads TypeScript only. One-off scripts get the same treatment.

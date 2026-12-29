@@ -151,10 +151,10 @@ handle.close()  # skipped on error or forgotten: leak
 ### Async resources
 
 ```python
-import httpx
+import httpx2
 
 async def fetch_invoices() -> list[Invoice]:
-    async with httpx.AsyncClient() as client:
+    async with httpx2.AsyncClient() as client:
         reply = await client.get("https://ledger.example.com/invoices")
         reply.raise_for_status()
         return [Invoice(**row) for row in reply.json()]
