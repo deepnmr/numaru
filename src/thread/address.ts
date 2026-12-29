@@ -70,6 +70,25 @@ export function workspaceOf(cwd: string): string {
   if (roots.size > mostRoots) roots.delete(roots.keys().next().value!);
   return root;
 }
+/** What a folder works on, as a message names it: the repository of its origin remote, else the name of its checkout. */
+export function projectOf(cwd: string): string {
+  const root = workspaceOf(cwd);
+  let config: string | undefined;
+  try {
+    const entry = join(root, ".git");
+    let dir = entry;
+    if (!statSync(entry).isDirectory()) dir = resolvePath(root, /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(entry, "utf8"))![1]!);
+    // A linked worktree keeps its remotes in the repository it belongs to.
+    if (existsSync(join(dir, "commondir"))) dir = resolvePath(dir, readFileSync(join(dir, "commondir"), "utf8").trim());
+    config = readFileSync(join(dir, "config"), "utf8");
+  } catch {
+    // Not a checkout, or one that cannot be read: the folder names it.
+  }
+  const remote = /^\[remote "origin"\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(config ?? "")?.[1];
+  const url = /^\s*url\s*=\s*(.+?)\s*$/m.exec(remote ?? "")?.[1];
+  const fromUrl = url?.replace(/[/\\]+$/, "").split(/[/\\:]/).at(-1)?.replace(/\.git$/, "");
+  return fromUrl || basename(root) || "root";
+}
 /** The spellings under which the engine may have filed sessions of this workspace. */
 export const workspaceFolders = (cwd: string): string[] => [...new Set([cwd, real(cwd), workspaceOf(cwd)])];
 

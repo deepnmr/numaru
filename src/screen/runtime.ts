@@ -15,6 +15,7 @@ import {
   demand,
 } from "./policy.ts";
 import { parse, mutations } from "./schema.ts";
+import { diff, look, matching } from "./reading.ts";
 import type {
   Op,
   Input,
@@ -62,6 +63,10 @@ export class Runtime {
   >();
   // Windows whose last input had an effect nobody saw; no input goes there until the window is read again.
   private latched = new Set<string>();
+  /** What the helper said it can do beyond the first protocol. */
+  private features = new Set<string>();
+  /** The last readings of each window, for a later `since`. */
+  private readings = new Map<string, Map<string, NodeInfo[]>>();
   private idle: NodeJS.Timeout | undefined;
   private busy = false;
   private closing: Promise<void> | undefined;
@@ -93,6 +98,7 @@ export class Runtime {
   private forget() {
     clearTimeout(this.idle);
     this.generations.clear();
+    this.readings.clear();
     this.frames.clear();
   }
   stop(reason: StopReason) {
@@ -266,6 +272,7 @@ export class Runtime {
             void this.stop("fault");
             throw Error("Protocol");
           }
+          this.features = new Set(hello.features);
         } catch (error) {
           await this.close();
           throw error;
@@ -313,6 +320,73 @@ export class Runtime {
           items: list.items.filter(
             (i) => i.app === app.key && !blocked(i.name),
           ),
+        });
+      }
+      if (action === "open") {
+        const name = String(args.name);
+        const fits = (a: Item) =>
+          [a.name, a.key].some((x) => x.toLowerCase() === name.toLowerCase());
+        const candidates = (list: Item[]) =>
+          "Ambiguous: name one app key: " +
+          JSON.stringify(list.map((a) => ({ key: a.key, name: a.name })));
+        const windowsOf = async (app: Item) =>
+          (await request("list", { kind: "windows", app: app.key })).items.filter(
+            (i) => i.app === app.key && !blocked(i.name),
+          );
+        const running = (await apps()).filter(fits);
+        if (running.length > 1) throw Error(candidates(running));
+        let app = running[0];
+        if (app) await allow(app);
+        let windows = app ? await windowsOf(app) : [];
+        let launched = false;
+        if (!windows.length) {
+          if (!this.features.has("launch"))
+            throw Error(
+              "LaunchUnsupported: this helper cannot open apps; ask the user to open it",
+            );
+          const found = app
+            ? [app]
+            : (await request("find", { name })).items.filter((a) => {
+                try {
+                  checkTarget(a);
+                  return fits(a);
+                } catch {
+                  return false;
+                }
+              });
+          if (found.length > 1) throw Error(candidates(found));
+          if (!found.length) throw Error("NotFound: no app has this exact name or key");
+          const chosen = found[0]!;
+          app = chosen;
+          await allow(chosen);
+          await ask(
+            "Open this app in the background once?",
+            "App: " + promptField(chosen.name) + " (" + chosen.key + ")",
+          );
+          approved.push("launch");
+          launched = (
+            await request("launch", {
+              app: chosen.key,
+              permit: { approved, call: c.toolCallId, epoch: 1, deadlineMs: 30000 },
+            })
+          ).launched;
+          // A new app needs a moment for its first window.
+          for (const end = this.now() + 10000; !windows.length && this.now() < end; ) {
+            await this.sleep(250, signal);
+            windows = await windowsOf(chosen);
+          }
+        }
+        if (args.window !== undefined) {
+          windows = windows.filter((w) => w.key === args.window);
+          if (windows.length !== 1) throw Error("StaleRef: no such window of this app");
+        }
+        return out({
+          app,
+          launched,
+          windows,
+          ...(windows.length > 1
+            ? { next: "Several windows: pass one key as window, or read one with tree" }
+            : {}),
         });
       }
       const target = args.target as Target | undefined;
@@ -453,26 +527,75 @@ export class Runtime {
         );
         return out({ ...data, items });
       }
-      if (action === "tree" || action === "wait") {
-        const end = this.now() + Number(args.timeoutMs ?? 10000);
+      const read = async () => {
+        active();
+        const r = await request("tree", {
+          win,
+          maxNodes: Number(args.maxNodes ?? 500),
+        });
+        const nodes = r.nodes
+          .filter((n) => !blocked([n.name, n.role, ...n.states].join(" ")))
+          .slice(0, 500);
+        const truncated = r.truncated || nodes.length !== r.nodes.length;
+        remember(
+          r.gen,
+          nodes.map((n) => n.ref),
+          nodes,
+          r.focused,
+        );
+        this.latched.delete(win);
+        const kept = this.readings.get(win) ?? new Map<string, NodeInfo[]>();
+        kept.set(r.gen, nodes);
+        for (const gen of [...kept.keys()].slice(0, -4)) kept.delete(gen);
+        this.readings.set(win, kept);
+        return { r, nodes, truncated };
+      };
+      /** Reads the window until it looks the same for `quietMs`; false when `until` came first. */
+      const quiet = async (quietMs: number, until: number) => {
+        let seen = look((await read()).nodes);
+        let since = this.now();
+        while (this.now() - since < quietMs) {
+          if (this.now() >= until) return false;
+          await this.sleep(Math.min(100, until - this.now()), signal);
+          const now = look((await read()).nodes);
+          if (now !== seen) [seen, since] = [now, this.now()];
+        }
+        return true;
+      };
+      if (action === "tree") {
+        if (args.query !== undefined && args.since !== undefined)
+          throw Error("InvalidArguments: use query or since, not both");
+        const base =
+          args.since === undefined
+            ? undefined
+            : this.readings.get(win)?.get(String(args.since));
+        const { r, nodes, truncated } = await read();
+        if (args.query !== undefined)
+          return out({ ...r, nodes: matching(nodes, String(args.query)), truncated, query: args.query });
+        if (args.since === undefined) return out({ ...r, nodes, truncated });
+        const change = !base
+          ? { fallback: "unknown_generation" }
+          : truncated
+            ? { fallback: "truncated" }
+            : diff(base, nodes);
+        return out(
+          "diff" in change
+            ? { gen: r.gen, since: args.since, focused: r.focused, truncated, diff: change.diff }
+            : { ...r, nodes, truncated, diffFallback: change.fallback },
+        );
+      }
+      if (action === "wait") {
+        const started = this.now();
+        const end = started + Number(args.timeoutMs ?? 10000);
+        if (args.state === "quiet") {
+          if (!(await quiet(Number(args.quietMs ?? 500), end))) throw Error("Timeout");
+          const latest = this.generations.get(win)!;
+          return out({ gen: latest.gen, state: "quiet", waitedMs: Math.round(this.now() - started) });
+        }
+        if (args.name === undefined || args.role === undefined)
+          throw Error("InvalidArguments: wait for " + String(args.state) + " needs name and role");
         for (;;) {
-          active();
-          const r = await request("tree", {
-            win,
-            maxNodes: Number(args.maxNodes ?? 500),
-          });
-          const nodes = r.nodes
-            .filter((n) => !blocked([n.name, n.role, ...n.states].join(" ")))
-            .slice(0, 500);
-          const truncated = r.truncated || nodes.length !== r.nodes.length;
-          remember(
-            r.gen,
-            nodes.map((n) => n.ref),
-            nodes,
-            r.focused,
-          );
-          this.latched.delete(win);
-          if (action === "tree") return out({ ...r, nodes, truncated });
+          const { r, nodes, truncated } = await read();
           if (this.now() >= end) throw Error("Timeout");
           const found = nodes.find(
             (n) =>
@@ -511,12 +634,29 @@ export class Runtime {
       const points = ["point", "from", "to"].flatMap((k) =>
         intent.params[k] ? [intent.params[k] as Point] : [],
       );
+      const node = old.nodes.get(intent.ref);
+      if (action === "action") {
+        if (!this.features.has("named-action"))
+          throw Error("Unsupported: this helper performs no named element actions");
+        if (!node?.actions.includes(String(intent.params.name)))
+          throw Error(
+            "Unsupported: the element offers " +
+              JSON.stringify(node?.actions ?? []) +
+              "; pick one of its actions",
+          );
+      }
+      if (
+        action === "click" &&
+        (Number(intent.params.count ?? 1) !== 1 ||
+          (intent.params.button ?? "left") !== "left") &&
+        !this.features.has("click-buttons")
+      )
+        throw Error("Unsupported: this helper clicks once with the left button only");
       for (const p of points) this.frames.check(p, item, this.now());
       const start = this.now();
       const inspected = await request("inspect", { intent });
       if (inspected.app !== app.key || guard.holdsSecret(inspected.name))
         throw Error("PolicyBlocked");
-      const node = old.nodes.get(intent.ref);
       const typing = action === "type" || action === "chord";
       if (
         typing &&
@@ -554,6 +694,27 @@ export class Runtime {
         await ask("Confirm this action once?", summary, remaining());
         approved.push("consequence");
       }
+      // While the person works in the target app, a background input waits for them if the settings say so.
+      let paused: string | undefined;
+      if (
+        route === "background" &&
+        this.shared.settings<{ intervention?: string }>("screen").intervention === "pause"
+      ) {
+        if (!this.features.has("in-use"))
+          throw Error(
+            "InterventionUnavailable: this helper cannot tell whether the person uses the app; set screen.intervention to continue",
+          );
+        for (let busy = inspected.inUse === true; busy; ) {
+          if (remaining() <= 1000)
+            throw Error("UserActive: the person is working in this app; try again when they have left it");
+          await this.sleep(500, signal);
+          const again = await request("inspect", { intent });
+          if (again.app !== inspected.app || again.name !== inspected.name || again.role !== inspected.role)
+            throw Error("StaleRef");
+          busy = again.inUse === true;
+          paused = again.ticket;
+        }
+      }
       if (remaining() <= 0) throw Error("ConsentRequired");
       if (uncertain) throw Error("ReleaseUnknown");
       if (occupied) throw Error("Busy");
@@ -566,7 +727,7 @@ export class Runtime {
       await drag();
       // A helper owns the actual input loop. Re-inspect after approval; the
       // fresh ticket replaces the old one and must describe the same control.
-      let ticket = inspected.ticket;
+      let ticket = paused ?? inspected.ticket;
       if (typing || action === "drag" || action === "set") {
         const fresh = await request("inspect", { intent });
         if (
@@ -613,6 +774,16 @@ export class Runtime {
       if (receipt.observed !== inspected.proof) throw Error("Unconfirmed");
       effect = "confirmed";
       this.latched.delete(win);
+      const keys = action === "chord" ? (intent.params.keys as string[]) : [];
+      if (
+        keys.length === 1 &&
+        /^(enter|return)$/i.test(keys[0]!) &&
+        /text|field|combo|search|url|address/i.test(`${inspected.role} ${node?.role ?? ""}`)
+      ) {
+        // Return in an address field starts a page; give it up to 2 seconds to come.
+        const settled = await quiet(300, this.now() + 2000);
+        return out({ ...receipt, gen: this.generations.get(win)!.gen, settled });
+      }
       return out(receipt);
     } catch (error) {
       const message =

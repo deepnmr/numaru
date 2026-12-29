@@ -23,6 +23,10 @@ export interface ModelsService {
 	blockReason(error: string, untouched?: boolean): BlockReason | undefined;
 	/** True when the error means that no other model of the same provider can answer either. */
 	signedOut(error: string, model: ModelRef): boolean;
+	/** The pattern of `models.exclude` that keeps this model out, or undefined. */
+	excluded(model: ModelRef): string | undefined;
+	/** Whose usage limit the error names; undefined when it names none. */
+	limitScope(error: string, model: ModelRef): LimitScope | undefined;
 	/** True when a result answered by another model than the requested one must count as a failure. */
 	strict(): boolean;
 	/** Entries that are not provider/model and, when the known models are given, those not among them. */
@@ -82,7 +86,12 @@ export interface TaskAttempt {
 	/** Undefined for the attempt that answered. */
 	reason: BlockReason | "unavailable" | undefined;
 	error: string | undefined;
+	/** When the limit ends, in the words of the provider. */
+	resets?: string;
+	/** Whose limit was reached. */
+	limit?: LimitScope;
 }
+export type LimitScope = "model" | "account" | "unclear";
 
 export interface TaskOutcome {
 	id: string;
@@ -96,6 +105,8 @@ export interface TaskOutcome {
 	answered: ModelRef | undefined;
 	fallback: boolean;
 	attempts: TaskAttempt[];
+	/** Every model of the chain was tried and none could answer. */
+	kind?: "model_chain_exhausted";
 	worktree: { path: string; branch: string } | undefined;
 }
 
@@ -140,6 +151,8 @@ export interface WorkerRecord {
 	/** Process that carries it, with its mark. Undefined when it was put to rest. */
 	holder?: number | undefined;
 	holderMark?: string | undefined;
+	/** Its process ended in the middle of the work; the same work may be started again. */
+	failure?: "process_ended" | undefined;
 	title: string;
 	state: "queued" | "running" | "completed" | "failed" | "cancelled";
 	/** Last answer. */
@@ -341,6 +354,7 @@ export interface ThreadsService {
 	 * The latest part of a conversation, or what lies after or before a cursor. `seq` only orders the items. `truncated`:
 	 * there is more in the direction of reading. `next_cursor` leads to what comes later, also when nothing has come yet.
 	 */
+	/** `signal` ends a wait early; the wait then says cancelled. */
 	read(
 		input: ThreadScope & {
 			thread: string;
@@ -353,6 +367,7 @@ export interface ThreadsService {
 			/** Only asks what became of this message; nothing is read. */
 			delivery_id?: string | undefined;
 		},
+		signal?: AbortSignal,
 	): Promise<
 		ThreadOutcome<{
 			thread_id: string;
@@ -374,8 +389,20 @@ export interface ThreadsService {
 				expected_turn_id?: string | undefined;
 				binding_id?: string | undefined;
 				author?: ThreadAuthor | undefined;
+				/** Replaces the earlier message of this caller under the same key that the session has not read yet. Not with binding_id. */
+				collapse_key?: string | undefined;
 			},
-	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean }>>;
+	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean; collapsed?: true }>>;
+	/** Stops the running turn and the background work it started. */
+	interrupt(
+		input: ThreadScope & ThreadKey & { thread: string; turn_id?: string | undefined },
+	): Promise<ThreadOutcome<{ thread_id: string; interrupted: boolean; turn_id?: string; background: { id: string; title: string; kind: "job" | "helper" }[]; deduplicated: boolean }>>;
+	/** Closes a session without a terminal. Unread messages refuse it unless `force`; `graceful` lets the running turn end within `wait_ms`. */
+	close(
+		input: ThreadScope & ThreadKey & { thread: string; force?: boolean | undefined; graceful?: boolean | undefined; wait_ms?: number | undefined },
+	): Promise<ThreadOutcome<{ thread_id: string; closed: boolean; reason: string; dropped_deliveries: string[]; deduplicated: boolean }>>;
+	/** Withdraws a message of this caller that the session has not begun on. */
+	retract(input: ThreadScope & { thread: string; delivery_id: string }): Promise<ThreadOutcome<{ thread_id: string; delivery_id: string; retracted: boolean; reason: "retracted" | "too_late"; status: string }>>;
 	bind(
 		input: ThreadScope &
 			ThreadKey & {
@@ -415,6 +442,11 @@ export interface ThreadsService {
 	/** Call it after the row was posted: what is acknowledged is not handed out again. */
 	ack(input: { binding_id: string; cursor: number; provider_message_id?: string | undefined }): Promise<ThreadOutcome<{ acked_cursor: number; changed: boolean }>>;
 	answer(input: { binding_id: string; reply_token: string; answer: string; author?: ThreadAuthor | undefined }): Promise<ThreadOutcome<{ cursor: number; session_durable_id: string }>>;
+	/**
+	 * Answers a question a session without a terminal waits for, by its request_id from `list`. A question about permission
+	 * (`permission` in `waiting`) takes anything but no only with `person`: set it only when the user confirmed this very answer.
+	 */
+	answerQuestion(input: ThreadScope & { session: string; request_id: string; answer: string; person?: boolean | undefined }): Promise<ThreadOutcome<{ thread_id: string; request_id: string }>>;
 }
 
 /** Service name: "sessionModel". */

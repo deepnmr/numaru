@@ -2,6 +2,7 @@ import type { Limits } from "./compile.ts";
 import type { DreamSettings } from "./dream.ts";
 import type { Sandbox } from "./jobs.ts";
 import type { PeopleLimits } from "./people.ts";
+import type { RuntimeLimits } from "./retention.ts";
 import type { TriggerSettings } from "./schedule.ts";
 import { isRecord } from "../core/private-files.ts";
 
@@ -19,6 +20,7 @@ export interface Settings {
   soul: { editNotice: boolean };
   projection: Limits;
   compileWarnTokens: number;
+  runtime: RuntimeLimits;
   projects?: Record<string, unknown>;
 }
 
@@ -34,6 +36,7 @@ export const defaults: Settings = {
   soul: { editNotice: true },
   projection: { maxEntriesPerDirectory: 40, maxBytes: 24_576 },
   compileWarnTokens: 30_000,
+  runtime: { retentionDays: 7, abandonedJournalDays: 14, discardUnreflectedJournals: false, completionsDays: 30, passBudgetMs: 60_000, maxBytes: 2 * 1024 ** 3 },
 };
 
 const flag = (description: string) => ({ type: "boolean", description });
@@ -81,6 +84,14 @@ const properties = {
     maxBytes: count(0, 10_000_000, "Size of the list of file names in the prompt; 0 sets no limit"),
   }),
   compileWarnTokens: count(100, 10_000_000, "Size of system/ that brings a warning; from 80% on a dream is started"),
+  runtime: group({
+    retentionDays: count(0, 3650, "Idle days after which the record of a conversation that was reflected on goes"),
+    abandonedJournalDays: count(0, 3650, "Idle days after which the record of a conversation that was not reflected on goes, when that is turned on"),
+    discardUnreflectedJournals: flag("Remove records nothing was reflected on yet, and only while reflection works"),
+    completionsDays: count(0, 3650, "Days the results of reflections and dreams are kept"),
+    passBudgetMs: count(1000, 600_000, "Time one clean-up of a memory may take; the next one goes on from there"),
+    maxBytes: count(0, 1024 ** 4, "Size of runtime/ in bytes; /doctor warns from 80% on; 0 sets no limit"),
+  }),
 };
 export const schema = {
   ...group({

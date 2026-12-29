@@ -1,0 +1,49 @@
+{
+	"tla-ts": {
+		"repository": "https://github.com/aidenybai/tla-ts",
+		"commit": "1a2e24702cb443867503ac5a30c705364fcbe393",
+		"license": "MIT",
+		"files": {
+			"LICENSE": {
+				"from": "LICENSE",
+				"sha256": "60e6d9f4a8eab093c46edf5a387e3f8b7d76aff51435a30a1dd4cacd145dcb73"
+			},
+			"tla-skill.md": {
+				"from": "skills/tla/SKILL.md",
+				"sha256": "76e4dfbff7e2fb5e5edbddb98c252b466eca788860da51f1b30da0e8647bb044"
+			},
+			"state-and-actions.md": {
+				"from": "packages/website/docs/state-and-actions.md",
+				"sha256": "b72b55683f55b52faad87651345e9046d41e4b114c91466893b9baca76b13ee7"
+			},
+			"invariants.md": {
+				"from": "packages/website/docs/invariants.md",
+				"sha256": "6a9c86be825b34fd45d953482708e9e781db2cfb903db9e6f21e99b2e8088c36"
+			},
+			"types-and-bounds.md": {
+				"from": "packages/website/docs/types-and-bounds.md",
+				"sha256": "c207946fc961a25abd9331668617434bc61fe14d8befbe8a7436f20e11ba8dc3"
+			},
+			"separate-models.md": {
+				"from": "packages/website/docs/separate-models.md",
+				"sha256": "962f8b3917d7d4aa66dd195b3893ac7d369dd28a082e935836772d1b25150c87"
+			},
+			"reading-a-failure.md": {
+				"from": "packages/website/docs/reading-a-failure.md",
+				"sha256": "1565d594da8cc1bd8c6547e79d843d02c1629adadad4e80fd95533abe5b77a25"
+			},
+			"limits.md": {
+				"from": "packages/website/docs/limits.md",
+				"sha256": "3e491807f77114bc979ddbf9fe2e5fb0479ad08ed5920d626ede642f99ff2e1b"
+			},
+			"finding-a-race.md": {
+				"from": "packages/website/docs/finding-a-race.md",
+				"sha256": "b1d4d5112255ae681ef6c7a70b5ce186af34989e27fcb05ce69bdecf22100401"
+			},
+			"cli.md": {
+				"from": "packages/website/docs/cli.md",
+				"sha256": "10f59061a9e1f958d8446944662066306078b83f49400f772a9cc9c60be1caac"
+			}
+		}
+	}
+}

@@ -73,9 +73,19 @@ Decisions that only the user can take (scope, cost, anything that cannot be undo
 
 `retry` and `amend` need a run that has settled; before that the answer is `run_still_active`. A completed node is not retried, it is amended.
 
+## Stop, guide, resume
+
+This is the one place for holding a run and going on with it. Stop a run when the user asks for it, or when its course must change before more work is done: a wrong premise found by one node, a limit the user has just set.
+
+1. **Stop.** `{"action": "stop", "run_id": ...}`. Only a run at work can be stopped. Its helpers end and keep what they did; nothing starts until you resume. A run stopped this way stays stopped when the session is opened again or taken over by a fork.
+2. **Guide, while it is stopped.** `guide` with `message` adds words for the whole run, or for one node with `node_id`. The answer names a `guide_id`: `guide` with that id and a new `message` changes it, with `remove: true` takes it back. Guidance is a draft until resume. `cancel` with `node_id` drops one node; `retry` only stages nodes, they run at resume. `cancel` without `node_id` ends the whole run, and `amend` goes on at once with the new graph: use it only when guidance cannot say it.
+3. **Resume.** `{"action": "resume", "run_id": ...}`. Nodes go on where they were. A node at work receives the guidance as a message; a node that starts later finds it at the end of its prompt. Sent guidance can no longer change (`guidance_frozen`): give new guidance at the next stop.
+
+`guide` and `resume` answer `run_not_user_paused` for a run that is at work, ended, or paused only because its session ended. A node at work in a run that was not stopped is steered with `send`, not with guidance.
+
 ## After a restart
 
-Runs are written down step by step. When the session ends, unfinished runs pause; when it is opened again they go on by themselves, completed nodes are kept, and a node that was cut off continues its own conversation. An outside effect of a node that was cut off may have happened already: check before you let it happen again.
+Runs are written down step by step. When the session ends, unfinished runs pause; when it is opened again they go on by themselves, completed nodes are kept, and a node that was cut off continues its own conversation. A run the user stopped is the exception: it waits for `resume`. An outside effect of a node that was cut off may have happened already: check before you let it happen again.
 
 ## The end of a run
 

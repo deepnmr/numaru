@@ -46,6 +46,8 @@ export interface GraphNode {
   output?: string;
   outputBytes?: number;
   model?: ModelRef;
+  /** How often its worker's process died under it and the node was started again by itself. */
+  infraRetries?: number;
 }
 export interface Amendment {
   at: string;
@@ -56,10 +58,22 @@ export interface Amendment {
   invalidated: string[];
 }
 export interface Diagnostic {
-  kind: "missing_skill" | "journal_recovered";
+  kind: "missing_skill" | "journal_recovered" | "infra_retry";
   message: string;
   node?: string;
   at: string;
+}
+/** Words of the user for the nodes of a run they stopped. Changed freely until the run goes on, then sent and fixed. */
+export interface Guidance {
+  id: string;
+  /** A node, or the whole run when left out. */
+  node?: string;
+  text: string;
+  state: "draft" | "delivered" | "removed";
+  createdAt: string;
+  editedAt?: string;
+  /** Workers it was sent to. Nodes that start later read it in their prompt. */
+  sentTo: string[];
 }
 export interface Shape {
   waves: string[][];
@@ -85,6 +99,9 @@ export interface Run extends Shape {
   updatedAt: string;
   startedAt?: string;
   completedAt?: string;
+  /** The user stopped it; it waits for resume and is not taken up by itself after a restart. */
+  stoppedByUser?: boolean;
+  guidance?: Guidance[];
   /** Process that runs the graph, or ran it last. */
   holder?: number;
   holderMark?: string;
@@ -107,7 +124,10 @@ export type RunEvent = { seq: number; at: string } & (
   | { type: "node.attached"; node: string; workerId: string }
   | { type: "node.reused"; node: string }
   | { type: "node.retried"; node: string; execAttempt: number }
+  /** The process of its worker died; the node starts again after a pause. */
+  | { type: "node.infra_retry"; node: string; retry: number; error: NodeError }
   | { type: "node.steered"; node: string; delivery: "steer" | "revive" | "queued" }
+  | { type: "guidance.changed"; guidance: Guidance }
   | { type: "definition.amended"; amendment: Amendment; definition: Definition; shape: Shape; nodes: GraphNode[]; diagnostics: Diagnostic[] }
 );
 type Without<T> = T extends unknown ? Omit<T, "seq" | "at"> : never;

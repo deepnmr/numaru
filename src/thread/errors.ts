@@ -30,7 +30,9 @@ export type Code =
   | "stale_revision"
   | "stale_token"
   | "already_answered"
-  | "answer_in_progress";
+  | "answer_in_progress"
+  | "sender_not_allowed"
+  | "turn_active";
 
 export interface Failure {
   kind: "error";
@@ -38,8 +40,18 @@ export interface Failure {
 }
 export type Outcome<T> = ({ kind: "ok" } & T) | Failure;
 
-const next: Partial<Record<Code, string>> = {
-  loop_detected: "Do not pass this on. The session that wrote to you reads your answer with thread_read; a chat gets it through thread_report.",
+const next: Record<Code, string> = {
+  invalid_arguments: "Correct the arguments as the message says and call again.",
+  caller_context_missing: "Name the session by its thread_id or name from thread_list.",
+  not_found: "Look the session up with thread_list, with all_scope when the user meant another workspace.",
+  ambiguous_target: "Use the thread_id of the one you mean from the candidates.",
+  name_conflict: "Choose another name, or use that session by its thread_id.",
+  unsupported: "This cannot be done here. Tell the user.",
+  internal_error: "Read the session before you try again: the call may have taken effect.",
+  model_not_found: "Use one of the available models as provider/id.",
+  model_ambiguous: "Give the model as provider/id.",
+  thinking_level_unsupported: "Choose one of the supported levels.",
+  loop_detected: "A session cannot write to itself. Name another session.",
   overloaded: "Wait a moment, then send again.",
   queue_full: "Wait until the session has taken its waiting messages.",
   idempotency_conflict: "Use a new idempotency_key for a different call.",
@@ -60,12 +72,14 @@ const next: Partial<Record<Code, string>> = {
   cursor_stale: "The conversation went on. Read again without a cursor.",
   host_unavailable: "Try again when the session is running.",
   message_too_large: "Write the text to a file and send its path.",
+  turn_active: "Wait until the session has finished, or close it with force: true; what it has not read is dropped and listed.",
+  sender_not_allowed: "Ask the user to answer it in a terminal with nmr thread answer <session> <request_id> <answer>, or answer no.",
 };
 
 export function fail(code: Code, message: string, details?: Record<string, unknown>, action?: string): Failure {
   return {
     kind: "error",
-    error: { code, message, next_action: action ?? next[code] ?? "Look at thread_list, correct the call and try again.", ...(details ? { details } : {}) },
+    error: { code, message, next_action: action ?? next[code], ...(details ? { details } : {}) },
   };
 }
 

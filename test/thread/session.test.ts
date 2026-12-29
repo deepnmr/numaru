@@ -1,6 +1,6 @@
 // One session on the stand-in engine, talked to from outside through the same client that `nmr thread` uses.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { waiting } from "../../src/core/waiting.ts";
 import type { ThreadsService } from "../../src/services.ts";
@@ -60,7 +60,7 @@ test("an idle session starts on a message, a second one enters the turn once it 
   expect(first.delivery.kind).toBe("started");
   expect(deliveries()).toHaveLength(1);
   expect(deliveries()[0]).toMatchObject({ options: { triggerTurn: true, deliverAs: "followUp" } });
-  expect(deliveries()[0]!.text).toStartWith(`[THREAD_MESSAGE source=external actor=tester platform=cli delivery=${first.delivery_id} requested=auto effective=follow_up hop=1]\n`);
+  expect(deliveries()[0]!.text).toStartWith(`From ${basename(fake.home)} [THREAD_MESSAGE source=external actor=tester platform=cli delivery=${first.delivery_id} requested=auto effective=follow_up hop=1]\n`);
   expect(deliveries()[0]!.text).toEndWith('\n"one [x]"');
   // The turn has not begun yet; a second one must not start beside it.
   expect(ok(await outside.send({ thread: id, text: "two" })).delivery.kind).toBe("queued");
@@ -210,8 +210,21 @@ test("a new session is not opened for a model nobody has or an empty prompt", as
 });
 
 test("the request a session was opened with reads as its own, with one line about where it came from", () => {
-  const message = { id: "m", body: "Do [this]", actor: "my work", origin: { session: "s-1", opened: true } } as unknown as Message;
-  expect(envelope(message, "follow_up", "/nowhere")).toBe("Do [this]\n\n(Session my_work, id s-1, opened this session with the request above. It reads your answer here.)");
+  const message = { id: "m", body: "Do [this]", actor: "my work", origin: { session: "s-1", opened: true, project: "shop" } } as unknown as Message;
+  expect(envelope(message, "follow_up", "/nowhere")).toBe(
+    "Do [this]\n\n(This request comes from the session that opened this one: my_work, id s-1. That id is no address of any session the request speaks of; thread_list finds those. What you write here does not reach the one that opened you by itself: to report to it, call thread_send with its id.)",
+  );
+});
+
+test("a message of another session names its project and says how to answer it", () => {
+  const message = { id: "m", body: "Hi", actor: "my [work]", mode: "auto", hop: 3, binding: null, origin: { session: "s-1", project: "shop]\u0085" } } as unknown as Message;
+  const [line, sentence, body] = envelope(message, "follow_up", "/nowhere").split("\n");
+  expect(line).toBe('From shop\\u005d\\u0085 / session "my \\u005bwork\\u005d" [THREAD_MESSAGE source=agent actor=my_work_ sender_session=s-1 delivery=m requested=auto effective=follow_up hop=3]');
+  expect(sentence).toEndWith("To answer that session, call thread_send with thread set to its sender_session; what you write here does not reach it by itself.");
+  expect(body).toBe('"Hi"');
+  const chat = { ...message, origin: { platform: "slack", account: "a", chat: "c", thread: "t", message: "x" } } as unknown as Message;
+  expect(envelope(chat, "follow_up", "/nowhere")).not.toContain("thread_send");
+  expect(envelope(chat, "follow_up", "/nowhere")).toStartWith("[THREAD_MESSAGE source=external");
 });
 
 test("a locked store does not hold up the end of a turn, and the message follows", async () => {
@@ -272,7 +285,7 @@ test("a steering message that an interruption threw away is delivered after all,
 
 test("no tool is part of a request before it was looked for", () => {
   const own = [...fake.tools.values()].filter(({ name }) => name.startsWith("thread_"));
-  expect(own).toHaveLength(17);
+  expect(own).toHaveLength(19);
   expect(own.every(({ exposure, searchText }) => exposure === "deferred" && searchText)).toBe(true);
 });
 
@@ -294,7 +307,7 @@ test("steering needs the running turn", async () => {
   expect(errorOf(await steer(turn_id))).toMatchObject({ code: "not_steerable" });
 });
 
-test("the session sends as itself, follows the cause, and does not reply in a circle", async () => {
+test("the session sends as itself, follows the cause, and may answer the one that wrote", async () => {
   saveSession(join(fake.home, ".numaru", "agent"), "peer", { cwd: fake.home, name: "Peer" });
   expect(await call("thread_send", { thread: "peer", message: "hello" })).toMatchObject({ kind: "ok", thread_id: "peer", delivery: { kind: "queued_offline" } });
   expect(await call("thread_send", { thread: "self", message: "hello" })).toMatchObject({ error: { code: "loop_detected" } });
@@ -306,6 +319,26 @@ test("the session sends as itself, follows the cause, and does not reply in a ci
   const passed = await store.read((tx) => tx.one("SELECT hop, sender, sender_turn FROM messages WHERE target = 'peer' ORDER BY seq DESC"));
   expect(passed).toMatchObject({ hop: 2, sender: "session:session-1" });
   expect(passed!.sender_turn).not.toBeNull();
+  // The peer took it while it was open somewhere.
+  await store.write((tx) => tx.run("UPDATE messages SET state = 'applied' WHERE target = 'peer'"));
+  ok(await send(store, agent("peer", { cause: String((await store.read((tx) => tx.one("SELECT id FROM messages WHERE target = 'peer' ORDER BY seq DESC")))!.id) }), id));
+  await settle();
+  await until(() => deliveries().length === 2);
+  expect(deliveries()[1]!.text).toContain("hop=3");
+  await begin(1);
+  expect(await call("thread_send", { thread: "peer", message: "and back" })).toMatchObject({ kind: "ok" });
+  expect(await store.read((tx) => tx.one("SELECT hop FROM messages WHERE target = 'peer' ORDER BY seq DESC"))).toEqual({ hop: 4 });
+});
+
+test("a status sent again under its collapse key replaces the one that still waits", async () => {
+  saveSession(join(fake.home, ".numaru", "agent"), "peer", { cwd: fake.home, name: "Peer" });
+  const first = await call("thread_send", { thread: "peer", message: "1 of 2", collapse_key: "status" });
+  const second = await call("thread_send", { thread: "peer", message: "2 of 2", collapse_key: "status" });
+  expect(second).toMatchObject({ kind: "ok", delivery: { kind: "queued_offline", queue_position: 1 } });
+  expect(await store.read((tx) => tx.all("SELECT id, state, reason FROM messages WHERE target = 'peer' ORDER BY seq"))).toEqual([
+    { id: first.delivery_id as string, state: "refused", reason: "superseded" },
+    { id: second.delivery_id as string, state: "queued", reason: null },
+  ]);
 });
 
 test("model, name and thinking level can be changed from outside, also in a terminal", async () => {

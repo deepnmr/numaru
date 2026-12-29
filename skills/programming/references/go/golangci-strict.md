@@ -26,6 +26,7 @@ linters:
     - errorlint          # %w when wrapping, errors.Is / errors.As instead of == and casts
     - nilerr             # returns nil right after seeing err != nil
     - nilnil             # (nil, nil) out of a (*T, error) function
+    - recvcheck          # one type with both pointer and value receivers
     # bugs: general analysis
     - govet              # stdlib vet incl. shadow, fieldalignment, nilness
     - staticcheck        # the SA1* to SA9* checks, the standard Go correctness tool

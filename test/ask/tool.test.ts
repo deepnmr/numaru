@@ -62,7 +62,9 @@ test("a question for approval needs an answer even when the call says otherwise"
       const result = await fake.call("ask", { questions: [q, question], ...(required === undefined ? {} : { required }) });
       expect(result.isError).toBe(true);
       expect(text(result)).toContain("Do not take the action");
+      expect(result.details).toMatchObject({ gated: true });
     }
+  expect((await fake.call("ask", { questions: [gated[0]!], required: true })).details).not.toHaveProperty("gated");
   for (const question of [
     { question: "Approve?", header: "Pre-approval", options },
     { question: "Go on?", header: "승인자", options },

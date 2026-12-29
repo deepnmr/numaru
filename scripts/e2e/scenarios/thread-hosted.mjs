@@ -1,5 +1,6 @@
 // A session without a terminal on the real engine: made by another session, outlives it, works by the skill it was given,
 // can be renamed and stopped, answers through a chat what it asks, copies a conversation, and ends when it has nothing to do.
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
@@ -12,6 +13,7 @@ export default async function scenario(world) {
   const skill = join(world.agentDir(), "skills", "night-shift");
   mkdirSync(skill, { recursive: true });
   writeFileSync(join(skill, "SKILL.md"), "---\nname: night-shift\ndescription: Works at night.\n---\n\nSKILL-BODY-MARKER\n");
+  writeFileSync(join(world.agentDir(), "engine.json"), JSON.stringify({ permissions: { rules: [{ tool: "bash", match: "*", action: "allow" }] } }), { mode: 0o600 });
   world.script([
     { match: "^look", toolCalls: [call("tool_search", { query: "session", limit: 17 })] },
     { match: "^make it", toolCalls: [call("thread_create", { name: "helper", skills: ["night-shift"], prompt: "FIRST-REQUEST", model: "script/third", reasoning: "low" })] },
@@ -19,9 +21,11 @@ export default async function scenario(world) {
     { match: "^rename it", toolCalls: [call("thread_rename", { thread: "helper", name: "night helper" })] },
     { match: "^think", toolCalls: [call("thread_set_reasoning", { thread: "helper", level: "max" })] },
     { match: "^stop it", toolCalls: [call("thread_interrupt", { thread: "night helper" })] },
-    { match: "^FIRST-REQUEST[^]*opened this session", text: "HELPER-BEGAN" },
+    { match: "^FIRST-REQUEST[^]*session that opened this one", text: "HELPER-BEGAN" },
     { match: "THREAD_MESSAGE.*WORK", text: "HELPER-WORKED" },
     { match: "THREAD_MESSAGE.*LONG", toolCalls: [call("bash", { command: "sleep 60" })] },
+    { match: "THREAD_MESSAGE.*BACKGROUND", times: 1, toolCalls: [call("bg_run", { command: "sleep 127.5", title: "long sleep" })] },
+    { onTool: "^bg_run", toolCalls: [call("bash", { command: "sleep 60" })] },
     { match: "THREAD_MESSAGE.*ASK", toolCalls: [call("ask", { questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue", description: "calm" }] }] })] },
     { onTool: "^(thread_|ask|bash|tool_search)", text: "result $RESULT" },
     { text: "ok" },
@@ -50,6 +54,9 @@ export default async function scenario(world) {
     check((await say("think")).includes("thinking_level_unsupported"), "the model has its say about the level");
     check((await say("copy it")).includes("copy"), "a copy starts");
     check(threadCommand(world, "read", "copy").items.some(({ content }) => content === "HELPER-WORKED"), "with the conversation so far");
+    const copy = helper("copy").thread_id;
+    equal(threadCommand(world, "close", "copy"), { status: 0, kind: "ok", thread_id: copy, closed: true, reason: "closed", dropped_deliveries: [], background: [], deduplicated: false }, "the copy is closed");
+    await until("the copy has ended", () => helper("copy") === undefined);
     await say("rename it");
     await until("the new name shows", () => helper("night helper"));
 
@@ -57,6 +64,15 @@ export default async function scenario(world) {
     await until("it is busy", () => helper("night helper").state === "mid_turn");
     await say("stop it");
     await until("it was stopped", () => helper("night helper").state === "idle");
+
+    // What the turn started in the background stops with it.
+    const sleeping = () => spawnSync("pgrep", ["-f", "sleep 127.5"]).status === 0;
+    threadCommand(world, "send", id, "BACKGROUND");
+    await until("it works with a command in the background", () => sleeping() && helper("night helper").state === "mid_turn");
+    const interrupted = threadCommand(world, "interrupt", id);
+    equal([interrupted.interrupted, interrupted.background.map(({ title, kind }) => [title, kind])], [true, [["long sleep", "job"]]], "the command is named");
+    await until("the command has ended", () => !sleeping());
+    await until("the turn has ended", () => helper("night helper").state === "idle");
 
     // What it asks can be answered from a chat.
     const { binding } = threadCommand(world, "bind", id, "--platform", "custom", "--account", "bot", "--chat", "c1");

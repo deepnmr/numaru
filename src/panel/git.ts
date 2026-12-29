@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { clean } from "./text.ts";
 import type { Row } from "./sections.ts";
+import { gitEnvironment } from "../core/git-env.ts";
 
 const timeoutMs = 5000;
 export const maxDiffRows = 5000;
@@ -21,24 +22,13 @@ export interface GitState {
   files: ChangedFile[];
 }
 
-/**
- * Git refuses `--literal-pathspecs` beside any of these switches of the shell. The panel names only paths that git
- * itself reported, so it drops them and matches every path literally.
- */
-const pathspecSwitches = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
-function environment(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
-  for (const name of pathspecSwitches) delete env[name];
-  return env;
-}
-
 function git(cwd: string, args: readonly string[]): Promise<{ code: number; text: string } | undefined> {
   return new Promise((done) => {
     execFile(
       "git",
       // Settings of a repository can name programs; none of them is started for a look at its state.
       ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", ...args],
-      { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8", env: environment() },
+      { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8", env: gitEnvironment() },
       (error, stdout) => {
         const code = error ? error.code : 0;
         done(typeof code === "number" ? { code, text: stdout } : undefined);

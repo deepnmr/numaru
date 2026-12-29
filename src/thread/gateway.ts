@@ -1,16 +1,17 @@
 // Everything a session can do with another one. The tools, `nmr thread` and the layers above numaru all go through here and
 // differ only in who is calling.
-import { basename } from "node:path";
+import { homedir } from "node:os";
+import { basename, join, resolve as resolvePath } from "node:path";
 import type { ModelRef } from "../contract.ts";
 import { gone } from "../core/process.ts";
-import { byStart, closest, inScope, isIdStart, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
+import { byStart, closest, inScope, isIdStart, projectOf, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
 import { number, text, type Row, type Store } from "./db.ts";
 import { Refused, request, type Address, type Info } from "./endpoint.ts";
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
-import { enqueue, fateOf, once, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
-import { createRelay, type HandOver } from "./relay.ts";
+import { enqueue, fateOf, findMessage, once, retract, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
+import { createRelay, decision, notAllowed, type HandOver } from "./relay.ts";
 import { findSaved, findSavedByStart, readFacts, readTranscript, type Part, type ReadOptions, type Saved } from "./sessions.ts";
 
 export const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -73,6 +74,7 @@ export interface SendInput extends Target {
   delivery?: Mode | undefined;
   expected_turn_id?: string | undefined;
   idempotency_key?: string | undefined;
+  collapse_key?: string | undefined;
 }
 
 export const states = ["idle", "mid_turn", "waiting_question", "compacting", "not_answering"] as const;
@@ -116,6 +118,27 @@ export interface CreateFrom {
   models: () => readonly ModelRef[];
 }
 const full = ({ provider, id }: ModelRef) => `${provider}/${id}`;
+/** A text that names a file, not a session: a saved conversation, or a path that begins like one. */
+const pathLike = (address: string) => /\.jsonl$/i.test(address) || /^(\.{1,2}|~)[\\/]/.test(address) || /^[A-Za-z]:[\\/]/.test(address) || address.includes("\\");
+/** `provider/id:level` names a model and the level it thinks at. */
+function levelOf(pattern: string): { base: string; level: string } | undefined {
+  const at = pattern.lastIndexOf(":");
+  const level = pattern.slice(at + 1).toLowerCase();
+  return at > 0 && (levels as readonly string[]).includes(level) ? { base: pattern.slice(0, at), level } : undefined;
+}
+export interface Stopped {
+  id: string;
+  title: string;
+  kind: "job" | "helper";
+}
+export interface CloseInput {
+  thread?: string | undefined;
+  all_scope?: boolean | undefined;
+  force?: boolean | undefined;
+  graceful?: boolean | undefined;
+  wait_ms?: number | undefined;
+  idempotency_key?: string | undefined;
+}
 
 export function createGateway({ agentDir, store, caller }: { agentDir: string; store: Store; caller: () => Caller }) {
   async function entryOf(record: Row): Promise<Entry> {
@@ -158,6 +181,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     if (thread === "self" && session === undefined) throw new Refusal("caller_context_missing", "Only a session can call itself self.");
     const address = thread === "self" ? session! : thread;
     const scope = scopeOf(all_scope || address === session);
+    if (pathLike(address)) return byPath(address, scope);
     const direct = await openById(address);
     const running = direct ? [direct] : await open();
     let found = resolve(running, address, scope);
@@ -172,15 +196,24 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     if (found.kind === "error") throw new Failed(found);
     return found.place;
   }
+  /** A session by the path of its saved file. */
+  async function byPath(address: string, scope: Scope): Promise<Entry> {
+    const path = resolvePath(caller().cwd, address.startsWith("~") ? join(homedir(), address.slice(2)) : address);
+    const facts = readFacts(path);
+    if (!facts) throw new Refusal("not_found", `${path} is no saved session.`, { path }, "Give the path of a session file, or the thread_id from thread_list.");
+    const entry: Entry = (await openById(facts.id)) ?? { ...facts, thread_id: facts.id, title: facts.opening, file: path, status: "resumable" };
+    if (inScope([entry], scope).length === 0) throw new Refusal("scope_denied", `That session belongs to another workspace (${entry.cwd}).`, { cwd: entry.cwd });
+    return entry;
+  }
   /** A session that is open and can be asked. */
   async function running(target: Target): Promise<Entry & { address: Address; info: Info }> {
     const entry = await find(target);
     if (!entry.address || !entry.info) throw new Refusal("not_resumable", `Session ${entry.thread_id} is not open${entry.note ? `: ${entry.note}` : "."}`);
     return entry as Entry & { address: Address; info: Info };
   }
-  const ask = async <T>({ address, thread_id }: Entry & { address: Address }, type: string, data: Record<string, unknown> = {}): Promise<T> => {
+  const ask = async <T>({ address, thread_id }: Entry & { address: Address }, type: string, data: Record<string, unknown> = {}, timeoutMs = limits.requestMs): Promise<T> => {
     try {
-      return await request<T>(address, type, data, limits.requestMs);
+      return await request<T>(address, type, data, timeoutMs);
     } catch (error) {
       if (error instanceof Refused) throw error;
       throw new Refusal("host_unavailable", `Session ${thread_id} did not answer: ${error instanceof Error ? error.message : String(error)}`);
@@ -251,8 +284,9 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
     if (input.message.trim() === "") return fail("invalid_arguments", "The message is empty.");
     if (Buffer.byteLength(input.message) > limits.backlogBytes) return fail("message_too_large", `A message may have at most ${limits.backlogBytes} bytes.`);
     if (mode === "steer" && !/^\d{1,15}$/.test(input.expected_turn_id ?? "")) return fail("invalid_arguments", "Steering needs expected_turn_id: the turn_id that thread_list shows for the session.");
-    const { principal, session, actor, turn, cause } = caller();
-    const origin: Origin = session === undefined ? { platform: "cli", account: actor, chat: "@cli", thread: "@chat", message: "-" } : { session, ...(opened ? { opened } : {}) };
+    const { principal, session, actor, turn, cause, cwd } = caller();
+    const project = projectOf(cwd);
+    const origin: Origin = session === undefined ? { platform: "cli", account: actor, chat: "@cli", thread: "@chat", message: "-", project } : { session, ...(opened ? { opened } : {}), project };
     return deliver(
       {
         sender: { principal, node: session ?? principal, actor, origin, turn, cause },
@@ -261,6 +295,7 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         mode,
         expected_turn: mode === "steer" ? Number(input.expected_turn_id) : undefined,
         key: input.idempotency_key ?? `call:${crypto.randomUUID()}`,
+        collapse_key: input.collapse_key,
       },
       entry,
     );
@@ -333,11 +368,60 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
       const sent = await sendTo(entry, input);
       return sent.kind === "ok" ? { ...sent, thread: row(entry), resolved_by: input.match ?? "exact" } : sent;
     },
-    async interrupt(input: Target & { turn_id?: string | undefined }): Promise<Outcome<{ thread_id: string; interrupted: boolean; turn_id?: string }>> {
-      const entry = await running(input);
-      if (input.turn_id !== undefined && entry.info.phase !== "idle" && entry.info.turn_id !== input.turn_id) return fail("turn_conflict", "The session is already in another turn.", { turn_id: entry.info.turn_id });
-      const { interrupted } = await ask<{ interrupted: boolean }>(entry, "interrupt");
-      return { kind: "ok", thread_id: entry.thread_id, interrupted, ...(interrupted ? { turn_id: entry.info.turn_id } : {}) };
+    interrupt: (input: Target & { turn_id?: string | undefined; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; interrupted: boolean; turn_id?: string; background: Stopped[] }>(store, caller().principal, "interrupt", input.idempotency_key, input, async () => {
+        const entry = await running(input);
+        if (input.turn_id !== undefined && entry.info.phase !== "idle" && entry.info.turn_id !== input.turn_id) return fail("turn_conflict", "The session is already in another turn.", { turn_id: entry.info.turn_id });
+        const { interrupted, background = [] } = await ask<{ interrupted: boolean; background?: Stopped[] }>(entry, "interrupt");
+        return { kind: "ok", thread_id: entry.thread_id, interrupted, ...(interrupted ? { turn_id: entry.info.turn_id } : {}), background };
+      }),
+    close: (input: CloseInput) =>
+      once<{ thread_id: string; closed: boolean; reason: string; dropped_deliveries: string[]; background?: Stopped[] }>(store, caller().principal, "close", input.idempotency_key, input, async () => {
+        if (input.force && input.graceful) return fail("invalid_arguments", "A close is either forced or graceful, not both.");
+        const entry = await find({ ...input, thread: input.thread ?? "self" });
+        const id = entry.thread_id;
+        if (!entry.address || !entry.info) return { kind: "ok", thread_id: id, closed: false, reason: "already_closed", dropped_deliveries: [] };
+        if (entry.info.surface !== "hosted")
+          return fail("unsupported", `Session ${id} runs in a terminal or in another program, which closes it.`, { surface: entry.info.surface }, "Ask the user to close it where it runs.");
+        const wait = Math.min(input.wait_ms ?? limits.closeWaitMs, limits.closeMostMs);
+        const self = id === caller().session;
+        const answered = await ask<{ closed: boolean; reason: string; pending?: string[]; dropped?: string[]; background?: Stopped[] }>(
+          { ...entry, address: entry.address },
+          "close",
+          { force: input.force === true, graceful: input.graceful === true, wait_ms: wait, self },
+          input.graceful && !self ? wait + limits.requestMs : limits.requestMs,
+        );
+        const dropped_deliveries = answered.dropped ?? [];
+        if (answered.reason === "unread") {
+          const pending = answered.pending ?? [];
+          return fail("turn_active", `Session ${id} has ${pending.length} message(s) it has not read yet (${pending.join(", ")}); closing it now would drop them.`, { pending_deliveries: pending, retry_with: { force: true } });
+        }
+        if (answered.reason === "still_running")
+          return fail(
+            "turn_active",
+            `Session ${id} did not finish its turn within ${wait} ms. It stays open and takes messages again.`,
+            { reason: "still_running", dropped_deliveries },
+            "Close it again later, with a longer wait_ms, or with force: true to stop the turn.",
+          );
+        if (!answered.closed) return fail("unsupported", `Session ${id} cannot be closed from outside.`);
+        return { kind: "ok", thread_id: id, closed: true, reason: answered.reason, dropped_deliveries, ...(answered.background ? { background: answered.background } : {}) };
+      }),
+    /** Withdraws a message of the caller that the session has not taken yet. */
+    async retract(input: Target & { delivery_id: string }): Promise<Outcome<{ thread_id: string; delivery_id: string; retracted: boolean; reason: "retracted" | "too_late"; status: string }>> {
+      const entry = await find(input);
+      const { delivery_id } = input;
+      const message = await store.read((tx) => findMessage(tx, delivery_id));
+      if (message?.target !== entry.thread_id)
+        return fail("not_found", `Session ${entry.thread_id} holds no message ${delivery_id}.`, { delivery_id }, "Use the delivery_id that thread_send answered for this session.");
+      if (message.sender !== caller().principal)
+        return fail("scope_denied", "Only its sender can withdraw a message.", { delivery_id, reason: "not_sender" }, "Ask the one that sent it, or interrupt the turn once it starts.");
+      const done = { kind: "ok" as const, thread_id: entry.thread_id, delivery_id };
+      if (await retract(store, delivery_id)) return { ...done, retracted: true, reason: "retracted", status: "canceled" };
+      const now = (await store.read((tx) => findMessage(tx, delivery_id)))!;
+      if (now.state === "refused") return { ...done, retracted: now.reason === "retracted", reason: now.reason === "retracted" ? "retracted" : "too_late", status: "canceled" };
+      if (now.outcome === "steered")
+        return fail("invalid_arguments", "The message went into a running turn; there is no turn of its own to withdraw.", { delivery_id, reason: "steer_not_retractable" }, "Interrupt that turn with thread_interrupt instead.");
+      return { ...done, retracted: false, reason: "too_late", status: now.state === "applied" ? "completed" : "running" };
     },
     rename: (input: { thread?: string | undefined; all_scope?: boolean | undefined; name: string; idempotency_key?: string | undefined }) =>
       once<{ thread_id: string; name: string }>(store, caller().principal, "rename", input.idempotency_key, input, async () => {
@@ -350,23 +434,50 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         await ask(entry, "rename", { name });
         return { kind: "ok", thread_id: entry.thread_id, name };
       }),
-    setModel: (input: Target & { model: string; provider?: string | undefined; idempotency_key?: string | undefined }) =>
-      once<{ thread_id: string; model: { provider: string; id: string } }>(store, caller().principal, "set_model", input.idempotency_key, input, async () => {
-        const wanted = input.model.trim().toLowerCase();
-        if (wanted === "") return fail("invalid_arguments", "The model is empty.");
+    setModel: (input: Target & { model: string; provider?: string | undefined; reasoning?: string | undefined; idempotency_key?: string | undefined }) =>
+      once<{ thread_id: string; model: { provider: string; id: string }; thinking?: string }>(store, caller().principal, "set_model", input.idempotency_key, input, async () => {
+        let pattern = input.model.trim();
+        if (pattern === "") return fail("invalid_arguments", "The model is empty.");
+        const named = levelOf(pattern);
+        if (input.reasoning !== undefined && named !== undefined && named.level !== input.reasoning)
+          return fail("invalid_arguments", `model ends in the level "${named.level}" and reasoning asks for "${input.reasoning}". Nothing was done.`, { field: "reasoning", conflicts_with: "model" }, "Name the level once.");
+        if (input.reasoning !== undefined && named === undefined) pattern = `${pattern}:${input.reasoning}`;
         const entry = await running(input);
         const all = await ask<{ provider: string; id: string }[]>(entry, "models");
         const known = all.filter(({ provider }) => input.provider === undefined || provider.toLowerCase() === input.provider.trim().toLowerCase());
-        const hits = [
-          known.filter((model) => full(model).toLowerCase() === wanted),
-          known.filter((model) => model.id.toLowerCase() === wanted),
-          known.filter((model) => model.id.toLowerCase().includes(wanted)),
-        ].find((found) => found.length > 0);
-        if (!hits) return fail("model_not_found", `The session has no model that matches "${input.model}".`, { available: all.slice(0, 20).map(full) }, "Use one of the available models.");
+        const matching = (wanted: string) =>
+          [
+            known.filter((model) => full(model).toLowerCase() === wanted),
+            known.filter((model) => model.id.toLowerCase() === wanted),
+            known.filter((model) => model.id.toLowerCase().includes(wanted)),
+          ].find((found) => found.length > 0);
+        // A level behind a colon counts only when the whole text names no model.
+        let hits = matching(pattern.toLowerCase());
+        const level = hits ? undefined : levelOf(pattern);
+        if (level) hits = matching(level.base.toLowerCase());
+        if (!hits) {
+          const available = all.slice(0, 20).map(full);
+          const slash = pattern.indexOf("/");
+          const provider = slash > 0 ? pattern.slice(0, slash) : input.provider?.trim();
+          if (provider && !all.some((model) => model.provider.toLowerCase() === provider.toLowerCase()))
+            return fail(
+              "model_not_found",
+              `Provider "${provider}" has no models in that session.`,
+              { reason: "provider_not_configured", provider, available_providers: [...new Set(all.map((model) => model.provider))].sort(), available },
+              "Choose one of the available providers, or sign in to that provider first.",
+            );
+          return fail("model_not_found", `The session has no model that matches "${input.model}".`, { available }, "Use one of the available models.");
+        }
         if (hits.length > 1) return fail("model_ambiguous", `${hits.length} models match "${input.model}".`, { candidates: hits.slice(0, 10).map(full) }, "Give the model as provider/id.");
         const [model] = hits as [{ provider: string; id: string }];
         await ask(entry, "set_model", model);
-        return { kind: "ok", thread_id: entry.thread_id, model: { provider: model.provider, id: model.id } };
+        const done = { kind: "ok" as const, thread_id: entry.thread_id, model: { provider: model.provider, id: model.id } };
+        if (!level) return done;
+        const supported = await ask<string[]>(entry, "levels");
+        if (!supported.includes(level.level))
+          return fail("thinking_level_unsupported", `The session now uses ${full(model)}, which cannot think at level ${level.level}.`, { model: full(model), supported }, "Set one of the supported levels with thread_set_reasoning.");
+        await ask(entry, "set_reasoning", { level: level.level, scope: "session" });
+        return { ...done, thinking: level.level };
       }),
     setReasoning: (input: Target & { level: string; scope?: "session" | "turn" | undefined; idempotency_key?: string | undefined }) =>
       once<{ thread_id: string; level: string; scope: string }>(store, caller().principal, "set_reasoning", input.idempotency_key, input, async () => {
@@ -408,6 +519,22 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         const sent = prompt === undefined ? undefined : await answer(() => sendTo(entry, { thread: id, message: prompt }, true));
         return { kind: "ok", thread: row(entry), ...(skills.length > 0 ? { requested_skills: skills } : {}), ...(sent ? { prompt: sent } : {}) };
       }),
+    /** Answers a question the session waits for. `person`: the user confirmed it, so a question about permission may be approved. */
+    async answer(input: Target & { request_id: string; text: string; person?: boolean | undefined }): Promise<Outcome<{ thread_id: string; request_id: string }>> {
+      const entry = await running(input);
+      const { request_id, text: body } = input;
+      const asked = entry.info.waiting.find((question) => question.request_id === request_id);
+      if (asked?.permission && input.person !== true && decision(body) !== false)
+        return fail("sender_not_allowed", notAllowed, { thread_id: entry.thread_id, request_id, title: asked.title, permission: true });
+      const handed = await ask<HandOver>(entry, "answer", { request_id, text: body, via: input.person === true ? "person" : "program" });
+      if (handed.taken) return { kind: "ok", thread_id: entry.thread_id, request_id };
+      const details = { thread_id: entry.thread_id, request_id };
+      if (handed.reason === "sender_not_allowed") return fail("sender_not_allowed", notAllowed, { ...details, permission: true });
+      if (handed.reason === "already_resolved") return fail("already_answered", "The question has its answer.", details);
+      if (handed.reason === "unreadable")
+        return fail("invalid_arguments", asked?.kind === "confirm" ? "This question takes yes or no." : "This question takes one of its options.", { ...details, options: asked?.options });
+      return fail("not_found", `Session ${entry.thread_id} waits for no question ${request_id}.`, details, "Look at waiting in thread_list for the questions that are open.");
+    },
     /** Tells a running session to look into the store. False when it cannot be reached. */
     async wake(id: string): Promise<boolean> {
       const entry = await openById(id);

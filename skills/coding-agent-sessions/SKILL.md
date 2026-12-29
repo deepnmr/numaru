@@ -73,7 +73,7 @@ For exact quotes, tool calls and claims open the raw `path`: the finder normaliz
 | `cwd`, `created_at`, `updated_at` | Working folder and ISO times, when the store has them |
 | `provider`, `model`, `usage` | Model and token or cost figures, when the store has them |
 | `first_user_message`, `last_user_message` | First and last prompt, cut at 300 characters; a helper's first one is its task |
-| `parent_id`, `agent` | Parent session and label of a helper; `null` for a main session. `owner`: the graph or team of a numaru helper |
+| `parent_id`, `agent`, `links` | Parent session and label of a helper; `null` for a main session. A numaru helper also has `owner` (its graph or team) and `links`: `[{ platform, id, path }]` of the session that started it, `path` `null` when that file is gone |
 | `subagent_count` | Helpers started from it |
 | `tail_hint`, `detail_hint` | The commands that show its newest events, and all of it |
 | `match_reasons` | Search only: `query`, `platform`, `field`, `snippet` of each match |

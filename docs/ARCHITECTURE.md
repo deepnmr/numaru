@@ -12,7 +12,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 
 ## 규칙
 
-- 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 둘이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수를 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
+- 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 둘이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수와 카테고리 설명을 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
 - 다른 기능의 서비스는 쓸 때 `shared.hasService` 로 있는지 본다(그 기능이 꺼져 있을 수 있다).
 - numaru 가 쓰는 파일은 `src/core/private-files.ts` 로 쓴다(파일 0600, 폴더 0700, 임시 파일 뒤 이름 바꾸기). 여러 세션이 함께 고치는 폴더는 `src/core/lock.ts` 로 잠근다. 잠금은 주인 프로세스가 사라졌거나 pid 가 다시 쓰인 증거가 있을 때만 풀리므로, 잠근 채 오래 걸리는 일을 하지 않는다.
 - 명령을 실행하는 도구는 시작 전에 `guard` 서비스의 셸 판정을 받는다. 파일을 쓰는 층 도구는 만들지 않는다(엔진의 쓰기 권한 판정을 받을 방법이 없기 때문이다). `src/edits/` 의 서식은 엔진이 방금 허락하고 쓴 파일만 다시 쓴다.
@@ -39,6 +39,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/ask/` | 질문 도구 | - |
 | `src/instructions/` | numaru 지시문, 프로젝트 규칙 파일 | - |
 | `src/flow/` | 계획 파일, /plan /work /verify, 증거 장부, /reflect | - |
+| `src/claims/` | 최종 답의 주장(시험 통과, 완료, 있음)을 세션에서 실제로 돈 검사와 대조한다. 기본은 기록만(그림자 모드)이고 `claims.nudge` 면 안내하며 리뷰어의 요청에 붙인다 | `claims` |
 | `src/aside/` | 곁대화(/aside): 도구 없는 별도 실행으로 묻고 답을 받음 | - |
 | `src/goal/` | 목표 도구, 이어 가기, /goal, /handoff | `goal` |
 | `src/ulw/` | 글 속 ulw 요청과 확정된 작업 방식 알아보기, ulw-loop 상태(목표·기준·증거·체크포인트·최종 심사), 증거가 나온 때의 파일 상태(`mark.ts`), ulw-execute 계획 기록, 끝나지 않은 일 이어 가기 | `ulw` |
@@ -47,6 +48,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 | `src/thread/` | 세션끼리 주고받는 메시지와 채팅에 묶인 세션(`thread_*` 도구 17개), `nmr thread`. 도구는 엔진의 지연 노출(`exposure: "deferred"`)이라 모델이 `tool_search` 로 찾을 때만 실린다. 메시지는 모든 세션이 함께 쓰는 `agent/gateway/gateway.sqlite` 에 있고, 세션마다 하나인 유닉스 소켓은 "지금 보라"는 신호와 상태 묻기에만 쓴다. 받는 세션만 자기 메시지를 꺼내고, 같은 세션을 여러 프로세스가 열었으면 `sessions.holder` 에 적힌 마지막 것만 꺼낸다(`receiver.ts`). 대화 읽기는 파일 끝에서 거꾸로 하며 한 번에 1 MiB 남짓만 본다(`sessions.ts`). cursor 는 파일 안의 위치와 그 항목의 번호다. 화면 없는 세션은 `host.mjs` 가 RPC 모드 `nmr` 을 돌보고 쉬면 끝낸다 | `threads` |
 | `src/panel/` | 입력창 위의 패널. 이벤트에서는 표시만 하고 읽기는 뒤로 미룬다. 줄 만들기(`sections.ts`)는 화면을 모른다. git 읽기, 구독 사용량(모든 세션이 `cache/side-panel-usage.json` 을 함께 씀), 쪽을 넘기는 보기 창 | - |
 | `src/upper/` | 위층을 위한 깨우기 출처, 다른 세션 열기, 세션 기록 읽기 | `sessions`, `sessionModel` |
+| `src/feedback/` | `/bug-report`: 보고서를 보여 주고 허락을 받아 비공개 파일로만 쓴다. 보내지 않는다. 비정상 종료 알림(`crash.ts`) | - |
 | `src/admin/` | 설치 뒤 관리 명령(doctor, models, upgrade, rollback), /doctor, /usage | - |
 | `src/browser/` | 브라우저 조작과 화면 찍기, HTML 을 그림으로 | - |
 | `src/screen/` | 화면 조작의 공통 부분(도구, 안전 판정, 도우미와의 통신). 운영체제별 도우미는 `native/screen-helper/<os>/` 에 있다 | - |

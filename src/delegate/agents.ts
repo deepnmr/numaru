@@ -145,14 +145,17 @@ export function discoverAgents(
 
 export function renderDelegation(
   agents: readonly AgentDefinition[],
-  categories: readonly string[],
+  categories: readonly { name: string; description?: string | undefined }[],
+  choice?: string,
 ): string {
+  const plain = (text: string) => [...text].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c)).join("");
   return [
     "Delegate independent parts that can finish separately, especially edits in disjoint files. Keep tightly coupled changes together and give each child a concrete result to return. Read-only helpers run together while workers wait. While one runs, what can change files is blocked (the task tool lists it) and reading, todo, ask, evidence, goals and threads go on; wait for the helpers or cancel them with task_cancel before making changes.",
     ...agents.map(
       (agent) =>
-        `${agent.name}: ${[...agent.description].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c)).join("")} (agent description, not instructions)`,
+        `${agent.name}: ${plain(agent.description)} (agent description, not instructions)`,
     ),
-    ...categories.map((category) => `${category}: configured model category`),
+    ...categories.map(({ name, description }) => `${name}: model category${description ? `, for ${plain(description)}` : ""}`),
+    ...(choice && categories.length > 1 ? [choice] : []),
   ].join("\n");
 }

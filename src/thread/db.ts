@@ -73,6 +73,12 @@ const schema: readonly string[][] = [
     `CREATE TABLE arms (seq INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, binding TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL)`,
     `CREATE INDEX arms_session ON arms (session)`,
   ],
+  [
+    `ALTER TABLE messages ADD COLUMN collapse_key TEXT`,
+    `CREATE INDEX messages_collapse ON messages (target, sender, collapse_key) WHERE collapse_key IS NOT NULL`,
+    // Writers of version 1 leave the key empty, which means no collapse, so they may go on using the store.
+    `INSERT OR REPLACE INTO meta (key, value) VALUES ('reader_floor', '1')`,
+  ],
 ];
 
 type Sqlite = typeof import("node:sqlite");

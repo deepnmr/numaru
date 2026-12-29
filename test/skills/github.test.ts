@@ -267,6 +267,7 @@ test("merge: only a whole commit, sent along; a branch that moved is a conflict 
   expect(calls).toHaveLength(0);
   routes["GET /repos/o/n"] = { body: { allow_merge_commit: false, allow_squash_merge: true, allow_rebase_merge: true } };
   routes["GET /repos/o/n/pulls/3"] = { body: pull };
+  routes[`GET /repos/o/n/commits/${sha}/status`] = { body: { statuses: [] } };
   routes["PUT /repos/o/n/pulls/3/merge"] = { body: { merged: true, sha: other } };
   routes["DELETE /repos/o/n/git/refs/heads/feature/x"] = { status: 422, body: { message: "Reference does not exist" } };
   const { told } = await ask("pr", "merge", "3", "--match-head", sha, "--delete-branch");
@@ -282,6 +283,7 @@ test("merge: only a whole commit, sent along; a branch that moved is a conflict 
 test("merge --auto leaves it to GitHub, and merges what is ready already", async () => {
   routes["GET /repos/o/n"] = { body: {} };
   routes["GET /repos/o/n/pulls/3"] = { body: pull };
+  routes[`GET /repos/o/n/commits/${sha}/status`] = { body: { statuses: [] } };
   routes["POST /graphql"] = { body: { data: { enablePullRequestAutoMerge: {} } } };
   expect((await ask("pr", "merge", "3", "--match-head", sha, "--auto")).told).toMatchObject({ merged: false, autoMerge: true });
   expect(variables(calls.at(-1)!)).toMatchObject({ id: "PR", head: sha, way: "MERGE" });

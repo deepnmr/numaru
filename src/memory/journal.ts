@@ -32,6 +32,8 @@ export interface Mark {
   nextAt: string | undefined;
   startedAt: string | undefined;
   succeededAt: string | undefined;
+  /** The transcript was removed after it lay idle; `through` is the last row reflected on then. */
+  pruned?: { at: string; through: string | undefined } | undefined;
 }
 /** A part of a conversation handed to a job. */
 export interface Window {
@@ -172,9 +174,12 @@ export class Journal {
   private get file() {
     return join(this.dir, "transcript.jsonl");
   }
-  private locked<T>(change: () => T): T {
+  locked<T>(change: () => T): T {
     ensurePrivateDir(this.dir);
-    return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000 });
+    return withLockSync(join(this.dir, "lock"), change, { waitMs: 5000 });
+  }
+  get transcript(): string {
+    return this.file;
   }
   rows(): Row[] {
     let size: number;
@@ -200,13 +205,24 @@ export class Journal {
       };
     return this.cache.rows;
   }
-  /** Adds the rows that are not there yet. A conversation without any row leaves no folder behind. */
+  /**
+   * Adds the rows that are not there yet. A conversation without any row leaves no folder behind. A transcript that
+   * was removed comes back whole from the session, and the mark is set again behind the row reflected on last.
+   */
   add(rows: readonly Row[]): number {
     if (rows.length === 0) return 0;
     return this.locked(() => {
-      const known = new Set(this.rows().map((row) => row.line));
+      const before = this.rows();
+      const known = new Set(before.map((row) => row.line));
       const fresh = rows.filter((row) => !known.has(row.line));
       if (fresh.length > 0) appendFileSync(this.file, fresh.map((row) => `${JSON.stringify(row)}\n`).join(""), { mode: 0o600 });
+      const { pruned } = this.mark();
+      if (pruned && before.length === 0 && fresh.length > 0) {
+        const all = this.rows();
+        // A row not on this branch any more: everything counts as new, as it would without the removal.
+        const reflected = pruned.through === undefined ? 0 : all.findLastIndex((row) => row.line === pruned.through) + 1;
+        this.writeMark({ pruned: undefined, reflected, reflectedSteps: steps(all.slice(0, reflected)) });
+      }
       return fresh.length;
     });
   }
@@ -219,7 +235,11 @@ export class Journal {
     }
   }
   setMark(change: Partial<Mark>): void {
-    this.locked(() => writePrivateFile(join(this.dir, "state.json"), `${JSON.stringify({ ...this.mark(), ...change })}\n`));
+    this.locked(() => this.writeMark(change));
+  }
+  /** Inside `locked` only. */
+  writeMark(change: Partial<Mark>): void {
+    writePrivateFile(join(this.dir, "state.json"), `${JSON.stringify({ ...this.mark(), ...change })}\n`);
   }
   /** Answers of the agent, and bytes, that no reflection has seen. */
   backlog(): { steps: number; bytes: number } {

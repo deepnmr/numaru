@@ -32,8 +32,8 @@ export function world() {
 export const agent = (id: string, more: Partial<Sender> = {}): Sender => ({ principal: `session:${id}`, node: id, actor: id, origin: { session: id }, ...more });
 
 let counter = 0;
-export async function send(store: Store, sender: Sender, target: string, more: { body?: string; mode?: Mode; expected_turn?: number; key?: string } = {}): Promise<Sent> {
-  const request = { sender, target, body: more.body ?? "hello", mode: more.mode ?? "auto", expected_turn: more.expected_turn, key: more.key ?? `k${++counter}` } as const;
+export async function send(store: Store, sender: Sender, target: string, more: { body?: string; mode?: Mode; expected_turn?: number; key?: string; collapse_key?: string } = {}): Promise<Sent> {
+  const request = { sender, target, body: more.body ?? "hello", mode: more.mode ?? "auto", expected_turn: more.expected_turn, key: more.key ?? `k${++counter}`, collapse_key: more.collapse_key } as const;
   const written = await enqueue(store, request);
   return "settled" in written ? written.settled : settleSend(store, request, written.fresh, true);
 }

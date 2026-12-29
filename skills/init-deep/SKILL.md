@@ -67,7 +67,7 @@ Then remove `.numaru/init-deep/`. Only the record stays.
 
 ## Report
 
-Say in a few lines: mode, size and route, files written, updated and left alone with their number of lines, folders that were looked at and got none, what `verify` said, and what nobody could find out.
+Say in a few lines: mode, size and route, files written, updated and left alone with their number of lines, folders that were looked at and got none, what `verify` said, and what nobody could find out. One line says where the files went: `Delivery: local`, `Delivery: committed, not committed yet`, or `Delivery: committed in <commit>` when the user wanted a commit.
 
 ## Common faults
 

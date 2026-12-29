@@ -140,8 +140,8 @@ const marks: Record<Helper["state"], [string, Color | undefined]> = {
   running: ["●", undefined],
   completed: ["✓", "muted"],
   failed: ["✗", "error"],
-  cancelled: ["—", "muted"],
-  interrupted: ["—", "muted"],
+  cancelled: ["-", "muted"],
+  interrupted: ["-", "muted"],
 };
 export const active = ({ state }: Helper): boolean => state === "queued" || state === "running";
 

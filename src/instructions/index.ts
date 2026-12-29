@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
-import type { FeatureModule } from "../contract.ts";
+import type { Context, FeatureModule } from "../contract.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { workerRole } from "../core/launch.ts";
 import { readPrivateText } from "../core/private-files.ts";
@@ -15,6 +15,24 @@ Use code_diagnostics to check changes and verify behavior with evidence.
 Use bg_run and monitor for work that finishes later.
 Save durable facts and decisions with memory.
 Ask only when the answer changes the work; otherwise choose a safe default.`;
+
+/**
+ * How a changed setting comes into force depends on where the session runs, and only this section tells the model which
+ * place that is. Without it, it offers /reload to a program that drives the session and has no such command.
+ */
+export function applyingSettings(mode: Context["mode"], path: string): string {
+  const live = `Saved changes to ${path} apply when the setting is next used. Only the features named in "disabled", the list of skills and the code of numaru itself are read when the session starts.`;
+  const noKeys = "has no slash commands and no keys of the terminal, so never tell the user to type a command or press a key";
+  switch (mode) {
+    case "tui":
+      return `This session runs in the numaru terminal. ${live} For those the user runs /reload or opens a new session with /new.`;
+    case "rpc":
+      return `This session is driven by another program over RPC, which ${noKeys}. ${live} For those that program opens a new session.`;
+    case "print":
+    case "json":
+      return `This is a run that answers once and ends, which ${noKeys}. It reads the settings when it starts, so a change applies to the next run.`;
+  }
+}
 
 const workerInstructions = `You are a helper that carries out one piece of work for another session.
 Keep to the scope you were given. Read relevant code before changing it, and check your changes.
@@ -44,6 +62,7 @@ export const instructions: FeatureModule = {
       told = text;
     });
     shared.promptSection("Working with numaru", () => (process.env[workerRole] ? workerInstructions : baseInstructions));
+    shared.promptSection("Applying settings", (context) => (process.env[workerRole] ? "" : applyingSettings(context.mode, api.settings.path())));
     shared.promptSection("Project rules", (context) => {
       if (!trustedWorkspace(api, context.cwd)) return "";
       const folder = join(context.cwd, ".numaru", "rules");

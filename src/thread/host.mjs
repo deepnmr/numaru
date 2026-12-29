@@ -20,7 +20,10 @@ function rest() {
   clearTimeout(idle);
   if (!working && questions.size === 0) idle = setTimeout(stop, spec.idleMs);
 }
+let stopping = false;
 function stop() {
+  if (stopping) return;
+  stopping = true;
   child.stdin.end();
   setTimeout(() => child.kill("SIGTERM"), 5000).unref();
   setTimeout(() => child.kill("SIGKILL"), 10000).unref();
@@ -36,7 +39,9 @@ function close(id, answer) {
   rest();
   return true;
 }
-function onEvent({ id, answer: { request_id, ...answer } }) {
+function onEvent(data) {
+  if (data.stop === true) return stop();
+  const { id, answer: { request_id, ...answer } } = data;
   tell({ reply: { id, taken: close(request_id, answer) } });
 }
 function onRecord(record) {

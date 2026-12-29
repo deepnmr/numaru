@@ -7,10 +7,10 @@ import { goal } from "../../src/goal/index.ts";
 import type { GoalService, TodoService, WaitingService } from "../../src/services.ts";
 import { skills } from "../../src/skills/index.ts";
 import { todo } from "../../src/todo/index.ts";
-import { finished, ulw } from "../../src/ulw/index.ts";
+import { finished, rulesFor, ulw } from "../../src/ulw/index.ts";
 import { readRequest } from "../../src/ulw/keywords.ts";
 import type { LoopGoal } from "../../src/ulw/loop.ts";
-import { readChecklist } from "../../src/ulw/work.ts";
+import { readChecklist, staleAfter, staleVariable } from "../../src/ulw/work.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
 
 let fake: Fake;
@@ -161,6 +161,7 @@ test("the mark of a run moves in a terminal without changing its width, and stan
     world();
     fake.mode = mode;
     await good("create", twoGoals);
+    fake.shared.service<GoalService>("goal").set("Ship it");
     const seen = new Set<string>();
     const look = async () => {
       await fake.fire("tool_result", { toolName: "ulw_loop", toolCallId: "x", input: { op: "status" }, content: [], isError: false });
@@ -182,6 +183,21 @@ test("the mark of a run moves in a terminal without changing its width, and stan
     await new Promise((done) => setTimeout(done, 200));
     expect([mode, fake.status.has("ulw-loop")]).toEqual([mode, false]);
   }
+});
+
+test("the mark of a run needs its goal open and goes the moment the goal is closed", async () => {
+  world();
+  fake.mode = "rpc";
+  const after = (toolName: string) => fake.fire("tool_result", { toolName, toolCallId: "x", input: {}, content: [], isError: false });
+  await good("create", twoGoals);
+  await after("ulw_loop");
+  expect(fake.status.has("ulw-loop")).toBe(false);
+  fake.shared.service<GoalService>("goal").set("Ship it");
+  await after("goal_set");
+  expect(fake.status.get("ulw-loop")).toBe("⚡ ultraworking");
+  fake.shared.service<GoalService>("goal").update("blocked", "waits for the user");
+  await after("goal_update");
+  expect(fake.status.has("ulw-loop")).toBe(false);
 });
 
 test("a long pasted text is read at once", () => {
@@ -238,6 +254,33 @@ test("the rules enter once, then a reminder; a compaction brings them back", asy
   fake.setSettings("ulw", { keywords: false });
   await say("ulw");
   expect(fake.sent).toHaveLength(count);
+});
+
+test("GPT models and DeepSeek V4.1 Flash get the other text of the rules, chosen for each request", async () => {
+  world();
+  put("skills/ultrawork/references/gpt.md", "GPT RULES");
+  const rules = async (provider: string, id: string) => {
+    fake.model = { provider, id };
+    await fake.fire("session_compact", {});
+    fake.sent.length = 0;
+    await say("ulw fix it");
+    return fake.sent.map((item) => item.text).join("\n");
+  };
+  for (const [provider, id] of [["opencodex", "gpt-6.2-sol"], ["openai", "GPT-6.3-astra"], ["openrouter", "openai/gpt-5.6-luna"], ["deepseek", "deepseek-v4.1-flash"], ["x", "deepseek-flash:free"]] as const)
+    expect([id, await rules(provider, id)]).toEqual([id, "<ultrawork-mode>\nGPT RULES\n</ultrawork-mode>"]);
+  for (const [provider, id] of [["anthropic", "claude-opus-5-6"], ["deepseek", "deepseek-v4-flash"], ["deepseek", "deepseek-v4-pro"]] as const)
+    expect([id, await rules(provider, id)]).toEqual([id, "<ultrawork-mode>\nRULES OF ultrawork\n</ultrawork-mode>"]);
+  // Once the rules are in, a GPT model gets the same reminder as every other one.
+  await say("ulw more");
+  expect(fake.sent.at(-1)!.text).toStartWith("<numaru-ultrawork-reminder>");
+  expect(rulesFor(undefined)).toBe("default");
+});
+
+test("without the second text the rules of the skill itself are sent", async () => {
+  world();
+  fake.model = { provider: "openai", id: "gpt-6.2-sol" };
+  await say("ulw fix it");
+  expect(fake.sent.at(-1)!.text).toContain("RULES OF ultrawork");
 });
 
 test("the first todo list of an armed session gets the delegation reminder once", async () => {
@@ -428,6 +471,37 @@ test("an unfinished run goes on by itself, alone, up to eight times and only whe
   expect(fake.sent.at(-1)!.type).toBe("ulw-continue");
 });
 
+test("every turn that is not carried on says why, and a closed session hands nothing on", async () => {
+  world();
+  const reasons = () => fake.emitted.filter(({ name }) => name === "ulw_continue_skipped").map(({ data }) => (data as { reason: string }).reason);
+  await settle();
+  expect(reasons()).toEqual(["not-continuable"]);
+  const [first] = (await good("create", twoGoals)).result.goals.map((item: LoopGoal) => item.id);
+  await settle([{ role: "assistant", stopReason: "error", content: [] }]);
+  await settle();
+  await settle();
+  expect(reasons().slice(1)).toEqual(["terminal-outcome", "stale-signature"]);
+  let busy = 1;
+  fake.shared.service<WaitingService>("waiting").register("test", () => busy);
+  await settle();
+  expect(reasons().at(-1)).toBe("background-work-pending");
+  busy = 0;
+  for (let i = 0; i < 8; i++) {
+    await good("evidence", { goalId: first, criterionId: "C001", status: "fail", evidence: `try ${i}` });
+    await settle();
+  }
+  expect(reasons().at(-1)).toBe("continuation-cap-reached");
+  const sent = fake.sent.length;
+  // A new session in the same process starts from nothing: no count, no key and no answer of the old one.
+  await fake.fire("agent_end", { messages: answer });
+  await fake.fire("session_shutdown", {});
+  await fake.fire("agent_settled", { aborted: false });
+  expect(reasons().at(-1)).toBe("terminal-outcome");
+  await settle();
+  expect(fake.sent.length).toBe(sent + 1);
+  expect(fake.sent.at(-1)!.type).toBe("ulw-continue");
+});
+
 test("a plan is followed by its checkboxes until none is open", async () => {
   world();
   const work = async (op: string, args: object = {}) => fake.call("ulw_work", { op, ...args });
@@ -456,8 +530,7 @@ test("a plan is followed by its checkboxes until none is open", async () => {
   const file = join(fake.home, ".numaru/ulw-execute/works.json");
   await work("start", { plan: "ship" });
   const state = JSON.parse(readFileSync(file, "utf8"));
-  state.works.at(-1).updatedAt = "2026-01-01T00:00:00.000Z";
-  state.works.at(-1).sessions = ["dead"];
+  Object.assign(state.works.at(-1), { startedAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", sessions: ["dead"], transcripts: [join(fake.home, "dead.jsonl")] });
   writeFileSync(file, JSON.stringify(state));
   put(".numaru/plans/second.md", "- [ ] a\n");
   await work("start", { plan: "second" });
@@ -465,6 +538,33 @@ test("a plan is followed by its checkboxes until none is open", async () => {
   await settle();
   expect(fake.sent.at(-1)!.text).not.toContain("delivered in part");
   expect(JSON.parse(readFileSync(file, "utf8")).works.at(-2)).toMatchObject({ status: "paused" });
+});
+
+test("a work is left behind only when neither its record nor the file of a session on it moved; reading writes nothing", async () => {
+  world();
+  put(".numaru/plans/ship.md", "- [ ] a\n");
+  await fake.call("ulw_work", { op: "start", plan: "ship" });
+  const file = join(fake.home, ".numaru/ulw-execute/works.json");
+  const old = "2026-01-01T00:00:00.000Z";
+  const age = (transcript: string) => {
+    const state = JSON.parse(readFileSync(file, "utf8"));
+    Object.assign(state.works[0], { startedAt: old, updatedAt: old, transcripts: [transcript] });
+    writeFileSync(file, JSON.stringify(state));
+    return readFileSync(file, "utf8");
+  };
+  const status = async () => (JSON.parse(text(await fake.call("ulw_work", { op: "list" }))) as { status: string; staleSince?: string }[])[0];
+  put("alive.jsonl", "{}\n");
+  age(join(fake.home, "alive.jsonl"));
+  expect(await status()).toMatchObject({ status: "active" });
+  const written = age(join(fake.home, "gone.jsonl"));
+  expect(await status()).toMatchObject({ status: "paused", staleSince: expect.any(String) });
+  expect(readFileSync(file, "utf8")).toBe(written);
+});
+
+test("the quiet time comes from a variable when it holds a positive number", () => {
+  expect(staleAfter({})).toBe(6 * 60 * 60 * 1000);
+  expect(staleAfter({ [staleVariable]: " 1500 " })).toBe(1500);
+  for (const wrong of ["0", "-5", "soon", ""]) expect(staleAfter({ [staleVariable]: wrong })).toBe(6 * 60 * 60 * 1000);
 });
 
 test("a light plan is checked once at the end, also after it was taken up again, until that is switched off", async () => {

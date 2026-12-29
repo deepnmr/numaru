@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blockReason, fallback, signedOut } from "../../src/models/fallback.ts";
+import { blockReason, fallback, limitScope, signedOut } from "../../src/models/fallback.ts";
 import type { ChildResult, ModelRef } from "../../src/contract.ts";
 
 const chain: [ModelRef, ModelRef] = [{ provider: "p", id: "first" }, { provider: "p", id: "second" }];
@@ -76,7 +76,7 @@ test("only an answer about the account closes a provider", () => {
 test("all failures report every model and reason in order", async () => {
 	const result = await fallback(chain, chain, async (model) => ({ state: "failed", text: "", error: model?.id === "first" ? "503" : "429", model }));
 	expect(result.state).toBe("failed");
-	expect(result.error).toBe("p/first: server_error: 503\np/second: rate_limit: 429");
+	expect(result.error).toStartWith("p/first: server_error: 503\np/second: rate_limit: 429\n");
 	expect(result.answered).toBeUndefined();
 });
 
@@ -100,4 +100,59 @@ test("ordinary errors and cancellation stop immediately; empty chain uses sessio
 	expect(result.requested).toBeUndefined();
 	expect(result.answered).toEqual(chain[0]);
 	expect(result.fallback).toBe(false);
+});
+
+test("a spent chain says so, keeps when a limit lifts, and names what to fix", async () => {
+	const other = { provider: "q", id: "x" };
+	const result = await fallback([...chain, other], chain, async (model) => ({ state: "failed", text: "", error: model?.id === "first" ? "429 usage limit reached, resets at 18:00 UTC. Try later" : "503", model }), false, "deep");
+	expect(result).toMatchObject({ state: "failed", kind: "model_chain_exhausted" });
+	expect(result.attempts[0]).toMatchObject({ reason: "rate_limit", resets: "18:00 UTC" });
+	expect(result.attempts[2]).toMatchObject({ model: other, reason: "unavailable" });
+	expect(result.error).toContain("Not connected in this session: q.");
+	expect(result.error).toContain("models.categories.deep");
+	expect(result.error).toContain("nmr models sync");
+	expect((await fallback(chain, chain, async (model) => answer(model))).kind).toBeUndefined();
+});
+
+test("a spent limit of the account passes over its provider; of one model it does not; an unclear one gets one more try there", async () => {
+	expect(limitScope("429 You exceeded your current quota, please check your plan and billing details.", chain[0])).toBe("account");
+	expect(limitScope("Weekly usage limit reached for Opus models. Resets Monday.", chain[0])).toBe("model");
+	expect(limitScope("429 usage limit reached. Try again later.", chain[0])).toBe("unclear");
+	expect(limitScope("429 Too Many Requests", chain[0])).toBeUndefined();
+	expect(signedOut("insufficient_quota: billing hard limit reached", chain[0])).toBe(true);
+	const other = { provider: "q", id: "third" };
+	const third = { provider: "p", id: "third" };
+	const walk = async (error: string, models: ModelRef[] = [...chain, third, other]) => {
+		const asked: string[] = [];
+		const result = await fallback(models, models, async (model) => {
+			asked.push(`${model!.provider}/${model!.id}`);
+			return model?.provider === "p" ? { state: "failed", text: "", error, model } : answer(model);
+		});
+		return { asked, result };
+	};
+	const account = await walk("insufficient_quota: your organization is out of credits");
+	expect(account.asked).toEqual(["p/first", "q/third"]);
+	expect(account.result.attempts.map((item) => [item.model.id, item.limit])).toEqual([["first", "account"], ["second", "account"], ["third", "account"], ["third", undefined]]);
+	expect((await walk("monthly usage limit reached for this model")).asked).toEqual(["p/first", "p/second", "p/third", "q/third"]);
+	expect((await walk("429 usage limit reached")).asked).toEqual(["p/first", "p/second", "q/third"]);
+});
+
+test("money or credits that ran out move the chain on and close the account's provider, as limitScope reads them", async () => {
+  const spent = [
+    "400 Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+    '402 {"error":{"message":"Insufficient balance"}}',
+    "You are out of credits for this workspace.",
+  ];
+  const other: ModelRef = { provider: "q", id: "third" };
+  for (const error of spent) {
+    expect(limitScope(error)).toBe("account");
+    expect(blockReason(error)).toBe("rate_limit");
+    const asked: string[] = [];
+    const result = await fallback([...chain, other], [...chain, other], async (model) => {
+      asked.push(model!.id);
+      return model?.provider === "p" ? { state: "failed", text: "", error, model } : answer(model);
+    });
+    expect(result).toMatchObject({ state: "completed", answered: other });
+    expect(asked).toEqual(["first", "third"]);
+  }
 });

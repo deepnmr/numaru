@@ -113,8 +113,10 @@ export function createHostLine(api: Api, onClosed: (request: string) => void) {
   });
   return {
     waiting: () => waiting,
+    /** Ends the session: the program that carries it closes it as it does after a long rest. */
+    stop: () => api.emit("thread_host", { stop: true }),
     /** Hands over an answer. False when the question was closed before. */
-    answer(answer: { request_id: string; value?: string; confirmed?: boolean }): Promise<boolean> {
+    answer(answer: { request_id: string; value?: string; confirmed?: boolean; cancelled?: true }): Promise<boolean> {
       const id = randomUUID();
       return new Promise((done, failed) => {
         const timer = setTimeout(() => {

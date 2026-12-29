@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import { createFake } from "../support/fake-api.ts";
 import { screen } from "../../src/screen/index.ts";
-test("off or malformed settings register nothing", async () => {
-  for (const value of [false, "true", 1, null]) {
+test("off or malformed settings register no tool, only a command that says why", async () => {
+  for (const [settings, reason] of [
+    [{ enabled: false }, "disabled"],
+    [{ enabled: "true" }, "invalid_settings"],
+    [{ enabled: 1 }, "invalid_settings"],
+    [{ enabled: null }, "invalid_settings"],
+    [{ enabled: true, intervention: "stop" }, "invalid_settings"],
+    [{ enabled: true, other: 1 }, "invalid_settings"],
+  ] as const) {
     const a = createFake();
     try {
-      a.setSettings("screen", { enabled: value });
+      a.setSettings("screen", settings);
       screen.setup(a.api, a.shared);
-      expect(a.tools.size + a.commands.size).toBe(0);
+      expect([a.tools.size, [...a.commands.keys()]]).toEqual([0, ["screen"]]);
+      await a.run("screen");
+      expect(a.notes.at(-1)!.message).toEndWith(`(${reason})`);
       expect(a.emitted).toEqual([]);
     } finally {
       a.dispose();

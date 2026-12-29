@@ -22,6 +22,8 @@ export interface Work {
   startedAt: string;
   updatedAt: string;
   staleSince?: string;
+  /** Session files of the sessions that took the work up: each line they write is activity. */
+  transcripts?: string[];
   worktree?: string;
   /** One check at the end instead of one for every row. */
   light?: boolean;
@@ -83,9 +85,34 @@ export function readChecklist(markdown: string): Checklist {
   };
 }
 
-const staleMs = 6 * 60 * 60 * 1000;
+const defaultStaleMs = 6 * 60 * 60 * 1000;
+export const staleVariable = "NUMARU_ULW_STALE_WORK_MS";
 
-export function createWorks(cwd: string, sessionId: string | undefined) {
+/** Quiet time after which a work counts as left behind by a session that died. */
+export function staleAfter(env: Record<string, string | undefined> = process.env): number {
+  const value = Number(env[staleVariable]?.trim() || Number.NaN);
+  return Number.isFinite(value) && value > 0 ? value : defaultStaleMs;
+}
+
+/** The latest sign of life: the record itself or a line in the file of a session that works on it. A date in the future counts. */
+function lastActivity(work: Work): number {
+  const files = (work.transcripts ?? []).map((path) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Number.NaN);
+  const times = [Date.parse(work.updatedAt), Date.parse(work.startedAt), ...files].filter((time) => !Number.isNaN(time));
+  return times.length === 0 ? Number.NaN : Math.max(...times);
+}
+
+/** Pauses every active work that shows no activity for too long, and returns those. */
+function demote(state: Works, at: string): Work[] {
+  const limit = staleAfter();
+  const stale = state.works.filter((item) => {
+    const last = lastActivity(item);
+    return item.status === "active" && (Number.isNaN(last) || Date.parse(at) - last >= limit);
+  });
+  for (const item of stale) Object.assign(item, { status: "paused", staleSince: at });
+  return stale;
+}
+
+export function createWorks(cwd: string, sessionId: string | undefined, sessionFile?: string) {
   const file = join(cwd, ".numaru", "ulw-execute", "works.json");
   const session = folderName(sessionId);
   const load = (): Works => {
@@ -125,8 +152,7 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
       const state = load();
       const at = new Date().toISOString();
       // A session that died leaves its work active for ever; six quiet hours pause it until somebody takes it up.
-      const stale = state.works.filter((item) => item.status === "active" && Date.now() - Date.parse(item.updatedAt) >= staleMs);
-      for (const item of stale) Object.assign(item, { status: "paused", staleSince: at });
+      const stale = demote(state, at);
       const { work, kind, message, unmet } = run(state);
       work.updatedAt = at;
       writeState(dir, "works.json", state, [
@@ -139,12 +165,19 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
   const mine = (state: Works) =>
     state.works.findLast((work) => session !== undefined && work.sessions.includes(session) && (work.status === "active" || (work.status === "paused" && work.staleSince !== undefined)));
 
+  /** The state as the next change will find it. Reading writes nothing: the change does that under the lock. */
+  const view = (): Works => {
+    const state = load();
+    demote(state, new Date().toISOString());
+    return state;
+  };
+
   return {
     plans,
-    list: () => load().works.map((work) => ({ ...work, checklist: checklist(work) })),
+    list: () => view().works.map((work) => ({ ...work, checklist: checklist(work) })),
     /** The work of this session that is not finished, with what is left. */
     current(): { work: Work; checklist: Checklist } | undefined {
-      const work = mine(load());
+      const work = mine(view());
       return work && { work, checklist: checklist(work) };
     },
     start(plan: string, worktree?: string, light?: boolean): Promise<Work> {
@@ -165,6 +198,7 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
         work.status = "active";
         delete work.staleSince;
         if (!work.sessions.includes(session)) work.sessions.push(session);
+        if (sessionFile !== undefined && !work.transcripts?.includes(sessionFile)) work.transcripts = [...(work.transcripts ?? []), sessionFile];
         if (worktree !== undefined) work.worktree = worktree;
         if (light === true) work.light = true;
         else if (light === false) delete work.light;

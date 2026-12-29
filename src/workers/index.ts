@@ -15,6 +15,8 @@ const retentionMs = 7 * 24 * 60 * 60 * 1000;
 const tailBytes = 256 * 1024;
 /** Tools that only make sense in the session that leads the work. */
 const leadOnly = /^(task|team|thread|goal|ulw|session|workflow|ask$|evidence$|screen|monitor$|bg_|browser$|image_|html_render$|todo$|tool_search$)/;
+/** Tools of the engine itself, which every agent that may write keeps. */
+const builtIn = new Set(["read", "write", "edit", "bash", "grep", "find", "ls"]);
 export const continueNote =
   "The process that carried this session was stopped before your last turn was finished. Check what is already done, then go on from there. Do not repeat work that is complete.";
 
@@ -25,12 +27,22 @@ interface Entry {
   waiting: string[];
   /** Models still to try when the first turn cannot be answered. */
   models: ChainModel[];
+  /** Providers one model of which has spent a usage limit. */
+  limited?: Set<string>;
+  /** Its silence was told; a sign of work clears it. */
+  quietTold?: boolean;
 }
 interface Settings {
   perModel: number;
   total: number;
 }
 export class WorkerError extends Error {}
+
+/** What to change when no model of a chain is connected. */
+const advice = (category: string, chain: readonly ModelRef[], known: readonly ModelRef[]) => {
+  const missing = [...new Set(chain.map(({ provider }) => provider))].filter((provider) => !known.some((model) => model.provider === provider));
+  return `${missing.length > 0 ? `Not connected in this session: ${missing.join(", ")}. ` : ""}Fix: point models.categories.${category} at models this session has (/models lists the chains), sign in to the provider, or run nmr models sync to refresh the list of models.`;
+};
 
 /** The last message of a saved session: how it ended decides whether work was cut off. */
 export function lastMessage(file: string): Record<string, unknown> | undefined {
@@ -74,6 +86,9 @@ function checkedFolder(path: string, agentDir: string): string {
 }
 
 /** The starter is replaced only in tests; production always runs separate processes. */
+/** A worker that shows no sign of work this long is told to the session that waits for it; it is looked for this often. */
+export const silence = { ms: 2 * 60 * 60 * 1000, everyMs: 60_000 };
+
 export function createWorkers(start: StartWorker = startWorker): FeatureModule {
   return {
     name: "workers",
@@ -120,7 +135,7 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             api.emit("workers_listener_failed", { id: entry.record.id, error: String(error) });
           }
       };
-      const enter = (entry: Entry, state: WorkerRecord["state"], more: Partial<WorkerRecord> = {}) => {
+      const enter = (entry: Entry, state: WorkerRecord["state"], more: Partial<WorkerRecord> & { failure?: "process_ended" | undefined } = {}) => {
         entries.set(entry.record.id, entry);
         Object.assign(entry.record, { state, updatedAt: at(), holder: process.pid, holderMark: ownMark() }, more);
         save(entry);
@@ -192,6 +207,7 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
               async dialog({ method, title, message, options }) {
                 const { ui } = api.context();
                 if (!ui.hasUI) return undefined;
+                tellLead(`Worker ${record.title} (${record.id}) waits for an answer on the screen: ${title.slice(0, 200)}. It goes on when the person has answered.`);
                 const label = `${record.title.slice(0, 60)}: ${title}`;
                 if (method === "confirm") return ui.confirm(label, message);
                 return method === "select" ? ui.select(label, options) : ui.input(label);
@@ -225,6 +241,7 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             break;
           case "activity":
             record.lastActivityAt = at();
+            entry.quietTold = false;
             if (event.tool) {
               record.toolCalls++;
               record.activity = event.tool;
@@ -241,13 +258,20 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             const { model } = record;
             const models = first && shared.hasService("models") ? shared.service<ModelsService>("models") : undefined;
             const blocked = error !== undefined && models?.blockReason(error, true) !== undefined;
-            if (blocked && model && models?.signedOut(error, model)) entry.models = entry.models.filter(({ provider }) => provider !== model.provider);
+            const limit = blocked && model ? models?.limitScope(error, model) : undefined;
+            // An unclear limit gets one more model of its provider; when that one is spent too, so is the account.
+            const spent = limit === "unclear" && model !== undefined && entry.limited?.has(model.provider);
+            if (limit && model) (entry.limited ??= new Set()).add(model.provider);
+            if (blocked && model && (spent || models?.signedOut(error, model))) entry.models = entry.models.filter(({ provider }) => provider !== model.provider);
             if (blocked && entry.models.length > 0) {
               // Nothing was done yet: the next model starts over with the same request.
               entry.process?.close();
               delete entry.process;
               rmSync(join(folder(record.id), "session"), { recursive: true, force: true });
-              Object.assign(record, { model: entry.models.shift(), sessionFile: undefined, sessionId: undefined });
+              const next = entry.models.shift();
+              // A model of the list without a level of its own thinks as hard as the one before.
+              const level = next?.level ?? record.model?.level;
+              Object.assign(record, { model: next && level ? { ...next, level } : next, sessionFile: undefined, sessionId: undefined });
               entry.waiting = [record.prompt];
               open(entry);
               break;
@@ -261,15 +285,16 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           }
           case "ended":
             delete entry.process;
-            if (live(record)) finish(entry, "failed", { error: redactSecrets(event.reason).text.slice(0, 1024) });
+            if (live(record)) finish(entry, "failed", { error: redactSecrets(event.reason).text.slice(0, 1024), failure: "process_ended" });
             break;
         }
       };
-      function finish(entry: Entry, state: "completed" | "failed" | "cancelled", more: Partial<WorkerRecord>): void {
+      /** `failure` tells that the process died under the work, which a graph may start again. */
+      function finish(entry: Entry, state: "completed" | "failed" | "cancelled", more: Partial<WorkerRecord> & { failure?: "process_ended" | undefined }): void {
         queue = queue.filter((item) => item !== entry);
         entry.waiting = [];
         if (state === "cancelled" || !entry.record.stays) close(entry);
-        enter(entry, state, { activity: undefined, ...more });
+        enter(entry, state, { activity: undefined, failure: undefined, ...more });
         pump();
       }
       function close(entry: Entry): void {
@@ -296,16 +321,26 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
           const models = shared.hasService("models") ? shared.service<ModelsService>("models") : undefined;
           const known = session.model.list();
           const same = (a: ModelRef, b: ModelRef) => a.provider === b.provider && a.id === b.id;
+          const kept = request.model && models?.excluded(request.model);
+          if (request.model && kept) throw new WorkerError(`models.exclude (${kept}) keeps ${request.model.provider}/${request.model.id} out. Give the node another model, or leave model out.`);
           const wanted: ChainModel[] = request.model ? [request.model] : (models?.chain(category) ?? []);
           const usable = wanted.filter((model) => known.some((item) => same(item, model)));
           if (wanted.length > 0 && usable.length === 0)
             throw new WorkerError(
-              `No model for ${request.model ? "this node" : `category "${category}"`} is connected: ${wanted.map((model) => `${model.provider}/${model.id}`).join(", ")}.`,
+              `No model for ${request.model ? "this node" : `category "${category}"`} is connected: ${wanted.map((model) => `${model.provider}/${model.id}`).join(", ")}. ${request.model ? "Give the node a model this session has, or leave model out." : advice(category, wanted, known)}`,
             );
           // Never more than this session may use, and nothing that belongs to the lead.
           const active = session.activeTools();
           const looking = active.includes("read") ? ["grep", "find", "ls"] : [];
-          const tools = (agent?.readOnly ? [...active, ...looking].filter((name) => agent.tools.includes(name)) : active).filter((name) => !leadOnly.test(name));
+          // A team member keeps the tools of its agent, as a reader always does; a graph node may use what the session has.
+          const member = request.owner.startsWith("team:");
+          const tools = (
+            agent?.readOnly
+              ? [...active, ...looking].filter((name) => agent.tools.includes(name))
+              : agent && member
+                ? active.filter((name) => builtIn.has(name) || agent.tools.includes(name))
+                : active
+          ).filter((name) => !leadOnly.test(name));
           const id = `w-${randomUUID()}`;
           const record: WorkerRecord = {
             id,
@@ -430,7 +465,31 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
       };
       shared.provide("workers", service);
 
+      /** News for the session that waits for its workers: it is woken by it. */
+      const tellLead = (text: string) => {
+        try {
+          api.context().session.sendMessage({ type: "worker-notice", text, display: false }, { triggerTurn: true, deliverAs: "steer" });
+        } catch {
+          // A closing session has nobody left to tell.
+        }
+      };
+      let watch: ReturnType<typeof setInterval> | undefined;
+      const listen = () => {
+        const now = Date.now();
+        for (const entry of entries.values()) {
+          const { record } = entry;
+          const since = Math.max(Date.parse(record.lastActivityAt ?? record.updatedAt), Date.parse(record.updatedAt));
+          if (record.state !== "running" || !entry.process || entry.quietTold || now - since < silence.ms) continue;
+          entry.quietTold = true;
+          tellLead(
+            `Worker ${record.title} (${record.id}) has shown no sign of work for ${Math.round((now - since) / 60_000)} minutes. Look at it with task_output; send it a message, or cancel it with task_cancel if it is stuck.`,
+          );
+        }
+      };
       api.on("session_start", () => {
+        clearInterval(watch);
+        watch = setInterval(listen, silence.everyMs);
+        watch.unref();
         setTimeout(() => {
           if (!existsSync(root())) return;
           for (const name of readdirSync(root()))
@@ -442,7 +501,10 @@ export function createWorkers(start: StartWorker = startWorker): FeatureModule {
             }
         }, 0).unref();
       });
-      api.on("session_shutdown", () => service.suspend(""));
+      api.on("session_shutdown", () => {
+        clearInterval(watch);
+        service.suspend("");
+      });
     },
   };
 }

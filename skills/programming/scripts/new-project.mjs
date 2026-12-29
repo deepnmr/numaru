@@ -280,7 +280,7 @@ function rust(name, dir) {
 const GO_TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "templates", "go");
 // template file -> path inside the project; the .tmpl ones carry @@name@@, @@module@@ or @@short_purpose@@
 const GO_FILES = [
-	["golangci.yml", ".golangci.yml"],
+	["golangci.yml.tmpl", ".golangci.yml"],
 	["Taskfile.yml", "Taskfile.yml"],
 	["editorconfig", ".editorconfig"],
 	["gitignore", ".gitignore"],

@@ -221,7 +221,7 @@ export interface HookResults {
 	tool_call: { block?: boolean; reason?: string };
 	resources_discover: { skillPaths?: string[]; promptPaths?: string[] };
 	tool_result: { content?: TextPart[]; isError?: boolean };
-	agent_before_settle: { continue?: boolean };
+	agent_before_settle: { continue?: boolean; entries?: unknown[] };
 	input: { action?: "continue" | "handled" | "transform"; text?: string };
 }
 
@@ -240,7 +240,7 @@ export interface HookEvents {
 	session_compact: { type: "session_compact" };
 	tool_call: { type: "tool_call"; toolName: string; toolCallId: string; input: Record<string, unknown> };
 	tool_result: { type: "tool_result"; toolName: string; toolCallId: string; input?: unknown; content: TextPart[]; isError: boolean };
-	agent_before_settle: { type: "agent_before_settle"; continue: boolean };
+	agent_before_settle: { type: "agent_before_settle"; continue: boolean; outcome?: string; entries?: unknown[] };
 	agent_start: { type: "agent_start" };
 	agent_end: { type: "agent_end"; messages?: readonly unknown[] };
 	ui_prompt_start: { type: "ui_prompt_start" };

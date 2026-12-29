@@ -1,4 +1,5 @@
 // A model profile gives a new session without a screen its model; a model on the command line and an older conversation win.
+// An excluded model is passed over.
 import { check, equal, lastAnswer, parseEvents, scriptLayer } from "../lib.mjs";
 
 export default async function scenario(world) {
@@ -12,6 +13,12 @@ export default async function scenario(world) {
   const first = await ask("hello");
   equal(first.answer, "second echo: hello", "the first connected model of the profile");
   check(first.stdout.includes('"model_profile"') && first.stdout.includes("nowhere/model"), "the choice is reported");
+  world.settings({
+    models: { exclude: ["script/SEC*"] },
+    profile: { active: "office", profiles: { office: { models: ["script/second", "script/third"] } } },
+  });
+  equal((await ask("hello")).answer, "third echo: hello", "an excluded model is passed over");
+  world.settings({ profile: { active: "office", profiles: { office: { models: ["nowhere/model", "script/second:high"] } } } });
   equal((await world.ask("hello")).answer, "main echo: hello", "the command line wins");
 
   world.settings({ profile: { active: "" } });

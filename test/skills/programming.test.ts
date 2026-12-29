@@ -570,9 +570,10 @@ describe("scripts", () => {
       const lint = Bun.YAML.parse(readFileSync(join(project, ".golangci.yml"), "utf8"));
       expect(at(lint, "version")).toBe("2");
       expect(at(lint, "run")).toEqual({ timeout: "5m", tests: true, "modules-download-mode": "readonly" });
-      const linters = "bodyclose contextcheck copyloopvar dupl dupword errcheck errorlint exhaustive fatcontext funlen gocognit gocyclo gosec govet ineffassign intrange lll makezero misspell nestif nilerr nilnil perfsprint prealloc revive rowserrcheck sloglint sqlclosecheck staticcheck testifylint unconvert unparam unused usetesting whitespace";
+      const linters = "bodyclose contextcheck copyloopvar dupl dupword errcheck errorlint exhaustive fatcontext funlen gocognit gocyclo gosec govet ineffassign intrange lll makezero misspell nestif nilerr nilnil perfsprint prealloc recvcheck revive rowserrcheck sloglint sqlclosecheck staticcheck testifylint unconvert unparam unused usetesting whitespace";
       expect([...(at(lint, "linters", "enable") as string[])].sort()).toEqual(linters.split(" "));
       expect([...(at(lint, "formatters", "enable") as string[])].sort()).toEqual(["gofumpt", "goimports"]);
+      expect(at(lint, "formatters", "settings", "goimports", "local-prefixes")).toEqual(["example.com/acme/payments"]);
       expect(at(lint, "linters", "settings", "funlen")).toEqual({ lines: 90, statements: 60 });
       expect(at(lint, "linters", "settings", "gocognit", "min-complexity")).toBe(25);
       expect(at(lint, "linters", "settings", "gocyclo", "min-complexity")).toBe(15);

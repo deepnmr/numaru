@@ -40,6 +40,11 @@ export const browser: FeatureModule = {
     let page: PageInfo | undefined;
     let counter = 0;
     let engine: Engine | undefined;
+    // A stop by the person holds until they write again; the model cannot lift it.
+    let stopped = false;
+    const halt = () => {
+      stopped = true;
+    };
     const settings = () => shared.settings<BrowserSettings>("browser");
     const localFile = async (path: string, context: ToolContext) => {
       const file = realpathSync(resolve(context.cwd, path));
@@ -150,6 +155,23 @@ export const browser: FeatureModule = {
     api.on("session_shutdown", async () => {
       await close();
     });
+    api.on("input", (event) => {
+      if (event.source !== "extension") stopped = false;
+      return undefined;
+    });
+    api.registerCommand("browser-stop", {
+      description: "Stop browser use until your next message.",
+      async run(_, context) {
+        halt();
+        context.ui.notify("Browser stopped until your next message.");
+      },
+    });
+    api.registerRpc("browser.stop", () => {
+      halt();
+      return { stopped };
+    });
+    const refusal = () =>
+      result("Stopped by the user. Do not use the browser again before their next message.", true);
     api.registerTool({
       name: "browser",
       description:
@@ -180,10 +202,14 @@ export const browser: FeatureModule = {
         },
       },
       async execute(args, context) {
+        if (args.op !== "status" && args.op !== "close" && stopped) return refusal();
+        context.signal?.addEventListener("abort", halt, { once: true });
+        if (context.signal?.aborted) halt();
         try {
           if (args.op === "status")
             return result({
               running: backend !== undefined,
+              stopped,
               ...backend?.status(),
             });
           if (args.op === "close") {
@@ -191,6 +217,7 @@ export const browser: FeatureModule = {
             return result({ closed: true });
           }
           const active = await load();
+          if (stopped) return refusal();
           const approved = new Set<string>();
           active.setAccessPolicy?.(async (input) => {
             const url = new URL(input);
@@ -316,10 +343,13 @@ export const browser: FeatureModule = {
               return result("Unknown browser operation.", true);
           }
         } catch (error) {
+          if (stopped) return refusal();
           return result(
             error instanceof Error ? error.message : String(error),
             true,
           );
+        } finally {
+          context.signal?.removeEventListener("abort", halt);
         }
       },
     });

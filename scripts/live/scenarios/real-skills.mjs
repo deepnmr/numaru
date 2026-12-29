@@ -45,7 +45,7 @@ export async function converse(world, message, { minutes, quietMs = 15_000, busy
 	console.log(`--- ${message.slice(0, 60)}\ntools: ${tools.map((tool) => tool.name + (tool.failed ? "!" : "")).join(" ")}\nanswer: ${answer.slice(0, 1500)}`);
 	for (const tool of tools.filter((item) => item.failed)) console.log(`failed ${tool.name}: ${tool.text.slice(0, 400)}`);
 	check(inTime, "the work ended in time");
-	return { tools, starts, answer };
+	return { tools, starts, answer, events };
 }
 
 export default async function realSkills(world) {

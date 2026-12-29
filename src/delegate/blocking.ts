@@ -53,6 +53,7 @@ const known = new Set([
   "bg_kill",
   "web_search",
   "web_fetch",
+  "remote_read",
   "x_search",
   "screen",
   "session_list",

@@ -270,3 +270,36 @@ test("the member side reads its own mailbox and writes only to its team", async 
   }
   expect(() => memberIdentity('{"dir":"/x","name":"a","members":["b"]}')).toThrow("not readable");
 });
+
+test("a task waits for each other task once, however often it was named", async () => {
+  const { call, create } = await lead();
+  const id = await create();
+  await call("task_create", { team_run_id: id, subject: "one", description: "d" });
+  const second = await call("task_create", { team_run_id: id, subject: "two", description: "d", blocked_by: ["1", "1"] });
+  expect(second.details.blockedBy).toEqual(["1"]);
+  await call("team_delete", { team_run_id: id });
+});
+
+test("deleting a team removes the folders it made for its members, and no folder that was there before", async () => {
+  const { call, cwd } = await lead();
+  mkdirSync(join(cwd, "kept"));
+  const result = await call("team_create", {
+    inline_spec: { name: "trees", members: [{ ...members[0], worktreePath: "made/deep/ana" }, { ...members[1], worktreePath: "kept/bo" }] },
+  });
+  expect([existsSync(join(cwd, "made", "deep", "ana")), existsSync(join(cwd, "kept", "bo"))]).toEqual([true, true]);
+  await call("team_delete", { team_run_id: String(result.details.team_run_id) });
+  expect([existsSync(join(cwd, "made")), existsSync(join(cwd, "kept")), existsSync(join(cwd, "kept", "bo"))]).toEqual([false, true, false]);
+});
+
+test("a member whose process was put to rest is idle: it is not waited for, and a message brings it back", async () => {
+  const { fake, call, create, played, service } = await lead();
+  const id = await create();
+  const waiting = () => fake.shared.service<WaitingService>("waiting").pending().by.team ?? 0;
+  expect(waiting()).toBe(2);
+  service.suspend(`team:${id}:`);
+  expect(waiting()).toBe(0);
+  const before = played.length;
+  expect((await call("task_send", { to: "ana", message: "back?" })).failed).toBe(false);
+  expect(played.length).toBe(before + 1);
+  await call("team_delete", { team_run_id: id });
+});

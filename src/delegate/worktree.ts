@@ -157,6 +157,7 @@ export function mergeWorktree(
   mode: "patch" | "branch",
 ): MergeResult {
   let omitted: string[] = [];
+  let empty = false;
   const expected = verify(cwd, worktree);
   const taskGit = (args: string[]) =>
     git(cwd, [
@@ -206,12 +207,19 @@ export function mergeWorktree(
         base,
         ...(omitted.length > 0 ? ["--", ".", ...omitted.map((path) => `:(exclude,literal)${path}`)] : []),
       ]);
-      if (diff !== "")
+      empty = diff === "";
+      if (!empty) {
         try {
           git(cwd, ["apply", "--whitespace=nowarn", "-"], diff);
         } catch (error) {
           throw new Error(`Patch conflict: ${String(error)}`, { cause: error });
         }
+        try {
+          git(cwd, ["apply", "--check", "--reverse", "--whitespace=nowarn", "-"], diff);
+        } catch (error) {
+          throw new Error(`git took the patch of the task, but its changes are not here. The work is in ${worktree.path}.`, { cause: error });
+        }
+      }
     } else {
       if (taskGit(["status", "--porcelain"]) !== "")
         throw new Error(
@@ -253,7 +261,7 @@ export function mergeWorktree(
       ? ""
       : ` Not carried back: the work in submodule ${omitted.join(", ")}; take it over from there inside the submodule.`;
   return {
-    text: `Merged task by ${mode}.${left} The task folder stays at ${worktree.path}.`,
+    text: `${empty ? "The task changed nothing that a patch could carry." : `Merged task by ${mode}.`}${left} The task folder stays at ${worktree.path}.`,
     ...(omitted.length > 0 ? { omittedSubmodules: omitted } : {}),
     retainedDir: worktree.path,
   };

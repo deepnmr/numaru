@@ -14,6 +14,7 @@ import { probeMs } from "./limits.ts";
 const mostPathBytes = 100;
 const largestRequest = 256 * 1024;
 const largestAnswer = 1024 * 1024;
+const envelopeKeys = new Set(["secret", "type", "data"]);
 
 export interface Info {
   thread_id: string;
@@ -27,8 +28,8 @@ export interface Info {
   thinking: string;
   /** The user is writing something. Messages wait until it is sent or deleted. */
   user_is_writing: boolean;
-  /** Questions of a session without a screen that somebody has to answer. */
-  waiting: { request_id: string; kind: string; title: string; options?: string[] }[];
+  /** Questions of a session without a screen that somebody has to answer. `permission`: only the person may approve it. */
+  waiting: { request_id: string; kind: string; title: string; options?: string[]; permission?: true }[];
 }
 export interface Address {
   socket: string;
@@ -96,6 +97,9 @@ export async function listen(dir: string, handle: Handler, temporary: readonly s
       asked = true;
       const reply = (value: Record<string, unknown>) => connection.end(`${JSON.stringify(value)}\n`);
       if (!same(request.secret, secret) || typeof request.type !== "string") return void connection.destroy();
+      const extra = Object.keys(request).find((key) => !envelopeKeys.has(key));
+      if (extra !== undefined || (request.data !== undefined && !isRecord(request.data)))
+        return reply({ ok: false, refused: false, error: `invalid_request: ${extra === undefined ? "data must be an object" : `unknown field ${JSON.stringify(extra)}`}` });
       handle(request.type, isRecord(request.data) ? request.data : {}).then(
         (data) => reply({ ok: true, data }),
         (error: unknown) => reply({ ok: false, refused: error instanceof Refused, error: error instanceof Refused ? error.reason : String(error instanceof Error ? error.message : error) }),

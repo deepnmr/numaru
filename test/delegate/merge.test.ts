@@ -47,6 +47,18 @@ for (const mode of ["patch", "branch"] as const)
     }
   });
 
+test("a task that changed nothing is not called merged", () => {
+  const root = mkdtempSync(join(tmpdir(), "numaru-merge-"));
+  const state = mkdtempSync(join(tmpdir(), "numaru-state-"));
+  try {
+    initRepo(root);
+    expect(mergeWorktree(root, createWorktree(root, state, "idle"), "patch").text).toStartWith("The task changed nothing that a patch could carry.");
+    expect(git(root, ["status", "--porcelain"])).toBe("");
+  } finally {
+    for (const path of [root, state]) rmSync(path, { recursive: true, force: true });
+  }
+});
+
 test("a patch merge names the submodule changes it cannot carry and the folder that keeps them", () => {
   const root = mkdtempSync(join(tmpdir(), "numaru-merge-"));
   const state = mkdtempSync(join(tmpdir(), "numaru-state-"));

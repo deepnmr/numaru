@@ -1,5 +1,5 @@
 // What a session sees of its memory: the files under system/ in full, everything else by name.
-import { maskSecrets, parseFile } from "./files.ts";
+import { expiresAt, maskSecrets, parseFile } from "./files.ts";
 import { reminder } from "./prompts.ts";
 import { startSubject, type Commit, type Repo } from "./repo.ts";
 
@@ -61,14 +61,35 @@ function names(repo: Repo, rev: string, limits: Limits): string {
 
 const compiled = new WeakMap<Repo, Map<string, { text: string; tokens: number }>>();
 
-/** The block for the prompt at one commit, and the size of system/ there. The same commit always gives the same text. */
-export function compile(repo: Repo, rev: string, limits: Limits): { text: string; tokens: number } {
-  const key = `${rev} ${limits.maxEntriesPerDirectory} ${limits.maxBytes}`;
+const expiring = new WeakMap<Repo, { rev: string; found: { path: string; at: number }[] }>();
+/** The files of system/ at a commit that state when they stop being true. */
+export function expiries(repo: Repo, rev: string): { path: string; at: number }[] {
+  const known = expiring.get(repo);
+  if (known?.rev === rev) return known.found;
+  const found = systemFiles(repo, rev).flatMap(([path, text]) => {
+    try {
+      const at = expiresAt(parseFile(text).header);
+      return at === undefined ? [] : [{ path, at }];
+    } catch {
+      return [];
+    }
+  });
+  expiring.set(repo, { rev, found });
+  return found;
+}
+
+/**
+ * The block for the prompt at one commit, and the size of system/ there. The same commit always gives the same text.
+ * `asOf` leaves out the files of system/ that expired by then; a session gives the time its prompt was pinned.
+ */
+export function compile(repo: Repo, rev: string, limits: Limits, asOf?: number): { text: string; tokens: number } {
+  const gone = asOf === undefined ? [] : expiries(repo, rev).filter(({ at }) => asOf >= at).map(({ path }) => path);
+  const key = `${rev} ${limits.maxEntriesPerDirectory} ${limits.maxBytes} ${gone.join(",")}`;
   const kept = compiled.get(repo) ?? new Map<string, { text: string; tokens: number }>();
   compiled.set(repo, kept);
   const known = kept.get(key);
   if (known) return known;
-  const files = systemFiles(repo, rev).sort(([a], [b]) => a.localeCompare(b));
+  const files = systemFiles(repo, rev).filter(([path]) => !gone.includes(path)).sort(([a], [b]) => a.localeCompare(b));
   const own = ["system/persona.md", "system/identity.md"];
   const block = (path: string, text: string): string[] => {
     try {

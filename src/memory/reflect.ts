@@ -95,12 +95,14 @@ export class Tidy {
   }
   private runDir = (id: string) => join(this.schedule.dir, "runs", id);
 
-  /** Books a job and starts it when none is running. */
-  request(request: Request): Reserved {
+  /** Books a job and starts it when none is running. `recovered` names a run before that had stopped and was settled now. */
+  request(request: Request): Reserved & { recovered?: string } {
+    const before = this.schedule.state().active?.id;
     this.reconcile();
+    const recovered = before !== undefined && this.schedule.state().active?.id !== before ? { recovered: before } : {};
     const reserved = this.schedule.reserve(request);
     if (reserved.status === "active") this.start(reserved.run);
-    return reserved;
+    return { ...reserved, ...recovered };
   }
 
   private start(run: Run): void {
@@ -353,6 +355,7 @@ export class Tidy {
 
   /** Takes up a job another session left: completes it, waits for it, or declares it lost. */
   reconcile(now = Date.now()): void {
+    this.schedule.dropStale(now);
     const { active } = this.schedule.state();
     if (active) {
       const dir = this.runDir(active.id);
@@ -437,6 +440,6 @@ export function advice(reason: string, detail: string): string {
   if (/api key|unauthori[sz]ed|\b401\b/i.test(text)) return "sign in again with /login";
   if (/bwrap|sandbox/i.test(text)) return "check the sandbox program, or as a last resort set memory.reflection.sandbox to off";
   if (passing.test(text)) return "the provider was busy; it will be tried again, or run /reflect later";
-  if (/parent_dirty|uncommitted/.test(text)) return "look at /memfs diff and commit or undo the changes";
+  if (/parent_dirty|uncommitted/.test(text)) return "look at /memfs diff, then take the changes over with /memfs adopt or undo them";
   return "see /doctor, or run /reflect to try again";
 }

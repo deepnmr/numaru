@@ -2,6 +2,7 @@
 // failures the automatic ones pause. The state is on disk, so every session sees the same.
 import { join } from "node:path";
 import { withLockSync } from "../core/lock.ts";
+import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { Journal, maxPayload, rowBytes, type Window } from "./journal.ts";
 import type { Repo } from "./repo.ts";
@@ -40,7 +41,7 @@ export interface Park {
 }
 interface State {
   active?: Run;
-  pending?: { request: Request };
+  pending?: { request: Request; queuedAt?: string };
   park: Park;
   /** Highest number given to a run. */
   count: number;
@@ -52,6 +53,7 @@ export interface TriggerSettings {
 export type Reserved = { status: "active"; run: Run } | { status: "pending" } | { status: "parked"; nextProbeAt: string };
 
 const probeMs = 6 * 3_600_000;
+const staleQueueMs = 24 * 3_600_000;
 const parkAfter = { lasting: 3, passing: 6 };
 const maxPendingParts = 32;
 const maxPendingBytes = 4 * 1024 * 1024;
@@ -120,7 +122,7 @@ export class Schedule {
       const probe = automatic(request) ? this.nextProbe(state.park) : undefined;
       if (probe !== undefined && now < Date.parse(probe)) return { status: "parked", nextProbeAt: probe };
       if (state.active) {
-        state.pending = { request: state.pending ? merge(state.pending.request, request) : request };
+        state.pending = { request: state.pending ? merge(state.pending.request, request) : request, queuedAt: new Date(now).toISOString() };
         return { status: "pending" };
       }
       if (probe !== undefined) state.park.probedAt = new Date(now).toISOString();
@@ -131,6 +133,24 @@ export class Schedule {
     state.count++;
     state.active = { id: `run-${state.count}`, request, reservedAt: new Date(now).toISOString(), launcher: process.pid };
     return state.active;
+  }
+  /**
+   * A waiting request whose holder is gone must not start days later. It is set aside after a day: with no run, a day
+   * after it was queued; behind a run whose processes are gone, a day after that run's time was up. The journals
+   * still hold what it was about, so later turns ask again for what is due.
+   */
+  dropStale(now = Date.now()): boolean {
+    return this.change((state) => {
+      const { active, pending } = state;
+      const queuedAt = Date.parse(pending?.queuedAt ?? "");
+      if (!pending || Number.isNaN(queuedAt)) return false;
+      const gone = active && !processAlive(active.launcher) && (active.supervisor === undefined || !processAlive(active.supervisor));
+      const endedAt = active ? Math.max(Date.parse(active.reservedAt) + 60_000, active.deadlineAt ?? 0) : queuedAt;
+      if (active ? !gone || now - endedAt <= staleQueueMs : now - queuedAt <= staleQueueMs) return false;
+      writePrivateFile(join(this.dir, `set-aside-${now}.json`), `${JSON.stringify(pending)}\n`);
+      delete state.pending;
+      return true;
+    });
   }
   carried(id: string, supervisor: number, deadlineAt: number): void {
     this.change(({ active }) => {

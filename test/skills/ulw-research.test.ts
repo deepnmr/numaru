@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,13 +25,20 @@ function run(...args: string[]) {
 }
 const trial = "# Trial of the filter\n\nWe assigned **212 households** in Bergen by lot. Water use fell by 11.4% (95% interval 3.1% to 19.7%) over 14 weeks. The effect may be smaller in houses.\n\nPublished 3 March 2026. Control n = 1,940.\n";
 const prices = "valid_from,product,price_eur\n2026-10-01,filter,104.00\n2026-10-01,cartridge,18.50\n";
+const settledBrief = (asOf = "29 December 2026") =>
+  `# Brief\n\n## Faithful to\n- as of: ${asOf} (request)\n- sources allowed: the files in papers/ (request)\n- own calculations: allowed, marked (default)\n- read against the sources: yes (default)\n- languages: report en; sources en; quotes original (default)\n- identifier classes: none (default)\n- fallback: quote (default)\n\n## Axes\n- one\n`;
 function kept() {
   write("trial.md", trial);
   write("prices.csv", prices);
   expect(run("keep", "task", "trial.md", "prices.csv").code).toBe(0);
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief());
 }
 function check(report: string, figures?: unknown) {
   write("report.md", report);
+  if (!existsSync(join(dir, "task", "brief.md"))) {
+    mkdirSync(join(dir, "task"), { recursive: true });
+    writeFileSync(join(dir, "task", "brief.md"), settledBrief());
+  }
   if (figures) writeFileSync(join(dir, "task", "figures.json"), JSON.stringify(figures));
   return run("check", "task", "report.md");
 }
@@ -132,7 +139,6 @@ test("an address is fetched, its secrets stay out of the record, and a refusal i
 
 test("a faithful report passes, whatever only looks like a figure", () => {
   kept();
-  writeFileSync(join(dir, "task", "brief.md"), "## Faithful to\n- as of: 29 December 2026\n");
   const report = `# 1. What the filter saves\n\nAs of 29 December 2026. See https://x.org/a/77 and \`task/run-55.md\`, Table 3 and [the trial](trial.md).\n
 1. Use fell by 11.4 percent (3.1\u201319.7%) in 212 households over 14 weeks [S1]. It was published on 2026-03-03.
 2. The trial says: "The effect may be smaller in houses." [S1] In 2026 the control had 1940 homes.\n
@@ -177,7 +183,7 @@ test("what a sentence is, which source it names, and where two numbers stand sid
   expect(wrongSource("By [S1] it costs approx. 104.00 in all.")).toBe(true);
   write("old.txt", "Published 3 March 2019.");
   run("keep", "task", "old.txt");
-  writeFileSync(join(dir, "task", "brief.md"), "as of: 29 December 2031\n");
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief("29 December 2031"));
   expect(check("It was a study of 2019 in Bergen, seen from 2031.").code).toBe(0);
   expect(check("It was a study of 2018 in Bergen.").code).toBe(1);
   write("table.csv", "group,a,b\nall,130,125\n");
@@ -221,6 +227,43 @@ test("an own number is declared: its formula is calculated from numbers with an 
   expect(run("check", "task", "report.md").out).toContain("figures.json is no JSON");
 });
 
+test("a formula is exact, adds only what goes together, gives points for a difference of shares, and claims no digits its factors lack", () => {
+  expect(calculate("0.1 + 0.2").exact).toEqual({ n: 3n, d: 10n });
+  expect(calculate("1 / 3 * 3").exact).toEqual({ n: 1n, d: 1n });
+  kept();
+  const said = (value: string, how: string) => check(`It comes to ${value} [S1].`, [{ value, kind: "calculated", how }]).out;
+  expect(said("25.4", "14 + 11.4")).toContain("incompatible operands: 14 + 11.4 puts week and % together");
+  expect(said("16.6%", "19.7 - 3.1")).toContain("a difference of two percentages is in points: write 16.6 pp");
+  expect(said("16.6 pp", "19.7 - 3.1")).toStartWith("OK");
+  expect(said("221.16", "1940 * 0.114")).toContain("221.16 has 5 significant figures; 1940, 0.114 carry only 3");
+  expect(said("221", "1940 * 0.114")).toStartWith("OK");
+});
+
+test("corrections of language go in one by one, and none that touches a fact", () => {
+  kept();
+  const report = "# Water\n\nWater use fell by 11.4% in 212 households [S1]. The effect may be smaller in houses, Bergen says.\n\nSee https://example.org/trial for it.";
+  check(report);
+  const edits = [
+    { before: "Water use fell by", after: "Water use dropped by", reason: "a plainer verb" },
+    { before: "11.4%", after: "11.5%", reason: "typo" },
+    { before: "may be smaller", after: "is smaller", reason: "shorter" },
+    { before: "Bergen says", after: "Oslo says", reason: "x" },
+    { before: "https://example.org/trial", after: "https://example.org/other", reason: "x" },
+    { before: "[S1]", after: "[S2]", reason: "x" },
+    { before: "nowhere", after: "here", reason: "x" },
+    { before: "for it", after: "about it" },
+  ];
+  write("edits.json", JSON.stringify(edits));
+  const done = run("polish", "task", "report.md", "edits.json");
+  expect(done.code).toBe(1);
+  for (const part of ["edit 2 refused: it changes a number, a date or a unit", "edit 3 refused: it drops a word of doubt: may", "edit 4 refused: it changes a name: Bergen", "edit 5 refused: it changes a link", "edit 6 refused: it changes a source mark", "edit 7 refused:", "edit 8 refused: needs before, after and reason", "1 of 8 edits applied to report.polished.md"]) expect(done.out).toContain(part);
+  expect(readFileSync(join(dir, "report.polished.md"), "utf8")).toBe(report.replace("fell by", "dropped by"));
+  expect(readFileSync(join(dir, "report.md"), "utf8")).toBe(report);
+  expect(json("task/polish.json")).toMatchObject({ applied: [{ edit: 1, reason: "a plainer verb" }], out: "report.polished.md" });
+  write("edits.json", JSON.stringify([{ before: report.slice(9), after: "Per Bergen [S1], 11.4% lower consumption across 212 households, which may shrink in houses; details at https://example.org/trial now.", reason: "rewrite" }]));
+  expect(run("polish", "task", "report.md", "edits.json", "--out", "new.md").out).toContain("it is a new text");
+});
+
 test("nothing goes out before every sentence was read, and a changed sentence is read again", () => {
   kept();
   const report = "# Water\n\nWater use fell by 11.4% in 212 households. The effect is smaller in houses.\n\nIt was published in March 2026.";
@@ -235,7 +278,13 @@ test("nothing goes out before every sentence was read, and a changed sentence is
   for (const part of ["3: the words given for the source are in no source", "9: no such sentence", "no answer yet for 3, 4"]) expect(first.out).toContain(part);
   write("answer.txt", '- **3**. drift: doubt lost | "The effect may be smaller in houses."\n4: same\n');
   const second = run("read", "task", "report.md", "--by", "reader", "answer.txt");
-  expect([second.code, second.out]).toEqual([1, expect.stringContaining("sentence 3, doubt lost")]);
+  expect([second.code, second.out]).toEqual([1, expect.stringContaining("1 sentences were flagged: 3")]);
+  expect(readFileSync(join(dir, "task", "reading-strong.md"), "utf8")).toContain("3. The effect is smaller in houses.");
+  expect(run("handover", "task", "report.md", "--unread", "no time")).toMatchObject({ code: 1, out: expect.stringContaining("wait for the strong reader: 3") });
+  write("strong.txt", '3 drift: doubt lost | "The effect may be smaller in houses."\n');
+  const third = run("read", "task", "report.md", "--tier", "strong", "--by", "deep", "strong.txt");
+  expect([third.code, third.out]).toEqual([1, expect.stringContaining("sentence 3, doubt lost, named by both readers")]);
+  expect(third.out).toContain("one that drifts twice: put the quote in its place");
   expect(run("handover", "task", "report.md", "--unread", "no time")).toMatchObject({ code: 1, out: expect.stringContaining("say something else than their source: 3") });
   expect(check(report.replace("is smaller", "may be smaller")).out).toContain("1 of 3 sentences are unread");
   expect(readFileSync(join(dir, "task", "reading.md"), "utf8")).not.toContain("2. Water use");
@@ -249,6 +298,45 @@ test("nothing goes out before every sentence was read, and a changed sentence is
   run("keep", "task", "--replace", "trial.md");
   expect(run("handover", "task", "report.md").out).toContain("3 of 3 sentences were not read");
   expect(run("handover", "task", "report.md", "--unread", "a quick answer").out).toContain("the rest not: a quick answer");
+});
+
+test("a drift only one of the two readers names is a warning; the strong reader answers only for what was flagged", () => {
+  kept();
+  const report = "# Water\n\nWater use fell by 11.4% in 212 households. The effect may be smaller in houses.\n\nIt was published in March 2026.";
+  check(report);
+  write("cheap.txt", '2 drift: wider group | "212 households"\n3 drift: doubt lost | "The effect may be smaller in houses."\n4 same\n');
+  expect(run("read", "task", "report.md", "--by", "quick", "cheap.txt").code).toBe(1);
+  write("strong.txt", '2 same\n3 drift: certainty added | "The effect may be smaller in houses."\n4 drift: doubt lost | "Published 3 March 2026."\n');
+  const strong = run("read", "task", "report.md", "--tier", "strong", "--by", "deep", "strong.txt");
+  expect([strong.code, strong.out]).toEqual([0, expect.stringContaining("2 warnings to name in the closing")]);
+  for (const part of ["4: not in the list for the strong reader", "warning, sentence 2: the first reader saw wider group, the strong one no drift", "warning, sentence 3: the first reader saw doubt lost, the strong one certainty added"]) expect(strong.out).toContain(part);
+  expect(run("handover", "task", "report.md").code).toBe(0);
+  expect(json("task/handover.json")).toMatchObject({ read_by: ["quick", "deep"], warnings: [{ sentence: 2, cheap: "wider group", strong: "same" }, { sentence: 3, cheap: "doubt lost", strong: "certainty added" }] });
+  expect(run("read", "task", "report.md", "--tier", "deep", "--by", "x", "strong.txt").code).toBe(2);
+});
+
+test("check, read and handover wait for a settled brief and write nothing before; keep does not wait", () => {
+  write("trial.md", trial);
+  expect(run("keep", "task", "trial.md").code).toBe(0);
+  write("report.md", "Water use fell by 11.4% in 212 households.");
+  write("answer.txt", "1 same\n");
+  const refused = (brief: string | undefined, part: string) => {
+    if (brief !== undefined) writeFileSync(join(dir, "task", "brief.md"), brief);
+    for (const args of [["check", "task", "report.md"], ["read", "task", "report.md", "--by", "r", "answer.txt"], ["handover", "task", "report.md", "--unread", "x"]]) {
+      const done = run(...args);
+      expect([args[0], done.code, done.out]).toEqual([args[0], 1, expect.stringContaining(part)]);
+    }
+    for (const name of ["reading.md", "reading.json", "handover.json"]) expect(existsSync(join(dir, "task", name))).toBe(false);
+  };
+  refused(undefined, "brief.md is missing");
+  refused(settledBrief().replace("(default)\n- fallback", "(pending)\n- fallback"), '"identifier classes" is still open');
+  refused(settledBrief().replace("- fallback: quote (default)\n", ""), '"fallback" is missing');
+  refused(settledBrief().replace("fallback: quote", "fallback: rewrite"), '"fallback" is quote or omit');
+  refused(settledBrief().replace("read against the sources: yes", "read against the sources: pending"), '"read against the sources" is still open');
+  refused(`${settledBrief()}\n## Faithful to\n- as of: today\n`, 'exactly one "## Faithful to" block, it has 2');
+  refused(settledBrief().replace("(request)\n- sources", "(guess)\n- sources"), "(guess) is none of");
+  writeFileSync(join(dir, "task", "brief.md"), settledBrief().replace("fallback: quote", "fallback: omit"));
+  expect(run("check", "task", "report.md").code).toBe(0);
 });
 
 test("a file made from the report goes out only when it is younger than a report that is in order", () => {
@@ -278,5 +366,5 @@ test("a wrong call is told apart from a wrong report", () => {
 test("the texts name the commands and the kinds of drift as the program knows them", () => {
   const rules = readFileSync(join(skill, "references", "faithful.md"), "utf8");
   for (const row of EXAMPLES) expect(rules).toContain(`| ${row.join(" | ")} |`);
-  for (const command of ["keep", "check", "read", "handover"]) expect(rules).toContain(`faithful.mjs ${command} `);
+  for (const command of ["keep", "check", "read", "handover", "polish"]) expect(rules).toContain(`faithful.mjs ${command} `);
 });

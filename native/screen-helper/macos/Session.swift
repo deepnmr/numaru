@@ -83,6 +83,8 @@ final class Control {
   private var lastBeat = now()
   private var held: [CGKeyCode] = []
   private var button: CGPoint?
+  private var mouse = CGMouseButton.left
+  private var clicks: Int64 = 1
   private var verified = true
   private var limit = Double.infinity
   var deadline: Double {
@@ -129,18 +131,27 @@ final class Control {
     event.flags = flags
     event.post(tap: .cghidEventTap)
   }
-  func pointer(_ p: CGPoint) throws {
+  func pointer(_ p: CGPoint, _ which: CGMouseButton = .left, clickState: Int64 = 1) throws {
     try check()
     mutex.lock()
     defer { mutex.unlock() }
-    guard !halted,
-      button != nil || !CGEventSource.buttonState(.combinedSessionState, button: .left),
+    let down: CGEventType =
+      which == .left ? .leftMouseDown : which == .right ? .rightMouseDown : .otherMouseDown
+    guard !halted, button == nil || which == .left,
+      button != nil || !CGEventSource.buttonState(.combinedSessionState, button: which),
       let event = CGEvent(
-        mouseEventSource: nil, mouseType: button == nil ? .leftMouseDown : .leftMouseDragged,
-        mouseCursorPosition: p, mouseButton: .left)
+        mouseEventSource: nil, mouseType: button == nil ? down : .leftMouseDragged,
+        mouseCursorPosition: p, mouseButton: which)
     else { throw Denial("Busy") }
+    event.setIntegerValueField(.mouseEventClickState, value: clickState)
     button = p
+    mouse = which
+    clicks = clickState
     event.post(tap: .cghidEventTap)
+  }
+  /// Lets the held button go between the two halves of a double click.
+  func lift() throws {
+    guard release()["released"] as? Bool == true else { throw Denial("ReleaseUnknown", "unknown") }
   }
   func post(_ event: CGEvent) throws {
     try check()
@@ -183,14 +194,17 @@ final class Control {
       CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)?.post(tap: .cghidEventTap)
     }
     if let p = button {
-      CGEvent(
-        mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)?
-        .post(tap: .cghidEventTap)
+      let up: CGEventType =
+        mouse == .left ? .leftMouseUp : mouse == .right ? .rightMouseUp : .otherMouseUp
+      let event = CGEvent(
+        mouseEventSource: nil, mouseType: up, mouseCursorPosition: p, mouseButton: mouse)
+      event?.setIntegerValueField(.mouseEventClickState, value: clicks)
+      event?.post(tap: .cghidEventTap)
     }
     let limit = now() + 90
     while !held.isEmpty || button != nil {
       held = held.filter { CGEventSource.keyState(.combinedSessionState, key: $0) }
-      if !CGEventSource.buttonState(.combinedSessionState, button: .left) { button = nil }
+      if !CGEventSource.buttonState(.combinedSessionState, button: mouse) { button = nil }
       if now() >= limit { break }
       usleep(1000)
     }

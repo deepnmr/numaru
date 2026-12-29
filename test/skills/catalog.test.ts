@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { skills } from "../../src/skills/index.ts";
+import { setupFeatures } from "../../src/shared.ts";
 import type { SkillsService } from "../../src/services.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
@@ -40,6 +41,46 @@ test("a skill that is turned off is gone from catalog, commands and service; one
   expect(fake.notes.at(-1)!.message).toContain("unavailable");
   await fake.run("refactor", "x");
   expect(said()).toContain(own);
+});
+
+/** A fake whose skills settings are in place before the feature starts, as after a restart. */
+function startedWith(values: Record<string, unknown>, own: string[] = []) {
+  const started = createFake();
+  cpSync(bundled, join(started.home, "skills"), { recursive: true });
+  for (const name of own) cpSync(join(bundled, name), join(started.home, ".numaru", "agent", "skills", name), { recursive: true });
+  started.setSettings("skills", values);
+  return { ...started, shared: setupFeatures(started.api, [skills]) };
+}
+
+test("a skill that is off at the start gets no command, unless the user has one of that name", () => {
+  const started = startedWith({ disabled: ["visual-qa", "git-master", "refactor"] }, ["refactor"]);
+  expect(started.commands.has("visual-qa")).toBe(false);
+  expect(started.commands.has("git")).toBe(false);
+  expect(started.commands.has("git-master")).toBe(false);
+  expect(started.commands.has("refactor")).toBe(true);
+  expect(started.commands.has("hyperplan")).toBe(true);
+  started.dispose();
+});
+
+test("skills.enabled lists only the skills it names, of every source, and disabled still wins", async () => {
+  const started = startedWith({ enabled: ["hyperplan", "git-master", "refactor", "frontend"], disabled: ["frontend"] }, ["refactor"]);
+  const [found] = await started.fire("resources_discover", { cwd: started.home, reason: "startup" });
+  const names = found!.skillPaths!.map((path) => path.split("/").at(-2)).sort();
+  expect(names).toEqual(["git", "hyperplan"]);
+  expect([...started.commands.keys()].sort()).toEqual(["git", "git-master", "hyperplan", "refactor"]);
+  const service = started.shared.service<SkillsService>("skills");
+  expect(service.list(started.home).map((skill) => `${skill.source}:${skill.name}`).sort()).toEqual(["bundled:git", "bundled:hyperplan", "user:refactor"]);
+  const block = (name: string) => `  <skill>\n    <name>${name}</name>\n    <location>/elsewhere/${name}/SKILL.md</location>\n  </skill>\n`;
+  const prompt = await started.systemPrompt(`<skills>\n${block("hyperplan")}${block("mine")}${block("git")}</skills>`);
+  expect(prompt).toContain("<name>hyperplan</name>");
+  expect(prompt).toContain("<name>git</name>");
+  expect(prompt).not.toContain("<name>mine</name>");
+  const [refused] = await started.fire("input", { text: "/skill:mine go", source: "interactive" });
+  expect(refused).toEqual({ action: "handled" });
+  expect(started.notes.at(-1)!.message).toContain("skills.enabled");
+  const [passed] = await started.fire("input", { text: "/skill:hyperplan go", source: "interactive" });
+  expect(passed).toBeUndefined();
+  started.dispose();
 });
 
 test("the footer of commits comes with the git skill, however it is opened, and an empty one adds nothing", async () => {

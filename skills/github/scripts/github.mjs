@@ -6,7 +6,10 @@
 // Exit 0 done; `pr checks`, `pr wait` and `run wait`: 0 passed, 8 not finished, 1 anything else; 1 an error, 2 a wrong call.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { labelCreate, labelDelete, labelList, releaseCreate, releaseList, releaseView, repoCreate, repoDelete, repoEdit, repoView, rulesetCreate, rulesetDelete, rulesetList, rulesetView, search, secretDelete, secretList, secretSet, variableDelete, variableList, variableSet } from "./admin.mjs";
+import { prAttach } from "./attach.mjs";
 import { prChecks, prWait, runWait } from "./checks.mjs";
+import { prDequeue, prGuard, prQueue } from "./guard.mjs";
 import { comment, issueClose, issueComments, issueCreate, issueEdit, issueList, issueView } from "./issues.mjs";
 import { prClose, prCreate, prDiff, prEdit, prFiles, prList, prMerge, prReady, prReply, prResolve, prReview, prReviews, prUpdateBranch, prView } from "./pulls.mjs";
 import { runAnnotations, runCancel, runList, runLogs, runRerun, runStart, runView } from "./runs.mjs";
@@ -46,7 +49,11 @@ export const commands = {
 		ready: { about: "takes a draft into review; --undo makes it a draft again", number: true, options: { undo: "flag" }, run: prReady },
 		close: { about: "closes without merging", number: true, options: { comment: "text", "delete-branch": "flag" }, run: prClose },
 		"update-branch": { about: "merges the base into the branch on GitHub", number: true, options: { "match-head": "text!" }, run: prUpdateBranch },
-		merge: { about: "merges exactly the commit --match-head; a branch that moved is refused as conflict. --auto merges when the checks are done", number: true, options: { "match-head": "text!", method: ["merge", "squash", "rebase"], subject: "text", body: "text", auto: "flag", "delete-branch": "flag" }, run: prMerge },
+		merge: { about: "merges exactly the commit --match-head; a branch that moved is refused as conflict. --auto merges when the checks are done. A frozen repository (MERGE_FREEZE) refuses, unless --override-guard gives the reason, which is posted on the pull request", number: true, options: { "match-head": "text!", method: ["merge", "squash", "rebase"], subject: "text", body: "text", auto: "flag", "delete-branch": "flag", "override-guard": "text" }, run: prMerge },
+		guard: { about: "whether the merge guard lets it through: the MERGE_FREEZE variable and a merge-guard status on the head", number: true, run: prGuard },
+		queue: { about: "puts it into the merge queue at exactly --match-head; the merge guard holds here too", number: true, options: { "match-head": "text!", "override-guard": "text" }, run: prQueue },
+		dequeue: { about: "takes it out of the merge queue", number: true, run: prDequeue },
+		attach: { about: "pictures as evidence: one commit on refs/pr-assets/<number> (no branch), Markdown with their addresses. --file up to 10 PNG, JPEG, GIF or WebP, 10 MiB each, 25 MiB together; --alt for each; --append-to-body", number: true, options: { file: "list", alt: "list", ref: "text", "append-to-body": "flag" }, run: prAttach },
 		reviews: { about: "reviews and the threads on lines; --unresolved leaves only the open threads", number: true, options: { unresolved: "flag" }, run: prReviews },
 		review: { about: "gives a review; --comments is a JSON list of {path, line, body, startLine?, side?}", number: true, options: { event: ["!", "approve", "request_changes", "comment"], body: "text", comments: "json" }, run: prReview },
 		reply: { about: "answers in a thread of `pr reviews`", options: { thread: "text!", body: "text!" }, run: prReply },
@@ -70,6 +77,44 @@ export const commands = {
 		rerun: { about: "runs it again; --failed only the failed jobs", number: true, options: { failed: "flag" }, run: runRerun },
 		cancel: { about: "stops a run", number: true, run: runCancel },
 		start: { about: "starts a workflow that allows it by hand; --input name=value", options: { workflow: "text!", ref: "text", input: "list" }, run: runStart },
+	},
+	repo: {
+		view: { about: "visibility, default branch, merge settings, topics", run: repoView },
+		create: { about: "makes one, private unless --visibility says otherwise; --org for an organization", options: { name: "text!", org: "text", visibility: ["private", "public", "internal"], description: "text", homepage: "text", "auto-init": "flag" }, run: repoCreate },
+		edit: { about: "changes settings: description, homepage, visibility, default branch, merge ways, auto merge, branch deletion, topics", options: { description: "text", homepage: "text", visibility: ["private", "public", "internal"], "default-branch": "text", "allow-merge": "list", "deny-merge": "list", "auto-merge": ["on", "off"], "delete-branch": "flag", "keep-branch": "flag", topics: "list" }, run: repoEdit },
+		delete: { about: "deletes it for good; --confirm repeats owner/name", options: { confirm: "text!" }, run: repoDelete },
+	},
+	label: {
+		list: { about: "the labels of the repository", options: { limit: "number" }, run: labelList },
+		create: { about: "a new label; --color six hex digits", options: { name: "text!", color: "text", description: "text" }, run: labelCreate },
+		delete: { about: "removes a label from the repository and from everything that had it", options: { name: "text!" }, run: labelDelete },
+	},
+	release: {
+		list: { about: "releases, latest first", options: { limit: "number" }, run: releaseList },
+		view: { about: "one release by tag, or latest", word: "tag", run: releaseView },
+		create: { about: "publishes a release; --draft keeps it hidden", options: { tag: "text!", title: "text", notes: "text", target: "text", draft: "flag", prerelease: "flag", "generate-notes": "flag" }, run: releaseCreate },
+	},
+	ruleset: {
+		list: { about: "the rulesets of the repository", run: rulesetList },
+		view: { about: "one ruleset with its rules, conditions and who may pass it", number: true, run: rulesetView },
+		create: { about: "a ruleset from --definition (JSON in the shape of GitHub's ruleset API, best from a file)", options: { definition: "json!" }, run: rulesetCreate },
+		delete: { about: "removes a ruleset", number: true, run: rulesetDelete },
+	},
+	search: {
+		repos: { about: "repositories", options: { query: "text!", limit: "number" }, run: (gh, args) => search(gh, { ...args, kind: "repos" }) },
+		issues: { about: "issues and pull requests", options: { query: "text!", limit: "number" }, run: (gh, args) => search(gh, { ...args, kind: "issues" }) },
+		code: { about: "code", options: { query: "text!", limit: "number" }, run: (gh, args) => search(gh, { ...args, kind: "code" }) },
+		commits: { about: "commits", options: { query: "text!", limit: "number" }, run: (gh, args) => search(gh, { ...args, kind: "commits" }) },
+	},
+	secret: {
+		list: { about: "names of the Actions secrets, never their values; --environment for one environment", options: { environment: "text" }, run: secretList },
+		set: { about: "sets one; the value only from --input <file, or - for stdin>, sealed here with the repository's key", options: { name: "text!", input: "text!", environment: "text" }, run: (gh, args) => secretSet(gh, args) },
+		delete: { about: "removes one", options: { name: "text!", environment: "text" }, run: secretDelete },
+	},
+	variable: {
+		list: { about: "Actions variables with their values", options: { environment: "text" }, run: variableList },
+		set: { about: "sets one; variables are not secret", options: { name: "text!", value: "text!", environment: "text" }, run: variableSet },
+		delete: { about: "removes one", options: { name: "text!", environment: "text" }, run: variableDelete },
 	},
 	api: {
 		rest: { about: "any path of the REST API; --paginate collects a list, --key names it inside the answer", word: "path", options: { method: ["GET", "POST", "PUT", "PATCH", "DELETE"], query: "list", body: "json", paginate: "flag", key: "text", limit: "number" }, run: apiRest },

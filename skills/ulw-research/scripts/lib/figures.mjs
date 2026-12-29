@@ -116,40 +116,73 @@ export function numbersIn(text) {
 const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 export const sameValue = (said, known) => said.readings.some((one) => known.readings.some((other) => close(one.value, other.value)));
 
-/** The value of a formula of numbers, + - * / and brackets, with the numbers it used. Throws on anything else. */
+// Fractions of BigInts, so that 0.1 + 0.2 is 0.3 and a long formula loses nothing on the way.
+const gcd = (a, b) => (b === 0n ? (a < 0n ? -a : a) : gcd(b, a % b));
+const fraction = (n, d = 1n) => {
+	if (d === 0n) throw new Error("the formula divides by zero");
+	const g = gcd(n, d) || 1n;
+	return d < 0n ? { n: -n / g, d: -d / g } : { n: n / g, d: d / g };
+};
+const exactly = {
+	"+": (a, b) => fraction(a.n * b.d + b.n * a.d, a.d * b.d),
+	"-": (a, b) => fraction(a.n * b.d - b.n * a.d, a.d * b.d),
+	"*": (a, b) => fraction(a.n * b.n, a.d * b.d),
+	"/": (a, b) => fraction(a.n * b.d, a.d * b.n),
+};
+
+/** Significant figures of a number as written: "0.0450" has 3, "1940" has 3, "1,940.0" has 5. */
+export function significant(text) {
+	const digits = text.replace(/,(?=\d{3}(?!\d))/g, "");
+	const [whole, part = ""] = digits.split(".");
+	const all = (whole + part).replace(/^0+/, "");
+	return part ? all.length : all.replace(/0+$/, "").length || 1;
+}
+
+/**
+ * The value of a formula of numbers, + - * / and brackets, calculated exactly, with the numbers it used and every sum or
+ * difference of two plain numbers (`pairs`), whose units have to agree. Throws on anything else.
+ */
 export function calculate(formula) {
 	const parts = String(formula).match(/\d+(?:[.,]\d+)*|[-+*/()]|[^\s\d]/g) ?? [];
 	const used = [];
+	const pairs = [];
+	const signs = new Set();
 	let at = 0;
 	const factor = () => {
 		const part = parts[at++];
-		if (part === "-") return -factor();
+		if (part === "-") {
+			const inner = factor();
+			return { value: fraction(-inner.value.n, inner.value.d) };
+		}
 		if (part === "(") {
 			const inner = sum();
 			if (parts[at++] !== ")") throw new Error("a bracket is not closed");
-			return inner;
+			return { value: inner.value };
 		}
 		if (part === undefined || !/^\d/.test(part)) throw new Error(part === undefined ? "the formula ends too early" : `"${part}" is no number; write only numbers, + - * / and brackets`);
-		const value = Number(part.replace(/,(?=\d{3}(?!\d))/g, ""));
-		if (Number.isNaN(value)) throw new Error(`"${part}" is no number; write a point for decimals`);
-		used.push({ text: part, readings: [{ value }] });
-		return value;
+		const plain = part.replace(/,(?=\d{3}(?!\d))/g, "");
+		if (!/^\d+(?:\.\d+)?$/.test(plain)) throw new Error(`"${part}" is no number; write a point for decimals`);
+		const [whole, decimals = ""] = plain.split(".");
+		const atom = { text: part, readings: [{ value: Number(plain) }] };
+		used.push(atom);
+		return { value: fraction(BigInt(whole + decimals), 10n ** BigInt(decimals.length)), atom };
 	};
-	const row = (next, signs) => () => {
-		let value = next();
-		while (signs.includes(parts[at])) {
+	const row = (next, allowed) => () => {
+		let left = next();
+		while (allowed.includes(parts[at])) {
 			const sign = parts[at++];
-			const other = next();
-			value = sign === "+" ? value + other : sign === "-" ? value - other : sign === "*" ? value * other : value / other;
+			const right = next();
+			signs.add(sign);
+			if ((sign === "+" || sign === "-") && left.atom && right.atom) pairs.push({ sign, left: left.atom, right: right.atom });
+			left = { value: exactly[sign](left.value, right.value) };
 		}
-		return value;
+		return left;
 	};
 	const product = row(factor, ["*", "/"]);
 	const sum = row(product, ["+", "-"]);
-	const value = sum();
+	const { value } = sum();
 	if (at < parts.length) throw new Error(`"${parts[at]}" is too much`);
-	if (!Number.isFinite(value)) throw new Error("the formula divides by zero");
-	return { value, used };
+	return { value: Number(value.n) / Number(value.d), exact: value, used, pairs, signs: [...signs] };
 }
 
 /** Whether the written number is the result, rounded to its last digit. "5,200" may also stand for 5,201: two of a hundred at most. */

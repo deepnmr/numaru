@@ -1,4 +1,5 @@
 // Pull requests: read, open, change, review and merge. Merging needs the commit that was verified.
+import { passGuard } from "./guard.mjs";
 import { comment, labels } from "./issues.mjs";
 import { GitHubError } from "./wire.mjs";
 
@@ -170,9 +171,10 @@ function wholeSha(option, sha) {
 	throw new GitHubError("usage", `${option} needs all 40 characters of the commit, not ${sha}`, "take headSha of `pr view`, or `git rev-parse HEAD` after your own push");
 }
 
-export async function prMerge(gh, { repo, number, matchHead, method, subject, body, auto, deleteBranch }) {
+export async function prMerge(gh, { repo, number, matchHead, method, subject, body, auto, deleteBranch, overrideGuard }) {
 	wholeSha("--match-head", matchHead);
 	const place = await gh.repo(repo);
+	const passed = await passGuard(gh, place, number, matchHead, overrideGuard);
 	const ways = await allowedWays(gh, place);
 	const way = method ?? ways[0];
 	if (!way || !ways.includes(way)) throw new GitHubError("conflict", `${place.full} does not merge by ${method ?? "any way this token can see"}`, `allowed: ${ways.join(", ") || "none"}`);
@@ -180,7 +182,7 @@ export async function prMerge(gh, { repo, number, matchHead, method, subject, bo
 	if (auto) {
 		try {
 			await gh.graphql("mutation Auto($id: ID!, $way: PullRequestMergeMethod!, $head: GitObjectID!, $subject: String, $body: String) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $way, expectedHeadOid: $head, commitHeadline: $subject, commitBody: $body }) { clientMutationId } }", { id: pull.id, way: way.toUpperCase(), head: matchHead, subject: subject ?? null, body: body ?? null });
-			return { repo: place.full, number, merged: false, autoMerge: true, method: way, ...(deleteBranch ? { branchNote: "the settings of the repository decide about the branch" } : {}) };
+			return { repo: place.full, number, merged: false, autoMerge: true, method: way, ...(deleteBranch ? { branchNote: "the settings of the repository decide about the branch" } : {}), ...(passed ? { guardPassed: passed } : {}) };
 		} catch (error) {
 			// What can be merged at once cannot wait for its checks; then it is merged now.
 			if (!/clean status/i.test(error.message)) throw error;
@@ -188,7 +190,7 @@ export async function prMerge(gh, { repo, number, matchHead, method, subject, bo
 	}
 	const result = await gh.rest("PUT", `repos/${place.full}/pulls/${number}/merge`, { body: { sha: matchHead, merge_method: way, commit_title: subject, commit_message: body } });
 	if (result.merged !== true) throw new GitHubError("conflict", result.message ?? "GitHub did not merge it", "read `pr view` and `pr checks`");
-	return { repo: place.full, number, merged: true, autoMerge: false, method: way, sha: result.sha, ...(deleteBranch ? await dropBranch(gh, place, pull) : {}) };
+	return { repo: place.full, number, merged: true, autoMerge: false, method: way, sha: result.sha, ...(passed ? { guardPassed: passed } : {}), ...(deleteBranch ? await dropBranch(gh, place, pull) : {}) };
 }
 
 export async function prUpdateBranch(gh, { repo, number, matchHead }) {

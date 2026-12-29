@@ -7,22 +7,29 @@ A program holds what can be compared letter by letter; people and helpers hold t
 ```
 node DIR/scripts/faithful.mjs keep TASK papers/a.md https://example.org/b     copies that later checks compare with: S1, S2, ...
 node DIR/scripts/faithful.mjs check TASK report.md                            numbers, dates and quotations against the copies
-node DIR/scripts/faithful.mjs read TASK report.md --by <helper> answer.txt    takes what the reader of section 4 found
+node DIR/scripts/faithful.mjs read TASK report.md --by <helper> answer.txt    takes what the first reader of section 4 found
+node DIR/scripts/faithful.mjs read TASK report.md --tier strong --by <helper> answer.txt    and the second one
 node DIR/scripts/faithful.mjs handover TASK report.md                         whether this file may go out
+node DIR/scripts/faithful.mjs polish TASK report.md edits.json                corrections of language, each on its own
 ```
 
 **Keep every source the moment you decide to use it**, before you write from it. A page that refuses or is drawn by a program: save it with the browser and keep the file. A PDF: `keep TASK a.pdf --text a.txt` with the text taken out of it. The output of a measurement: `keep TASK -- <command>`. Name sources in the report as `[S1]` in the sentence that rests on them; the numbers are the ones `keep` printed.
 
-## 1. Settle four things in `brief.md`
+## 1. Settle seven things in `brief.md`
 
-Under `## Faithful to`, one line each, with where the answer comes from (request, user, default). Infer first. Ask only if the request leaves a line open and the answer would change the report, all open lines in one `ask` with your default first, and start collecting meanwhile. Nobody answers: the default holds, and the report names it.
+Under `## Faithful to`, one line each: `<line>: <value> (<origin>)`, the origin being `request`, `user`, `default` or `pending`. Infer first. Only the first four may be asked, each only when its "Ask when" holds and the answer would change the report: all of them in one `ask`, at most four questions, your default first, and start collecting meanwhile. Write the default with `(pending)` until the answer comes; nobody answers: the default holds as `(default)`, and the report names it. The last three are never asked.
 
 | Line | Default | Ask when |
 |---|---|---|
 | `as of`: the date, version or release the facts hold for | today, with the date written out | the subject has versions, prices, laws or rankings and nothing names one |
 | `sources allowed` | any; numbers, law, money, dates and causes need a primary source | "official only" or "only these files" meets a question they cannot answer. "Only these" is a limit; files named without "only" are a start |
 | `own calculations` | allowed and marked as such | the request wants comparisons and also "only their numbers" |
-| `read against the sources` (section 4) | yes; no for a quick answer in the chat | "quick" stands beside something where an error is dear |
+| `read against the sources` (section 4): `yes` or `no` | yes; no for a quick answer in the chat | "quick" stands beside something where an error is dear |
+| `languages`: of the report, of the sources, and whether a quotation keeps its language | the user's language; quotations stay in the source's language, with a translation beside them when it differs | never |
+| `identifier classes`: what must stay letter for letter (version strings, package names, commit ids, article numbers) | what the subject has; `none` | never |
+| `fallback`: what a sentence becomes that fails its reading twice, `quote` or `omit` | `quote` | never |
+
+`check`, `read` and `handover` refuse with "NOT SETTLED" and write nothing while a line is missing, `pending`, or a second block stands in the brief; `keep` never waits. So collecting goes on while a question is open, and a pending line is asked once more, waiting for the answer, when the report is to be checked.
 
 ## 2. What a helper hands back
 
@@ -69,11 +76,16 @@ Every number no source states goes into `TASK/figures.json`, once, before `check
  {"value": "130 litres", "kind": "assumed", "why": "use without the filter, S2"}]
 ```
 
-What `check` finds is repaired in the report. A number goes into `figures.json` because you calculated, chose or counted it, never to silence the check.
+`check` calculates exactly, in fractions. It also refuses a sum or difference of numbers whose sources give them different units, a difference of two percentages written as `%` (it is `pp` or `%p`), and a product or quotient written with more significant figures than its least exact factor (counted numbers and the constants of time and percent are exact). What `check` finds is repaired in the report. A number goes into `figures.json` because you calculated, chose or counted it, never to silence the check.
 
 ## 4. Read every sentence against its source
 
-After `check` is in order. It has written `TASK/reading.md`: every sentence with a number, where the sources lie, and how to answer. The writer does not see these faults, so a `task` helper that did not write gets that file and nothing else ("Read TASK/reading.md and answer as it says"). Save its answer unchanged and hand it to `read`. For a long report share the numbers among several helpers. What it looks for:
+After `check` is in order. It has written `TASK/reading.md`: every sentence with a number, where the sources lie, and how to answer. The writer does not see these faults, so the reading is done by `task` helpers that did not write, each given that file and nothing else ("Read TASK/reading.md and answer as it says"), in two steps:
+
+1. A cheap reader (`category: "quick"`) reads all of `reading.md`. Save its answer unchanged and hand it to `read`. For a long report share the numbers among several helpers.
+2. What it flagged, `read` writes to `TASK/reading-strong.md`. A strong reader (`category: "deep"`) that saw neither the report nor the first answers reads that file alone; hand its answer to `read --tier strong`.
+
+A drift both name, of the same kind, is repaired before anything goes out. A drift only one of them names is a warning: it does not stop the report, and the closing names it. What they look for:
 
 | Drift | Source | Report |
 |---|---|---|
@@ -87,11 +99,11 @@ After `check` is in order. It has written `TASK/reading.md`: every sentence with
 | better evidence than it is | one user's post | users report |
 | number smoothed | 3.1 to 19.7 | 5 to 20 |
 
-Shortening and translating are fine as long as none of this happens. Read headings, the summary at the top and the closing advice too: most drift is there, not in the details. `read` also names limits of a source that the report leaves out: put them in. Repair by writing the sentence again from the quote, never by adding "possibly" to your own, then `check` again: the new `reading.md` holds only the changed sentences, and those are read once more. A sentence that fails twice becomes the quote itself, or goes. Without a helper do it yourself, source open, one sentence at a time, and say that the writer checked it.
+Shortening and translating are fine as long as none of this happens. Read headings, the summary at the top and the closing advice too: most drift is there, not in the details. `read` also names limits of a source that the report leaves out: put them in. Repair by writing the sentence again from the quote, never by adding "possibly" to your own, then `check` again: the new `reading.md` holds only the changed sentences, and those are read once more. A sentence that fails twice becomes the quote itself (`fallback: quote`) or goes (`fallback: omit`). Without helpers do both readings yourself, source open, one sentence at a time, and say that the writer checked it.
 
 ## 5. Language last
 
-A correction of style changes words, not facts: list each as before, after and reason. Refuse one that touches a number, a unit, a name, a link or a word of doubt. If more than half of the text would change, it is a new text: section 4 again.
+A correction of style changes words, not facts. The proofreader is a `task` helper that only reads: it gets the finished text and returns `edits.json`, a list of `{"before", "after", "reason"}` where `before` is copied exactly from the text. It never edits the file. `polish TASK report.md edits.json` tries each edit on its own and writes `report.polished.md`: it refuses an edit that touches a number, date, unit, name, link, source mark, quotation or word of doubt, or whose `before` does not stand exactly once, and leaves that place as it was. Give the refused ones back to the same helper with their reasons; never put one in by hand. Then `check` the polished file: its changed sentences are unread until they are read again (section 4). If more than half of the words would change, it is a new text: section 4 again for all of it. The polished file is the one handed over.
 
 ## 6. Hand over
 
@@ -99,5 +111,5 @@ A correction of style changes words, not facts: list each as before, after and r
 - What rebuilds something visible is set beside the original, same moment and same view, and both are looked at.
 - `handover` comes last, on the very file you deliver. It checks again, wants every sentence read, and notes the hash; after any change, by whatever tool, run it again. A PDF or a slide: `handover TASK report.pdf --from report.html`. A quick answer that was not read: `--unread "<why>"`, and the user hears it. Exit code 1 means the file does not go out.
 - The program does not see a right number in a wrong sentence, numbers written as words, or what a chart draws. That is the reader's part, and `/visualize` holds charts.
-- Stop repairing after three rounds, or when two rounds bring nothing. A wrong number, a quote that is not in its source or a drift you know of is not delivered: take the sentence out and list it under "Open".
-- Close with: sources read and how many are primary, risky claims passed of all, what stayed open, orders found in pages, and which of these checks did not run.
+- Stop repairing after three rounds, when two rounds bring nothing, or after 15 minutes of repairing, whichever comes first. A wrong number, a quote that is not in its source or a drift you know of is not delivered: take the sentence out and list it under "Open".
+- Close with: sources read and how many are primary, risky claims passed of all, what stayed open, the warnings of the reading, orders found in pages, and which of these checks did not run.

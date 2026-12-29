@@ -79,10 +79,10 @@ export interface ReportInput {
   request_kind?: RequestKind | undefined;
 }
 /** What the session made of an answer. `reason` says why it did not take it. */
-export type HandOver = { taken: true } | { taken: false; reason: "closed" | "already_resolved" | "unreadable" };
+export type HandOver = { taken: true } | { taken: false; reason: "closed" | "already_resolved" | "unreadable" | "sender_not_allowed" };
 export interface RelayPorts {
   /** Gives an answer to the session that asked. Throws when the session cannot be reached. */
-  hand(session: string, answer: { request_id: string; kind: RequestKind | null; text: string; author: Author | null }): Promise<HandOver>;
+  hand(session: string, answer: { request_id: string; kind: RequestKind | null; text: string; author: Author | null; via: "binding" }): Promise<HandOver>;
   send(request: SendRequest): Promise<Sent>;
 }
 
@@ -112,6 +112,9 @@ const oneOf = <T extends string>(name: string, value: string, allowed: readonly 
   if (!(allowed as readonly string[]).includes(value)) throw new Refusal("invalid_arguments", `${name} must be one of: ${allowed.join(", ")}.`);
   return value as T;
 };
+
+/** Why an answer other than no to a question about permission was not handed on. */
+export const notAllowed = "Only the person may approve a question about permission; a chat or another program can only refuse it. Nothing was sent.";
 
 const yes = ["yes", "y", "true"];
 const no = ["no", "n", "false"];
@@ -424,7 +427,7 @@ export function createRelay(store: Store, ports: RelayPorts) {
       const reopen = () => insist((tx) => mark(tx, "question = 'pending', handover = NULL, answer = NULL, answered_at = NULL, answered_by = NULL"));
       let result: HandOver;
       try {
-        result = await ports.hand(session, { request_id: taken.request, kind: taken.kind, text: body, author });
+        result = await ports.hand(session, { request_id: taken.request, kind: taken.kind, text: body, author, via: "binding" });
       } catch (error) {
         await reopen();
         return fail("host_unavailable", `The session that asked could not be reached: ${error instanceof Error ? error.message : String(error)}`, { session });
@@ -440,6 +443,10 @@ export function createRelay(store: Store, ports: RelayPorts) {
       if (result.reason === "unreadable") {
         await reopen();
         return fail("invalid_arguments", "The session cannot read this answer.", { session }, "Answer again in the form the question asks for.");
+      }
+      if (result.reason === "sender_not_allowed") {
+        await reopen();
+        return fail("sender_not_allowed", notAllowed, { session, request_id: taken.request });
       }
       if (taken.earlier) {
         const { answer, at: when, by } = taken.earlier;

@@ -12,7 +12,7 @@ import * as limits from "./limits.ts";
 
 export type Mode = "auto" | "steer" | "follow_up";
 export type State = "queued" | "admitting" | "admitted" | "applied" | "refused";
-export type Reason = "not_steerable" | "turn_conflict" | "expired" | "binding_closed";
+export type Reason = "not_steerable" | "turn_conflict" | "expired" | "binding_closed" | "superseded" | "target_closed" | "retracted";
 /** The person behind a chat message, as the connecting program vouches for them. */
 export interface Author {
   platform_user_id: string;
@@ -20,9 +20,9 @@ export interface Author {
   user_id?: string;
 }
 export type Origin =
-  /** `opened`: the session was made for this message by the one that sent it. */
-  | { session: string; opened?: true }
-  | { platform: string; account: string; chat: string; thread: string; message: string; author?: Author };
+  /** `opened`: the session was made for this message by the one that sent it. `project`: what the sender works on. */
+  | { session: string; opened?: true; project?: string }
+  | { platform: string; account: string; chat: string; thread: string; message: string; author?: Author; project?: string };
 export interface Message {
   id: string;
   target: string;
@@ -49,7 +49,7 @@ export interface Sender {
   principal: string;
   /** Key of the rate limit when it differs from the principal: every person in a chat has a budget of their own. */
   bucket?: string;
-  /** Place in the graph that finds circles. */
+  /** The session that sends, or the principal of anybody else. */
   node: string;
   actor: string;
   origin: Origin;
@@ -65,6 +65,8 @@ export interface SendRequest {
   mode: Mode;
   expected_turn?: number | undefined;
   key: string;
+  /** A newer message under the same key takes the place of one that still waits. */
+  collapse_key?: string | undefined;
 }
 export type Sent = Outcome<{
   thread_id: string;
@@ -73,6 +75,8 @@ export type Sent = Outcome<{
   delivery: { kind: "started" | "steered"; turn_id: string } | { kind: "queued" | "queued_offline"; queue_position: number };
   effective_mode: Mode;
   deduplicated: boolean;
+  /** The session already holds the sender's earlier message under the same collapse_key; this text was not delivered. */
+  collapsed?: true;
 }>;
 
 export const openStates = "('queued','admitting','admitted')";
@@ -95,19 +99,22 @@ export function fingerprint(value: unknown): string {
         : part;
   return createHash("sha256").update(JSON.stringify(plain(value))).digest("hex");
 }
-export const sendArguments = (request: Pick<SendRequest, "target" | "body" | "mode" | "expected_turn">, binding: Sender["binding"], author: Author | undefined): string =>
-  fingerprint({ target: request.target, body: request.body, mode: request.mode, turn: request.expected_turn, binding, author });
+export const sendArguments = (request: Pick<SendRequest, "target" | "body" | "mode" | "expected_turn" | "collapse_key">, binding: Sender["binding"], author: Author | undefined): string =>
+  fingerprint({ target: request.target, body: request.body, mode: request.mode, turn: request.expected_turn, binding, author, collapse: request.collapse_key });
 
-const refusals: Record<Reason, [Code, string]> = {
+const refusals: Record<Reason, [Code, string, string?]> = {
   not_steerable: ["not_steerable", "The session has no running turn that could be steered."],
   turn_conflict: ["turn_conflict", "The session is no longer in the turn this message was meant for."],
-  expired: ["not_resumable", "The session did not take the message within a day."],
+  expired: ["not_resumable", "The session did not take the message within a day.", "Send it again if it still matters."],
   binding_closed: ["binding_inactive", "The binding was moved or closed before the session took the message."],
+  superseded: ["not_resumable", "A newer message of the same sender with the same collapse_key took its place before the session read it.", "Nothing to do."],
+  target_closed: ["not_resumable", "The session was closed before it read the message.", "Send it again if it still matters: a later message reaches the session at its next start."],
+  retracted: ["not_resumable", "Its sender withdrew the message before the session read it.", "Nothing to do."],
 };
 export function sentResult(tx: Tx, message: Message, offline: boolean, deduplicated = false): Sent {
   if (message.state === "refused") {
-    const [code, words] = refusals[message.reason as Reason];
-    return fail(code, words, { delivery_id: message.id });
+    const [code, words, action] = refusals[message.reason as Reason];
+    return fail(code, words, { delivery_id: message.id }, action);
   }
   const taken = (message.state === "admitted" || message.state === "applied") && (message.outcome === "started" || message.outcome === "steered");
   return {
@@ -164,42 +171,22 @@ export function repeatedEvent(store: Store, tx: Tx, principal: string, key: stri
   return repeated(store, tx, receipt, principal, key, receipt.args);
 }
 
-/** Follows the links of a chain. */
-function leads(tx: Tx, chain: string, from: string, to: string): boolean {
-  const links = tx.all("SELECT source, target FROM links WHERE chain = ?", chain);
-  const seen = new Set([from]);
-  for (const place of seen) {
-    if (place === to) return true;
-    for (const link of links) if (link.source === place) seen.add(String(link.target));
-  }
-  return false;
-}
 function placeInChain(tx: Tx, { sender, target }: SendRequest, now: number): { chain: string; hop: number } {
   if (target === sender.node) throw new Refusal("loop_detected", "A session cannot send to itself.", { guard: "self_send" });
-  if (sender.cause === undefined) {
+  const fresh = (hop: number) => {
     const chain = `chain-${randomUUID()}`;
     tx.run("INSERT INTO chains (id, expires_at) VALUES (?, ?)", chain, now + limits.chainLifeMs);
-    return { chain, hop: 1 };
-  }
+    return { chain, hop };
+  };
+  if (sender.cause === undefined) return fresh(1);
   const cause = findMessage(tx, sender.cause);
   if (!cause || cause.target !== sender.node || cause.state === "queued" || cause.state === "refused")
     throw new Refusal("invalid_arguments", "The message this one follows from never reached the sender.", { guard: "unknown_cause" });
-  const { chain } = cause;
-  const hop = cause.hop + 1;
-  if ((number(tx.one("SELECT expires_at FROM chains WHERE id = ?", chain)?.expires_at) ?? 0) <= now)
-    throw new Refusal("loop_detected", "This exchange began more than a week ago and is closed.", { guard: "chain_expired" });
-  if (hop > limits.maxHops) throw new Refusal("loop_detected", `The message would be passed on for the ${hop}th time; ${limits.maxHops} is the limit.`, { guard: "hop_limit" });
-  if (Number(tx.one("SELECT count(*) AS n FROM messages WHERE chain = ? AND state <> 'refused'", chain)?.n) >= limits.maxChainMessages)
-    throw new Refusal("loop_detected", `This exchange already holds ${limits.maxChainMessages} messages.`, { guard: "chain_budget" });
-  if (leads(tx, chain, target, sender.node)) throw new Refusal("loop_detected", "The receiver is where this exchange came from.", { guard: "cycle" });
-  return { chain, hop };
+  // Sessions may answer each other as long as they like. A chain older than a week goes on under a new one, still counting.
+  const alive = (number(tx.one("SELECT expires_at FROM chains WHERE id = ?", cause.chain)?.expires_at) ?? 0) > now;
+  return alive ? { chain: cause.chain, hop: cause.hop + 1 } : fresh(cause.hop + 1);
 }
 function spend(tx: Tx, { sender, target }: SendRequest, now: number): void {
-  if (sender.turn !== undefined) {
-    const reached = tx.all("SELECT DISTINCT target FROM messages WHERE sender = ? AND sender_turn = ? AND state <> 'refused'", sender.principal, sender.turn).map((row) => row.target);
-    if (!reached.includes(target) && reached.length >= limits.maxTargetsPerTurn)
-      throw new Refusal("overloaded", `One turn may write to at most ${limits.maxTargetsPerTurn} sessions.`, { budget: "fanout" });
-  }
   const bucket = sender.bucket ?? sender.principal;
   const held = tx.one("SELECT tokens, at FROM buckets WHERE sender = ? AND target = ?", bucket, target);
   const tokens = held ? Math.min(limits.bucketSize, Number(held.tokens) + Math.max(0, now - Number(held.at)) / limits.bucketRefillMs) : limits.bucketSize;
@@ -225,6 +212,25 @@ async function deadHolders(store: Store, target: string, now: number): Promise<s
   return dead;
 }
 
+/**
+ * One collapse_key leaves at most one message of a sender that has not reached the session: a newer one replaces what still
+ * waits, and is itself left out when the session has already taken the earlier one, which cannot be taken back.
+ */
+function collapse(tx: Tx, { sender, target, collapse_key }: SendRequest, now: number): Message | undefined {
+  if (collapse_key === undefined) return undefined;
+  const earlier = tx.all(`SELECT * FROM messages WHERE target = ? AND sender = ? AND collapse_key = ? AND state IN ${openStates} ORDER BY seq`, target, sender.principal, collapse_key).map(fromRow);
+  const taken = earlier.find((message) => message.state !== "queued");
+  if (taken) return taken;
+  for (const { id } of earlier) withdraw(tx, id, "superseded", now);
+  return undefined;
+}
+/** Refuses a message that still waits. A repeated call of its send learns that, not the queue position it was first told. */
+function withdraw(tx: Tx, id: string, reason: Reason, now: number, states = "('queued')"): boolean {
+  if (tx.run(`UPDATE messages SET state = 'refused', reason = ?, changed_at = ? WHERE id = ? AND state IN ${states}`, reason, now, id) === 0) return false;
+  tx.run("UPDATE receipts SET state = 'done', result = ? WHERE operation = 'send' AND message = ?", JSON.stringify(sentResult(tx, findMessage(tx, id)!, false, true)), id);
+  return true;
+}
+
 /** Writes a message with its receipt and spends the budgets, all or nothing. A repeated call gets the answer of the first. */
 export async function enqueue(store: Store, request: SendRequest): Promise<{ fresh: string } | { settled: Sent }> {
   const { sender, target, body, mode, key } = request;
@@ -245,22 +251,34 @@ export async function enqueue(store: Store, request: SendRequest): Promise<{ fre
       if (end !== null) expires = Math.min(expires, end);
     }
     expire(tx, now, target);
+    const holding = collapse(tx, request, now);
+    if (holding) {
+      const result = sentResult(tx, holding, false, true);
+      const answer = result.kind === "ok" ? { ...result, collapsed: true as const } : result;
+      tx.run(
+        "INSERT INTO receipts (principal, operation, key, args, state, instance, message, result, expires_at) VALUES (?, 'send', ?, ?, 'done', ?, ?, ?, ?)",
+        ...[sender.principal, key, args, store.instance, holding.id, JSON.stringify(answer), now + limits.keepMs],
+      );
+      return { settled: answer };
+    }
+    // Steering has room of its own, so that what waits for the end of a turn never keeps a steer out.
+    const lane = mode === "steer" ? { messages: limits.steerMessages, bytes: limits.steerBytes, filter: "mode = 'steer'" } : { messages: limits.backlogMessages, bytes: limits.backlogBytes, filter: "mode <> 'steer'" };
     const load = tx.one(
-      `SELECT count(*) AS n, coalesce(sum(bytes), 0) AS size FROM messages WHERE target = ? AND state IN ${openStates} AND NOT (expires_at <= ? AND coalesce(claimed_by, '') IN (${dead.map(() => "?").join(",")}))`,
+      `SELECT count(*) AS n, coalesce(sum(bytes), 0) AS size FROM messages WHERE target = ? AND ${lane.filter} AND state IN ${openStates} AND NOT (expires_at <= ? AND coalesce(claimed_by, '') IN (${dead.map(() => "?").join(",")}))`,
       ...[target, now, ...dead],
     );
-    if (Number(load?.n) >= limits.backlogMessages || Number(load?.size) + bytes > limits.backlogBytes)
-      throw new Refusal("queue_full", "Too much is already waiting for this session.", { max_messages: limits.backlogMessages, max_bytes: limits.backlogBytes });
+    const held = Number(load?.n);
+    if (held >= lane.messages || (held > 0 && Number(load?.size) + bytes > lane.bytes))
+      throw new Refusal("queue_full", "Too much is already waiting for this session.", { lane: mode === "steer" ? "steer" : "follow_up", max_messages: lane.messages, max_bytes: lane.bytes });
     const { chain, hop } = placeInChain(tx, request, now);
     spend(tx, request, now);
-    tx.run("INSERT OR IGNORE INTO links (chain, source, target) VALUES (?, ?, ?)", chain, sender.node, target);
     const seq = Number(tx.one("INSERT INTO sessions (id, last_seq) VALUES (?, 1) ON CONFLICT DO UPDATE SET last_seq = last_seq + 1 RETURNING last_seq", target)?.last_seq);
     const id = randomUUID();
     tx.run(
-      `INSERT INTO messages (id, target, seq, sender, sender_turn, actor, origin, chain, hop, body, bytes, mode, expected_turn, state, binding, binding_revision, created_at, changed_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, target, seq, sender, sender_turn, actor, origin, chain, hop, body, bytes, mode, expected_turn, state, binding, binding_revision, created_at, changed_at, expires_at, collapse_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
       ...[id, target, seq, sender.principal, sender.turn ?? null, sender.actor, JSON.stringify(sender.origin), chain, hop, body, bytes, mode, request.expected_turn ?? null],
-      ...[sender.binding?.id ?? null, sender.binding?.revision ?? null, now, now, expires],
+      ...[sender.binding?.id ?? null, sender.binding?.revision ?? null, now, now, expires, request.collapse_key ?? null],
     );
     tx.run("INSERT INTO receipts (principal, operation, key, args, state, instance, message, expires_at) VALUES (?, 'send', ?, ?, 'begun', ?, ?, ?)", sender.principal, key, args, store.instance, id, now + limits.keepMs);
     sweep(store, tx);
@@ -420,6 +438,25 @@ export const admitted = (store: Store, id: string, self: Holder, outcome: "start
   store.write((tx) => tx.run("UPDATE messages SET state = 'admitted', outcome = ?, turn = ?, changed_at = ? WHERE id = ? AND state = 'admitting' AND claimed_by = ?", outcome, turn, store.now(), id, JSON.stringify(self)));
 export const refuse = (store: Store, id: string, reason: Reason): Promise<number> =>
   store.write((tx) => tx.run("UPDATE messages SET state = 'refused', reason = ?, changed_at = ? WHERE id = ? AND state = 'queued'", reason, store.now(), id));
+
+/** What became of a message that its sender wants back. Only one of the receiver's claim and this takes a waiting one. */
+export const retract = (store: Store, id: string): Promise<boolean> => store.write((tx) => withdraw(tx, id, "retracted", store.now()));
+/**
+ * Messages of a session that its conversation does not hold yet. `handed`: also those given to the engine already, which
+ * the conversation takes in during the running turn.
+ */
+export const unread = (store: Store, target: string, read: ReadonlySet<string>, handed: boolean): Promise<string[]> =>
+  store.read((tx) =>
+    tx
+      .all(`SELECT id FROM messages WHERE target = ? AND state IN ${handed ? openStates : "('queued','admitting')"} AND NOT (state = 'queued' AND expires_at <= ?) ORDER BY seq`, target, store.now())
+      .map((row) => String(row.id))
+      .filter((id) => !read.has(id)),
+  );
+/** Refuses messages of a session that is being closed, those taken already included. Answers the ids it refused. */
+export const dropFor = (store: Store, target: string, ids: readonly string[]): Promise<string[]> =>
+  store.write((tx) =>
+    ids.filter((id) => findMessage(tx, id)?.target === target && withdraw(tx, id, "target_closed", store.now(), openStates)),
+  );
 
 const nextSweep = new WeakMap<Store, number>();
 /** Removes what nobody can ask for any more, a bounded number of rows at a time, inside a change that happens anyway. */

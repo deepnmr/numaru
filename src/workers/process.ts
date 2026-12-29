@@ -48,7 +48,7 @@ const textOf = (content: unknown): string =>
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 export const startWorker: StartWorker = (options) => {
-  const { command, args, env } = launchInvocation("off", process.argv, inheritedFlags());
+  const { command, args, env } = launchInvocation("off", process.argv, inheritedFlags(process.argv, options.cwd));
   const child = spawn(
     command,
     [

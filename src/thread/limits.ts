@@ -10,14 +10,15 @@ export const sendLockWaitMs = 5 * second;
 /** Pause before a change that ran into the lock limit is tried again in the background. */
 export const lockRetryMs = 5 * second;
 
-export const maxHops = 4;
-export const maxChainMessages = 64;
+/** A chain is only bookkeeping: there is no limit on its hops, its messages or the sessions one turn reaches. */
 export const chainLifeMs = 7 * day;
-export const maxTargetsPerTurn = 16;
 export const bucketSize = 8;
 export const bucketRefillMs = 5 * second;
 export const backlogMessages = 128;
 export const backlogBytes = 1024 * 1024;
+/** Room of the steering messages of a session, apart from the rest. */
+export const steerMessages = 16;
+export const steerBytes = 256 * 1024;
 export const messageLifeMs = day;
 /** How often an open session renews the messages it holds back. */
 export const keepWaitingMs = messageLifeMs / 2;
@@ -59,6 +60,10 @@ export const settleWaitMs = 250;
 export const draftLookMs = 300;
 /** Time between sending a text and the turn it begins. */
 export const submitMs = 1500;
+
+/** How long a graceful close waits for the running turn by default, and at most. */
+export const closeWaitMs = 30 * second;
+export const closeMostMs = 600 * second;
 
 export const hostIdleMs = 15 * 60 * second;
 export const hostStartMs = 60 * second;

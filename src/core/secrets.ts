@@ -129,3 +129,10 @@ const environment = /\b([A-Z][A-Z0-9_]*)=([^\s'"]+)/g;
 /** Hides the values of environment variables whose name speaks of a credential. */
 export const maskEnvironment = (text: string): string =>
   text.replace(environment, (all, name: string) => (/API_KEY|SECRET|TOKEN|PASSWORD|AUTH/.test(name.slice(1)) ? `${name}=[masked:environment]` : all));
+
+/**
+ * Shorter keys of the same vendors than the rules above accept. Only for text that an advisor reads and nobody keeps,
+ * where masking a word too many costs nothing.
+ */
+const shortKeys = /\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,})/g;
+export const maskShortKeys = (text: string): string => text.replace(shortKeys, "[masked:key]");

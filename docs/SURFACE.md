@@ -31,11 +31,14 @@
 | `image_generate` | Generate images through opencodex and save PNG files. |
 | `memory` | Save, read, list, search or delete durable notes, and edit the other files of your memory. Every change is committed. |
 | `monitor` | Watch matching command lines or a file change, list watches, or stop one by id. |
+| `remote_read` | Works only for read-only helpers, whose instructions explain it. Any other call is refused. |
 | `session_done` | Claim completion with a result inside an opened session. |
+| `session_export` | Write this session's conversation to .numaru/exports/ as HTML or Markdown, secrets masked, and return the path. |
 | `session_history` | List, read or search this product's stored sessions. Tool results are summarized and secrets masked. Damaged records or records whose workspace cannot be verified may be omitted. |
 | `session_list` * | List the runs started with session_open and their states. The sessions the user has open are in thread_list (tool_search). |
 | `session_open` * | Run one request in a separate process inside upper.sessionRoots and be told its result. It ends with its answer and cannot be talked to; for a session to talk with, find thread_create with tool_search. |
 | `session_result` * | Read the result of a run started with session_open. |
+| `settings` | Read numaru's settings without changing them: status (file, changed values, problems), explain one dotted key, check the file or proposed edits against the schema (nothing is written), the model swaps of this session, and the size of the prompt. |
 | `task` | Delegate independent tasks; results follow request order. Read-only helpers run together and workers wait until they finish. While a read-only helper runs, these are blocked until you wait or cancel it with task_cancel: write, edit, bash commands that do more than read, bg_run, bg_input, monitor commands, task_merge, memory changes, workflow start/retry/amend/send, team_create, session_open, thread_create, thread_handoff, image and html_render output, browser actions other than snapshot and status, and tools of other extensions or MCP servers. Reading, todo, ask, evidence, goals, threads and tool_search go on. |
 | `task_cancel` | task cancel by id or name. |
 | `task_create` | Add a piece of work to the shared list of a team, open for a member to take. This starts nobody; helpers are started with task or team_create. |
@@ -50,9 +53,10 @@
 | `thread_answer` * | Hand the answer somebody gave in the chat to the session that asked. For the program that carries it. |
 | `thread_bind` * | Attach a chat outside to a session: what people write there reaches the session, its reports go there. A program of the user carries the texts. |
 | `thread_bindings` * | List which chats are attached to which sessions, with their revisions. |
+| `thread_close` * | Close a session without a terminal, by default this one. One with messages it has not read is refused, naming them; force closes it anyway and lists them in dropped_deliveries. graceful lets the running turn end first. |
 | `thread_create` * | Open another session beside this one. It has no terminal, outlives yours, and starts on prompt; more goes through thread_send. For a part of your own work use task instead. |
 | `thread_handoff` * | Pass the present work on to a session that knows about it. With match fuzzy a name that is only close is enough, when one session is clearly the closest. |
-| `thread_interrupt` * | Stop the running turn of another session. An idle one stays as it is. |
+| `thread_interrupt` * | Stop the running turn of another session and the background commands, tasks and helpers that turn started; background lists them. An idle one stays as it is. |
 | `thread_list` * | List the user's open nmr sessions with id, name, state, model and turn. These are separate conversations, not helpers of yours; for those use task. |
 | `thread_outbox` * | Read the reports that wait to be posted to a chat. For the program that carries them. |
 | `thread_outbox_ack` * | Mark reports up to a row as posted. For the program that carries them, after posting. |
@@ -60,6 +64,7 @@
 | `thread_rebind` * | Move a chat to another session. Messages still waiting for the old one are refused. |
 | `thread_rename` * | Give an open session another name, by default this one. Its id stays. |
 | `thread_report` * | Post to the chat this session is attached to, by default the one whose message you are answering: a milestone, a report, a question, or a completion that is written when your work ends. The answer to a question comes back to you as a message. |
+| `thread_retract` * | Withdraw a message you sent to another session before it begins on it, by the delivery_id thread_send answered. Once it began the answer is too_late with its status. |
 | `thread_send` * | Write to another session. An idle one starts on it at once, a busy one takes it into the running turn, a closed one at its next start. It does not answer by itself: read it with thread_read and wait_ms. |
 | `thread_set_model` * | Switch an open session to another model. |
 | `thread_set_reasoning` * | Set how much an open session thinks before it answers. |
@@ -80,6 +85,8 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
 | `/ast-grep` | Work by the ast-grep skill; a request after it is optional. |
 | `/browser` | Work by the browser skill: /browser <request>. |
+| `/browser-stop` | Stop browser use until your next message. |
+| `/bug-report` | Write a problem report to a file on this computer, after you have seen it. Nothing is sent: /bug-report [what went wrong] |
 | `/code-review` | Work by the code-review skill; a request after it is optional. |
 | `/coding-agent-sessions` | Work by the coding-agent-sessions skill; a request after it is optional. |
 | `/dag` | List the graph runs of this session, or show one run wave by wave: /dag <run id>. /dag saved lists the kept graphs. |
@@ -104,7 +111,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/large-research` | Work by the large-research skill: /large-research <request>. |
 | `/lsp-setup` | Work by the lsp-setup skill; a request after it is optional. |
 | `/mass-ulw` | Work by the mass-ulw skill: /mass-ulw <request>. |
-| `/memfs` | Look after the memory repository: status, init, sync, repair, reset, backup, restore, diff, tokens. |
+| `/memfs` | Look after the memory repository: status, init, sync, repair, reset, backup, restore, diff, tokens, adopt. |
 | `/memory` | Show what the memory of this project holds. unlock [--force] removes a git lock a crash left behind. |
 | `/memory-repository` | Keep a copy of the memory elsewhere: set <url>, unset, status or push. The copy is only written to. |
 | `/models` | Show model chains and main fallback models. |
@@ -120,6 +127,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 | `/remember` | Have the agent keep something in its long-term memory. |
 | `/remove-ai-slops` | Work by the remove-ai-slops skill; a request after it is optional. |
 | `/review-work` | Work by the review-work skill; a request after it is optional. |
+| `/screen` | Say whether screen control can run, and why not. |
 | `/search` | Find words in earlier sessions: <words or "a phrase"> [--include-hidden]. |
 | `/side-panel-diff` | Show the change of a file that the panel lists. |
 | `/side-panel-show` | Show the whole text of what the panel cuts short: the goal, the memory, or a sub-agent. |

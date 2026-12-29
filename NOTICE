@@ -78,6 +78,9 @@ programs such as Lighthouse and react-scan. Nothing of them is included.
 - ast-grep-skill: reference texts about ast-grep patterns, rules and the command line (third-party/ast-grep, read by the
   ast-grep skill). Copyright (c) 2026 Yeongyu Kim, MIT License.
   https://github.com/code-yeongyu/ast-grep-skill, commit 3148c69c370a51afb661b9f37879c0bd7cf0cc3b
+- TLA-ts: documentation of a model checker for concurrent steps (third-party/programming, read by the programming skill).
+  Copyright (c) 2026 Aiden Bai, MIT License.
+  https://github.com/aidenybai/tla-ts, commit 1a2e24702cb443867503ac5a30c705364fcbe393
 - insane-search: guides on getting blocked pages (third-party/ultimate-browsing). Copyright (c) 2026 fivetaku, MIT License.
   https://github.com/fivetaku/insane-search, commit 019ee16bbf471595f9b67b164e4a92208183af2d
 - Agent Reach: guides on reading platforms (third-party/ultimate-browsing). Copyright (c) 2025 Agent Eyes, MIT License.

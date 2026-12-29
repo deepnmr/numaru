@@ -4,6 +4,7 @@ import { closeSync, lstatSync, openSync, readdirSync, readSync, realpathSync, st
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { clip } from "./events.ts";
+import { gitEnvironment } from "../core/git-env.ts";
 
 const readChars = 6000;
 const fileBytes = 1024 * 1024;
@@ -68,9 +69,10 @@ export interface ScanRequest {
 /** What git would show of the folder, so ignored files stay out. Undefined outside a repository. */
 function listed(root: string, start: string): string[] | undefined {
   try {
-    const args = ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
+    const args = ["-c", "core.fsmonitor=false", "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
     const out = execFileSync("git", [...args, relative(root, start) || "."], {
       cwd: root,
+      env: gitEnvironment(),
       timeout: 5000,
       maxBuffer: scanBytes,
       stdio: ["ignore", "pipe", "ignore"],

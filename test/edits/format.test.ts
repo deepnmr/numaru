@@ -86,7 +86,11 @@ test("a missing formatter is a note, or an error when it is required", async () 
   put("a.py", "x");
   process.env.PATH = "/usr/bin:/bin";
   expect(await edited("a.py")).toBeUndefined();
+  await edited("a.py");
   expect(fake.notes).toHaveLength(1);
+  await fake.fire("session_start", { reason: "new" });
+  await edited("a.py");
+  expect(fake.notes).toHaveLength(2);
   fake.setSettings("format", { mode: "required" });
   expect(await edited("a.py")).toMatchObject({ isError: true });
 });

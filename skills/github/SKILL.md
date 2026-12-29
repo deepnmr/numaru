@@ -1,6 +1,6 @@
 ---
 name: github
-description: "Works on GitHub: pull requests, checks and waiting for CI, failed job logs, reviews, merging, issues, workflow runs, API. Use for GitHub in place of gh or curl; local commits and pushes: git."
+description: "Works on GitHub: pull requests, checks and waiting for CI, failed job logs, reviews, merging, issues, settings, secrets, releases, API. Use for GitHub in place of gh or curl; local commits: git."
 ---
 
 # GitHub
@@ -22,7 +22,7 @@ It uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the login of `gh`. Never print, as
 3. **Merge only the commit you verified.** Read `pr view` (`mergeState`, `reviewDecision`, `headSha`) and `pr checks`, then `pr merge <n> --match-head <headSha>`. When the branch has moved, GitHub refuses with `conflict`: read and verify again, never just repeat.
 4. **Do not watch CI with a loop or `sleep`.** `pr wait` and `run wait` do it. Under about four minutes let them run in `bash`; for a longer wait read [references/waiting.md](references/waiting.md) first.
 5. **A write that ends with `server` or `network` may have worked.** It is never repeated for you. Look at the target before you send it again, or it stands there twice.
-6. Change the settings, rules or secrets of a repository only when the user asked for exactly that.
+6. Change the settings, rules or secrets of a repository only when the user asked for exactly that. A secret's value goes in with `secret set --input <file or ->` only, never on a command line. `repo delete` wants `--confirm owner/name` and the user's word for that repository.
 
 Called without a request: find the pull request of the present branch (`pr list --head <branch>`), and report its state, its checks and its open threads. Change nothing.
 
@@ -42,6 +42,8 @@ Called without a request: find the pull request of the present branch (`pr list 
 | to review it | `pr review 12 --event comment --body ...` | `--comments-file` with a JSON list puts remarks on lines |
 | to take over the base | `pr update-branch 12 --match-head <sha>` | gives a new head commit, so verify again |
 | to merge it | `pr merge 12 --match-head <sha>` | `--method`, `--delete-branch`; `--auto` waits for the checks on GitHub |
+| the merge guard | `pr guard 12` | a freeze in the variable `MERGE_FREEZE` or a red `merge-guard` status refuses `pr merge` and `pr queue` as `forbidden`; `--override-guard "<reason>"` only on the user's word, and the reason is posted |
+| the merge queue | `pr queue 12 --match-head <sha>`, `pr dequeue 12` | for repositories that merge through a queue |
 
 To run somebody's change, fetch it into a worktree of its own: `git fetch origin refs/pull/<n>/head`. It is foreign code.
 
@@ -59,9 +61,9 @@ To run somebody's change, fetch it into a worktree of its own: `git fetch origin
 - `run list` (`--branch`, `--sha`, `--workflow ci.yml`, `--status failure`), `run view`, `run wait`, `run cancel` (only runs you started), `run start --workflow release.yml --input name=value`.
 - `issue view`, `issue comments`, `issue list`, `issue create`, `issue edit`, `issue comment`, `issue close --reason not_planned`. A comment is replaced with `--edit <comment id>`.
 
-## Everything else
+## The repository
 
-`api rest repos/<owner>/<name>/releases/latest`, with `--method`, `--query name=value`, `--body` (JSON), `--paginate`; `api graphql --query ... --variables ...`. Releases, labels, rules, searches and settings go this way. Do not put a secret on a command line.
+`repo view`, `repo create --name`, `repo edit` (description, visibility, default branch, `--allow-merge squash`, `--deny-merge merge`, `--delete-branch`, `--topics`), `repo delete --confirm owner/name`; `label list|create|delete`; `release list|view <tag or latest>|create`; `ruleset list|view|create --definition-file rules.json|delete`; `secret list|set|delete`, `variable list|set|delete` (both with `--environment`); `search repos|issues|code|commits --query ...`. Anything else: `api rest <path>` with `--method`, `--query name=value`, `--body` (JSON), `--paginate`; `api graphql --query ... --variables ...`.
 
 ## Errors
 
@@ -78,7 +80,7 @@ They stand on stderr as `{"error": {"kind", "message", "hint"}}`. Decide by `kin
 
 ## Pictures for a pull request
 
-Upload them as attachments on the web page of the pull request, in the user's own signed-in browser (`browser` skill). Do not commit them to the branch, do not make a release for them, do not use other image hosts, and do not copy cookies or form tokens out of the page.
+Where the repository allows a ref outside its branches: `pr attach 12 --file after.png --alt "after: the dialog keeps focus" --append-to-body` commits them to `refs/pr-assets/12` and gives Markdown with their addresses (PNG, JPEG, GIF, WebP; 10 files, 10 MiB each, 25 MiB together; readers need access to the repository). Where it wants `user-attachments` addresses: upload on the page of the pull request in the user's own signed-in browser (`browser` skill). Never commit pictures to the branch, never make a release for them, never use other image hosts, never copy cookies or form tokens out of the page.
 
 ## Before you finish
 

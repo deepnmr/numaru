@@ -360,7 +360,7 @@ export class Repo {
     const dirty = this.status();
     if (dirty.length > 0)
       throw new DirtyMemory(
-        `The memory repository has uncommitted changes (${dirty.slice(0, 5).map((row) => row.slice(3)).join(", ")}). Commit or undo them in ${this.dir} first.`,
+        `The memory repository has uncommitted changes (${dirty.slice(0, 5).map((row) => row.slice(3)).join(", ")}). Commit or undo them in ${this.dir} first, or take them over with /memfs adopt.`,
       );
   }
 
@@ -402,12 +402,58 @@ export class Repo {
     return written;
   }
 
+  /**
+   * Commits what somebody changed in the repository by hand, so that the memory can be written again. Under the same
+   * lock and screens as every other change, and the commit check runs; a refusal leaves every file as it was found,
+   * since the changes belong to somebody else. Undefined when there is nothing to take.
+   */
+  adopt(trailers: Readonly<Record<string, string>> = {}): Written | undefined {
+    const written = this.lock(() => {
+      const locked = gitLocks(join(this.dir, ".git"))[0];
+      if (locked) throw new GitLocked(locked.path);
+      // A change of this program that was cut off is taken back first: it is no edit of anybody else.
+      this.settle();
+      const fields = this.run(["status", "--porcelain", "-z", "--untracked-files=all"]).stdout.split("\0");
+      const paths = new Set<string>();
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]!;
+        if (field.length < 4) continue;
+        paths.add(field.slice(3));
+        if (/^[RC]/.test(field)) paths.add(fields[++i]!);
+      }
+      if (paths.size === 0) return undefined;
+      const list = [...paths].sort();
+      const refuse = (reason: string) => {
+        this.run(["reset", "--quiet"], { accept: "any" });
+        return new MemoryError(`The changes were not taken over and stay as they are: ${reason}`);
+      };
+      for (const path of list) {
+        const text = this.read(path);
+        if (secretLike(path) || (text !== undefined && secretLike(text))) throw refuse(`${secretLike(path) ? "a file name" : path} holds something that looks like a secret.`);
+      }
+      this.run(["add", "-A", "--", ...list]);
+      const tail = Object.entries({ "Numaru-Writer": "external", "Numaru-External-Paths": list.join(", "), ...trailers }).map(([key, value]) => `${key}: ${value}`);
+      const done = this.run(["commit", "--quiet", "-m", ["chore(memory): adopt external edit", "", ...tail].join("\n")], { accept: "any", timeoutMs: 120_000 });
+      if (done.code !== 0) throw refuse(redactSecrets(`${done.stdout}${done.stderr}`.trim()).text.slice(0, 1000));
+      return { sha: this.head()!, subject: "chore(memory): adopt external edit", paths: list };
+    });
+    if (written) this.mirror();
+    return written;
+  }
+
   // A copy the user keeps elsewhere: pushed to after every commit, never read from.
   mirrorUrl(): string | undefined {
     return this.run(["config", "--local", "--get", "numaru.mirror"], { accept: "any" }).stdout.trim() || undefined;
   }
   get mirrorLog(): string {
     return join(this.runtime, "mirror.log");
+  }
+  /** Commits of main the copy is not known to have; all of them when it cannot be reached. Reads nothing from it. */
+  ahead(): number {
+    const remote = spawnSync("git", ["ls-remote", this.mirrorUrl() ?? "", "refs/heads/main"], { cwd: this.dir, env: pushEnv(), encoding: "utf8", timeout: 10_000 });
+    const sha = remote.status === 0 ? (remote.stdout.trim().split(/\s+/)[0] ?? "") : "";
+    const known = sha !== "" && this.has(sha);
+    return Number(this.run(["rev-list", "--count", known ? `${sha}..main` : "main"], { accept: "any" }).stdout.trim()) || 0;
   }
   mirror(): void {
     const url = this.mirrorUrl();
@@ -417,11 +463,12 @@ export class Repo {
       env: pushEnv(),
       stdio: ["ignore", "ignore", "pipe"],
       detached: true,
+      timeout: 60_000,
     });
     let said = "";
     child.stderr.on("data", (chunk: Buffer) => (said = `${said}${chunk.toString()}`.slice(-2000)));
     const note = (result: string) => {
-      const before = existsSync(this.mirrorLog) ? readFileSync(this.mirrorLog, "utf8").split("\n").slice(-200).join("\n") : "";
+      const before = existsSync(this.mirrorLog) ? readFileSync(this.mirrorLog, "utf8").split("\n").slice(-1000).join("\n") : "";
       writePrivateFile(this.mirrorLog, `${before}${new Date().toISOString()} ${result}\n`);
     };
     child.on("error", (error) => note(error.message));
@@ -439,19 +486,32 @@ export class Repo {
     return done.status === 0 ? undefined : redactUrl((done.stderr || done.error?.message || "git push failed").trim());
   }
 
-  /** Packs loose objects, at most twice a day and only when there are many. Never removes what no pack holds. */
-  maintain(now = Date.now()): boolean {
+  /**
+   * At most twice a day, in the background: folds many packs, drops old reflog entries, and removes objects nothing
+   * reaches only after two weeks, so that what a writer has just made is never touched; then packs loose objects
+   * when there are many. Returns the steps it started.
+   */
+  maintain(now = Date.now()): string[][] {
     const stamp = Number(this.run(["config", "--local", "--get", "numaru.packedAt"], { accept: "any" }).stdout);
-    if (now - stamp < 12 * 3_600_000) return false;
+    if (now - stamp < 12 * 3_600_000) return [];
     this.run(["config", "--local", "numaru.packedAt", String(now)]);
-    if (Number(/^count: (\d+)$/m.exec(this.run(["count-objects", "-v"]).stdout)?.[1] ?? 0) < 2000) return false;
-    const child = spawn("git", ["maintenance", "run", "--task=loose-objects", "--quiet"], { cwd: this.dir, env: gitEnv(), stdio: "ignore" });
-    child.on("error", () => {});
-    child.on("close", (code) => {
-      if (code === 0) spawn("git", ["prune-packed", "--quiet"], { cwd: this.dir, env: gitEnv(), stdio: "ignore" }).on("error", () => {}).unref();
-    });
-    child.unref();
-    return true;
+    const counted = this.run(["count-objects", "-v"]).stdout;
+    const count = (name: string) => Number(new RegExp(`^${name}: (\\d+)$`, "m").exec(counted)?.[1] ?? 0);
+    const steps = [
+      ...(count("packs") >= 16 ? [["repack", "-d", "-l", "--geometric=2", "--quiet"]] : []),
+      ["reflog", "expire", "--expire=30.days.ago", "--expire-unreachable=1.day.ago", "--all"],
+      ["prune", "--expire=2.weeks.ago"],
+      ...(count("count") >= 2000 ? [["maintenance", "run", "--task=loose-objects", "--quiet"], ["prune-packed", "--quiet"]] : []),
+    ];
+    const next = (at: number) => {
+      if (at >= steps.length) return;
+      const child = spawn("git", [...always, ...steps[at]!], { cwd: this.dir, env: gitEnv(), stdio: "ignore", timeout: 600_000 });
+      child.on("error", () => {});
+      child.on("close", (code) => code === 0 && next(at + 1));
+      child.unref();
+    };
+    next(0);
+    return steps;
   }
 }
 

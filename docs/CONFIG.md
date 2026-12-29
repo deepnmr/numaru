@@ -11,7 +11,9 @@
 | `guard.extraPatterns` | array of string | `[]` | maxItems 64 |  |
 | `models.categories` | object (free keys) | `{"default":[],"quick":[],"deep":[],"plan":[],"review":[],"explore":[]}` |  | provider/model, best first. A level behind a colon (provider/model:high) is used by graph nodes and team members; helpers of the task tool think as the engine is set |
 | `models.mainFallback` | array of string | `[]` |  | provider/model, best first. A level behind a colon is left out |
+| `models.descriptions` | object (free keys) | `{}` |  | What a category is for, by name, as the model that delegates reads it; replaces the built-in text |
 | `models.strictModel` | boolean | `false` |  |  |
+| `models.exclude` | array of string | `[]` | maxItems 200 | Models that are never used, by model profiles or categories: provider/model or a model of any provider, * for any run of characters, case ignored |
 | `models.sync.auto` | boolean | `true` |  |  |
 | `models.sync.maxAgeHours` | number | `12` | minimum 0 |  |
 | `models.sync.command` | string | `"ocx"` | minLength 1 |  |
@@ -48,14 +50,22 @@
 | `memory.projection.maxEntriesPerDirectory` | integer | `40` | minimum 0; maximum 10000 | File names per folder in the prompt; 0 shows all |
 | `memory.projection.maxBytes` | integer | `24576` | minimum 0; maximum 10000000 | Size of the list of file names in the prompt; 0 sets no limit |
 | `memory.compileWarnTokens` | integer | `30000` | minimum 100; maximum 10000000 | Size of system/ that brings a warning; from 80% on a dream is started |
+| `memory.runtime.retentionDays` | integer | `7` | minimum 0; maximum 3650 | Idle days after which the record of a conversation that was reflected on goes |
+| `memory.runtime.abandonedJournalDays` | integer | `14` | minimum 0; maximum 3650 | Idle days after which the record of a conversation that was not reflected on goes, when that is turned on |
+| `memory.runtime.discardUnreflectedJournals` | boolean | `false` |  | Remove records nothing was reflected on yet, and only while reflection works |
+| `memory.runtime.completionsDays` | integer | `30` | minimum 0; maximum 3650 | Days the results of reflections and dreams are kept |
+| `memory.runtime.passBudgetMs` | integer | `60000` | minimum 1000; maximum 600000 | Time one clean-up of a memory may take; the next one goes on from there |
+| `memory.runtime.maxBytes` | integer | `2147483648` | minimum 0; maximum 1099511627776 | Size of runtime/ in bytes; /doctor warns from 80% on; 0 sets no limit |
 | `memory.projects` | object (free keys) | `null` |  | Other values for single projects, by the absolute path of the folder |
 | `skills.disabled` | array of string | `[]` | maxItems 64 | Built-in skills to leave out, by name. Skills of your own are not affected |
+| `skills.enabled` | array of string | `null` | maxItems 256 | When set, only these skills are listed, wherever they come from; disabled still leaves a built-in one out |
 | `skills.commitFooter` | string | `"Made with [numaru](https://www.npmjs.com/package/numaru)"` | maxLength 300 | Last line of commits made with the git skill. Empty adds none |
 | `delegate.maxConcurrent` | integer | `4` | minimum 1; maximum 32 |  |
 | `delegate.perProvider` | object (free keys) | `{}` |  |  |
 | `delegate.maxQueued` | integer | `64` | minimum 1; maximum 10000 |  |
 | `delegate.timeoutMinutes` | number | `30` | minimum 0; maximum 10080 |  |
 | `delegate.categoryInstructions` | object (free keys) | `{}` |  |  |
+| `delegate.agentInstructions` | object (free keys) | `{}` |  | Text added to the instructions of an agent, by agent name; file://<path> reads it from a file in the project or in the agents folder (~ is the home folder, a relative path starts at the project) |
 | `workers.perModel` | integer | `5` | minimum 0; maximum 1000 | Workers (graph nodes and team members) that may be at work on one model at once; 0 sets no limit |
 | `workers.total` | integer | `0` | minimum 0; maximum 1000 | Workers at work at once in this session; 0 stands for twice the processor count, at least 8 |
 | `team.maxMembers` | integer | `8` | minimum 1; maximum 8 | Most members of one team |
@@ -69,6 +79,7 @@
 | `graph.heartbeatMs` | integer | `15000` | minimum 1000; maximum 3600000 | Time between two signs of life for programs that watch runs |
 | `graph.historyLimit` | integer | `256` | minimum 1; maximum 100000 | Events in one answer of graph.history |
 | `graph.historyMax` | integer | `1000` | minimum 1; maximum 100000 | Most events a program may ask for at once |
+| `claims.nudge` | boolean | `false` |  | Tell the model of claims in its answer that no check of the session supports, and hand them to reviewers; off, verdicts are only written into the session |
 | `aside.contextChars` | integer | `20000` | minimum 1; maximum 200000 |  |
 | `aside.timeoutMs` | integer | `120000` | minimum 1; maximum 600000 |  |
 | `format.mode` | string | `"best-effort"` | one of off, best-effort, required | Format a file after an edit with the formatter the project has set up; required reports a missing one as an error |
@@ -94,6 +105,7 @@
 | `image.sizes` | array of string | `["256x256","512x512","1024x1024"]` | minItems 1; maxItems 8 |  |
 | `image.timeoutSeconds` | number | `120` | minimum 0.01; maximum 600 |  |
 | `screen.enabled` | boolean | `false` |  |  |
+| `screen.intervention` | string | `"continue"` | one of continue, pause | What a background action does while you use the same app: continue, or pause until you leave it |
 | `background.maxRunning` | integer | `8` | minimum 1; maximum 128 |  |
 | `background.orphans` | string | `"ask"` | one of ask, kill, keep |  |
 | `goal.maxIdleTurns` | integer | `3` | minimum 1; maximum 20 |  |

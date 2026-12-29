@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { birthOf } from "../../src/core/process.ts";
 import { compile, fingerprint } from "../../src/graph/compile.ts";
 import { forkedFrom, graph } from "../../src/graph/index.ts";
-import { createRuns } from "../../src/graph/runs.ts";
+import { createRuns, infraDelays } from "../../src/graph/runs.ts";
 import { createGraphStore } from "../../src/graph/store.ts";
 import type { Definition, NodeInput } from "../../src/graph/types.ts";
 import { skills } from "../../src/skills/index.ts";
@@ -270,8 +270,29 @@ test("a run survives a crash between its two files and a torn log, and waits for
   await it.fake.fire("session_start", { reason: "resume" });
   await settled();
   expect(it.played).toHaveLength(before);
-  expect((await it.call("retry", { run_id: run })).text).toStartWith("run_not_owned");
+  expect((await it.call("retry", { run_id: run })).text).toStartWith("run_busy");
   await it.fake.fire("session_shutdown", {});
+});
+
+test("whether a run is free is decided on its latest record, under its lock", async () => {
+  const it = open();
+  const run = await it.start(node("a"));
+  const dir = join(it.fake.home, ".numaru", "graph", "session-1", run);
+  await it.fake.fire("session_shutdown", {});
+  const store = createGraphStore(join(it.fake.home, ".numaru", "graph"));
+  const record = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  // Another process takes the run between the listing and the decision. Process 1 always lives.
+  const racing = {
+    ...store,
+    list: (session: string) => {
+      const listed = store.list(session);
+      writeFileSync(join(dir, "run.json"), JSON.stringify({ ...record, holder: 1, holderMark: undefined, updatedAt: new Date().toISOString() }));
+      return listed;
+    },
+  };
+  const runs = createRuns({ store: racing, workers: () => it.service, limits: () => ({ ...limits, maxRuns: 16 }), skill: () => undefined, onEvent: () => {}, onActivity: () => {}, onRevived: () => {} });
+  const found = runs.recover("session-1");
+  expect([found.resumed.length, found.busy.map((item) => item.holder)]).toEqual([0, [1]]);
 });
 
 test("a forked session takes over the paused runs of its origin; old runs are cleared away", async () => {
@@ -439,4 +460,83 @@ test("a run whose holder is gone is taken up although its pid belongs to another
   // An older version writes its pid and leaves the mark of somebody else: then the time of writing decides.
   expect(await states({ holderMark: "1 ps:1" })).toBe(0);
   expect(await states({ holderMark: `${other} ${birthOf(other)}0` })).toBe(1);
+});
+
+test("a node whose worker's process dies starts again by itself twice, after 1 s and 2 s, and then fails", async () => {
+  expect(infraDelays).toEqual([1000, 2000]);
+  const it = open();
+  const store = createGraphStore(join(it.fake.home, ".numaru", "graph", "own"));
+  const runs = createRuns({ store, workers: () => it.service, limits: () => ({ ...limits, maxRuns: 16 }), skill: () => undefined, onEvent: () => {}, onActivity: () => {}, onRevived: () => {}, retryDelays: [20, 40] });
+  it.service.onChange(runs.onWorker);
+  const { run } = runs.start("session-1", it.cwd, graphOf(node("a")));
+  await settled();
+  const node0 = () => runs.get("session-1", run.id).nodes[0]!;
+  const workers = () => it.played.filter((played) => played.said[0]?.includes("TASK: a."));
+  workers().at(-1)!.crash();
+  expect([node0().state, node0().infraRetries]).toEqual(["scheduled", 1]);
+  await new Promise((done) => setTimeout(done, 60));
+  expect(workers()).toHaveLength(2);
+  workers().at(-1)!.crash();
+  await new Promise((done) => setTimeout(done, 15));
+  expect(workers()).toHaveLength(2);
+  await new Promise((done) => setTimeout(done, 60));
+  expect(workers()).toHaveLength(3);
+  workers().at(-1)!.crash();
+  expect(node0()).toMatchObject({ state: "failed", error: { code: "task_error" } });
+  expect(runs.get("session-1", run.id).diagnostics.map((item) => item.message.split(":")[0])).toEqual(["retried after infra failure (1/2)", "retried after infra failure (2/2)"]);
+  const other = runs.start("session-1", it.cwd, { ...graphOf(node("b")), key: "other" }).run;
+  await settled();
+  it.played.at(-1)!.fail("bad request");
+  const plain = runs.get("session-1", other.id).nodes[0]!;
+  expect([plain.state, plain.infraRetries]).toEqual(["failed", undefined]);
+});
+
+test("a run the user stops waits for resume, takes guidance on the way, and its nodes go on with it", async () => {
+  const it = open();
+  const run = await it.start(node("a"), node("b", ["a"]), node("c", ["a"]));
+  expect((await it.call("guide", { run_id: run, message: "x" })).text).toStartWith("run_not_user_paused");
+  const stopped = await it.call("stop", { run_id: run });
+  expect(stopped.view).toMatchObject({ status: "paused", stopped_by_user: true });
+  expect(it.worker("a").closed).toBe(true);
+  const guide = async (args: Record<string, unknown>) => (await it.call("guide", { run_id: run, ...args })).view as unknown as { guidance: { id: string } };
+  const all = (await guide({ message: "Keep the tests green." })).guidance.id;
+  const forB = (await guide({ message: "Be brief.", node_id: "b" })).guidance.id;
+  await guide({ guide_id: forB, message: "Be very brief." });
+  const gone = (await guide({ message: "Never mind.", node_id: "c" })).guidance.id;
+  await guide({ guide_id: gone, remove: true });
+  expect((await it.call("guide", { run_id: run, message: "x", node_id: "zz" })).text).toStartWith("node_not_found");
+  expect((await it.call("cancel", { run_id: run, node_id: "c" })).view.nodes.find((item) => item.id === "c")?.state).toBe("cancelled");
+  // A restart does not take it up by itself.
+  const before = it.played.length;
+  await it.fake.fire("session_shutdown", {});
+  await it.fake.fire("session_start", { reason: "resume" });
+  await settled();
+  expect([it.played.length, (await it.call("snapshot", { run_id: run })).view.status]).toEqual([before, "paused"]);
+  expect((await it.call("resume", { run_id: run })).view.status).toBe("running");
+  await settled();
+  expect(it.played.at(-1)!.said).toEqual([continueNote, expect.stringContaining("Keep the tests green.")]);
+  expect((await it.call("guide", { run_id: run, guide_id: all, message: "y" })).text).toStartWith("run_not_user_paused");
+  it.played.at(-1)!.answer("a done");
+  await settled();
+  const b = it.worker("b");
+  expect(b.said[0]).toContain("- Keep the tests green.\n- Be very brief.");
+  expect(b.said[0]).not.toContain("Never mind.");
+  b.answer("b done");
+  await settled();
+  expect((await it.call("snapshot", { run_id: run })).view).toMatchObject({ status: "completed", counts: { completed: 2, cancelled: 1 } });
+});
+
+test("in a stopped run a retry only stages the node, and resume runs it", async () => {
+  const it = open();
+  const run = await it.start(node("bad"), node("slow"));
+  it.worker("bad").fail("bad request");
+  await settled();
+  await it.call("stop", { run_id: run });
+  expect((await it.call("stop", { run_id: run })).text).toStartWith("run_not_running");
+  const count = it.played.length;
+  expect((await it.call("retry", { run_id: run, node_id: "bad" })).view.nodes.find((item) => item.id === "bad")?.state).toBe("pending");
+  expect(it.played.length).toBe(count);
+  await it.call("resume", { run_id: run });
+  await settled();
+  expect(it.played.slice(count).map((item) => item.said[0]?.slice(0, 12))).toContain("TASK: bad. S");
 });

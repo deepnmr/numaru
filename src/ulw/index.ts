@@ -1,9 +1,10 @@
 // Ultrawork: arms on a request in plain words, keeps the state of loop runs and plans, and carries both on by itself.
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Context, FeatureModule, Session } from "../contract.ts";
+import type { Context, FeatureModule, ModelRef, Session } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
-import { isRecord } from "../core/private-files.ts";
+import { isRecord, readPrivateText } from "../core/private-files.ts";
 import { refused } from "../core/refusal.ts";
 import type { GoalService, SkillsService, UlwService, WaitingService } from "../services.ts";
 import { brings, type Named, readRequest } from "./keywords.ts";
@@ -58,6 +59,15 @@ const criterion = {
 };
 const criteria = { type: "array", minItems: 1, maxItems: 30, items: criterion };
 
+/**
+ * Which text of the ultrawork rules a model gets. GPT models and DeepSeek V4.1 Flash, which runs a core taken from
+ * GPT 6.2, follow their own system prompt for reading and reporting and stall on rules that pull two ways.
+ */
+export function rulesFor(model: ModelRef | undefined): "default" | "gpt" {
+  const name = model ? model.id.slice(model.id.lastIndexOf("/") + 1).toLowerCase() : "";
+  return name.includes("gpt") || /^deepseek-(?:v4(?:[.-]1|p1)-)?flash(?:$|[-:@])/.test(name) ? "gpt" : "default";
+}
+
 export const ulw: FeatureModule = {
   name: "ulw",
   settings: {
@@ -80,7 +90,7 @@ export const ulw: FeatureModule = {
       createLoop(session.cwd(), session.id(), () =>
         shared.hasService("goal") ? shared.service<GoalService>("goal").current() : undefined,
       );
-    const worksOf = (session: Session) => createWorks(session.cwd(), session.id());
+    const worksOf = (session: Session) => createWorks(session.cwd(), session.id(), session.file());
 
     const armed = (session: Session): boolean => {
       const last: unknown = session.entries.list(entryType).at(-1)?.data;
@@ -91,7 +101,14 @@ export const ulw: FeatureModule = {
     };
     function directive(session: Session): string {
       if (armed(session)) return reminder;
-      const body = shared.hasService("skills") ? shared.service<SkillsService>("skills").body("ultrawork", session.cwd()) : undefined;
+      const skill = available("ultrawork", session);
+      const own = skill && rulesFor(session.model.current()) === "gpt" ? join(dirname(skill.path), "references", "gpt.md") : undefined;
+      const body =
+        own !== undefined && existsSync(own)
+          ? readPrivateText(own, 256 * 1024).trim()
+          : shared.hasService("skills")
+            ? shared.service<SkillsService>("skills").body("ultrawork", session.cwd())
+            : undefined;
       if (body === undefined) return "";
       arm(session);
       return `<ultrawork-mode>\n${body}\n</ultrawork-mode>`;
@@ -173,13 +190,23 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     let ended: unknown;
     let count = 0;
     let previous = "";
-    /** The turn this feature starts next, or undefined. Asked by the goal and todo features too, so only one speaks. */
-    function decide(session: Session): Open | undefined {
-      if (!settings().continue || delegated() || count >= continuationLimit || !finished(ended)) return undefined;
-      if (shared.service<WaitingService>("waiting").pending().total > 0) return undefined;
+    /** The turn this feature starts next, or why there is none. */
+    function next(session: Session): Open | { skipped: string } {
+      if (!settings().continue) return { skipped: "switched-off" };
+      if (delegated()) return { skipped: "helper-session" };
+      if (!finished(ended)) return { skipped: "terminal-outcome" };
+      if (count >= continuationLimit) return { skipped: "continuation-cap-reached" };
+      if (session.id() === undefined) return { skipped: "missing-context" };
+      if (shared.service<WaitingService>("waiting").pending().total > 0) return { skipped: "background-work-pending" };
       const open = pending(session);
-      return open && open.key !== previous ? open : undefined;
+      if (!open) return { skipped: "not-continuable" };
+      return open.key === previous ? { skipped: "stale-signature" } : open;
     }
+    /** Asked by the goal and todo features too, so only one speaks. */
+    const decide = (session: Session): Open | undefined => {
+      const found = next(session);
+      return "skipped" in found ? undefined : found;
+    };
     const quietly = <T>(run: () => T): T | undefined => {
       try {
         return run();
@@ -203,7 +230,9 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     const footer = (context: Context) => {
       const active = quietly(() => {
         const plan = loopOf(context.session).load();
-        return plan !== undefined && runnable(plan);
+        // The run counts while its goal is open; a goal closed by hand ends it on the screen too.
+        const goalOpen = !shared.hasService("goal") || shared.service<GoalService>("goal").current()?.state === "active";
+        return plan !== undefined && runnable(plan) && goalOpen;
       });
       if (!active) {
         clearTimeout(timer);
@@ -233,6 +262,10 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       clearTimeout(timer);
       timer = undefined;
       shown = false;
+      // A run that ended with the session hands nothing on to the next one.
+      ended = undefined;
+      count = 0;
+      previous = "";
     });
     api.on("input", (event, context) => {
       if (event.source === "extension") return undefined;
@@ -263,7 +296,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       if (armed(session)) session.entries.append(entryType, { armed: false });
     });
     api.on("tool_result", (event, context) => {
-      if (event.toolName === "ulw_loop") footer(context);
+      if (["ulw_loop", "goal_set", "goal_update"].includes(event.toolName)) footer(context);
       const op = isRecord(event.input) ? event.input.op : undefined;
       if (event.toolName !== "todo" || event.isError || (op !== "init" && op !== "append")) return undefined;
       const last: unknown = context.session.entries.list(entryType).at(-1)?.data;
@@ -277,9 +310,12 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     api.on("agent_settled", (event, context) => {
       footer(context);
       if (event.aborted) ended = undefined;
-      const open = quietly(() => decide(context.session));
+      const open = quietly(() => next(context.session));
       ended = undefined;
-      if (!open) return;
+      if (!open || "skipped" in open) {
+        if (open) api.emit("ulw_continue_skipped", { reason: open.skipped, count });
+        return;
+      }
       previous = open.key;
       count++;
       context.session.sendMessage({ type: "ulw-continue", text: open.message, display: false }, { triggerTurn: true });
@@ -291,7 +327,12 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
         return textResult(JSON.stringify(value, null, 1), value);
       } catch (error) {
         if (error instanceof UlwError) return textResult(`${error.code}: ${error.message}`, { code: error.code }, true);
-        return textResult(error instanceof Error ? error.message : String(error), undefined, true);
+        const code = (error as NodeJS.ErrnoException).code;
+        const message = error instanceof Error ? error.message : String(error);
+        // The ledger line of a state that was not written is dropped later, so the call left nothing behind.
+        if (code === "ENOSPC" || code === "EDQUOT")
+          return textResult(`${message}\nThe disk is full. Free disk space, then make the same call again; nothing of this one was kept.`, { code }, true);
+        return textResult(message, undefined, true);
       }
     };
     api.registerTool({

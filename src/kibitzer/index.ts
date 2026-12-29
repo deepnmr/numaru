@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FeatureModule, ModelRef, Session } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-files.ts";
-import { holdsSecret, maskAssignments, maskEnvironment, redactSecrets } from "../core/secrets.ts";
+import { holdsSecret, maskAssignments, maskEnvironment, maskShortKeys, redactSecrets } from "../core/secrets.ts";
 import type { GuardService, KibitzerStateService, MemoryService, ModelsService } from "../services.ts";
 import { clip, createEvents } from "./events.ts";
 import { excerpt, excerptWords, planQueries, rank, type Note } from "../core/rank.ts";
@@ -48,7 +48,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       if (process.env[kibitzerRole]) return;
       const settings = () => effective(shared.settings<Settings>("kibitzer"), api.context().session.cwd());
       const guard = () => (shared.hasService("guard") ? shared.service<GuardService>("guard") : undefined);
-      const mask = (text: string) => maskAssignments(maskEnvironment(guard()?.redact(text).text ?? redactSecrets(text).text));
+      const mask = (text: string) => maskShortKeys(maskAssignments(maskEnvironment(guard()?.redact(text).text ?? redactSecrets(text).text)));
       const secret = (text: string) => guard()?.holdsSecret(text) ?? holdsSecret(text);
       const memory = () => (shared.hasService("memory") ? shared.service<MemoryService>("memory") : undefined);
       const folder = () => join(shared.configRoot(), "kibitzer");
@@ -76,6 +76,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       let last: { at: string; failed: boolean } | undefined;
       let retryAt = 0;
       let told = false;
+      let toldSession = false;
       let spoke: number[] = [];
       const prompts: string[] = [];
       const toolTexts: string[] = [];
@@ -182,6 +183,16 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
         if (chain.length === 0) {
           // Nothing is configured: stay with the model that already sees this conversation.
           const model = session.model.current();
+          if (model && !shared.hasService("models")) return [model];
+          if (model && !toldSession) {
+            toldSession = true;
+            api
+              .context()
+              .ui.notify(
+                `Kibitzer: no model of category "${category}" is configured, so the model of this session (${model.provider}/${model.id}) also judges stored notes, which adds requests to it. For a cheaper one set models.categories.${category}; to stop it set kibitzer.enabled to false.`,
+                "info",
+              );
+          }
           return model ? [model] : undefined;
         }
         const available = session.model.list();

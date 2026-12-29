@@ -128,6 +128,9 @@ export async function numaru(extra, workers) {
 	const mains = await piSessions("numaru", existing([join(base, "agent"), ...extra]), workers);
 	const folders = existing([join(base, "workers"), ...extra.map((root) => join(root, "workers"))]).flatMap((dir) => subfolders(dir));
 	const helpers = await eachFile(folders, workers, numaruWorker);
+	// A helper row names the transcript of the session that started it, so reading that one is a single call.
+	const byId = new Map(mains.map((main) => [main.id, main.path]));
+	for (const helper of helpers) if (helper.parent_id) helper.links = [{ platform: "numaru", id: helper.parent_id, path: byId.get(helper.parent_id) ?? null }];
 	return [...mains, ...helpers];
 }
 async function numaruWorker(folder) {

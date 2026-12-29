@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.30-1: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.30-2: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -73,7 +73,7 @@ or "`mass-ulw` ..."; the agent calls the tools.
 - **Teams** (`team_create`): up to eight named helpers that write to the agent and to each other while they work, and share a
   list of tasks. Save a team you use often in `.numaru/teams/<name>/config.json` of a trusted project, or in the settings.
 - **Graphs** (`workflow`): steps with an order. A step starts when the steps it needs are done. When one fails, only that
-  step is run again; a corrected graph runs only what changed. A small request gets a small graph; say "thoroughly" or "all of them" for a wide one. `/dag` lists the runs, `/dag <id>` shows one.
+  step is run again; a corrected graph runs only what changed. You can stop a run, leave guidance for its steps and resume it. A small request gets a small graph; say "thoroughly" or "all of them" for a wide one. `/dag` lists the runs, `/dag <id>` shows one.
 - **Research** (`task` with the `explore` helper): reads the project and, with the web tools, documentation and public
   sources. It changes nothing and names its sources.
 
@@ -125,6 +125,8 @@ Procedures the agent follows when a request fits, or when you type the command. 
 The other built-in skills are commands as well: `/plan-work`, `/verify-work`, `/debugging`, `/large-research`, `/code-review`, `/dag-library`.
 Leave skills out with `{"skills":{"disabled":["hyperplan"]}}`.
 
+- **`/bug-report`** writes a problem report to a file on this computer after showing it to you. Nothing is sent.
+- **`models.exclude`** names models that numaru never picks, by name or pattern.
 - **Commits made with the git skill end with the line "Made with numaru" and a link.** Change it with `{"skills":{"commitFooter":"..."}}`; an
   empty text adds none. Author and committer are always you.
 - `/github` needs a login: `gh auth login` once, or `GH_TOKEN` or `GITHUB_TOKEN` before you start `nmr`. The token goes only to `api.github.com`. It does not know
@@ -195,7 +197,7 @@ nmr thread read docs --wait-ms 60000
 ```
 
 `nmr thread --help` shows the rest; `--json` is for scripts. **Any program of your user account can write to your sessions this
-way, also to one that runs with `--yolo`.** Every message names its sender, and fixed limits stop circles and floods. Turn it
+way, also to one that runs with `--yolo`.** Every message names its sender and its project. Sessions may answer each other; a rate for each pair of sessions and the size of each queue stop floods. Turn it
 off by adding `"thread"` to `disabled` in the [settings](docs/CONFIG.md).
 
 ## After every edit

@@ -120,14 +120,17 @@ export const ask: FeatureModule = {
             true,
           );
         const questions = args.questions as unknown as Question[];
-        const required = args.required === true || questions.some(asksApproval);
+        // The call did not ask for an answer, but the question is one for approval: it needs one anyway.
+        const gated = args.required !== true && questions.some(asksApproval);
+        const required = args.required === true || gated;
+        const marked = gated ? { gated: true } : {};
         const answers: { question: string; answers: string[] }[] = [];
         const noAnswer = () =>
           textResult(
             required
               ? "No answer. Do not take the action that depended on this answer."
               : "No answer. Take the safe default and say what you chose.",
-            { answered: false, answers },
+            { answered: false, answers, ...marked },
             required,
           );
         if (!context.ui.hasUI) return noAnswer();
@@ -174,7 +177,7 @@ export const ask: FeatureModule = {
           answers
             .map((entry) => `${entry.question}: ${entry.answers.join(", ")}`)
             .join("\n"),
-          { answered: true, answers },
+          { answered: true, answers, ...marked },
         );
       },
     });

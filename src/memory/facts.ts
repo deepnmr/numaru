@@ -9,7 +9,7 @@ import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLike } from "./files.ts";
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
-import type { JobResult, RunFacts } from "./jobs.ts";
+import { endedFile, type JobResult, type RunFacts } from "./jobs.ts";
 import { addExplicit, findPerson, newPerson, people, renderNewCard, type PeopleLimits, type Person } from "./people.ts";
 import { DirtyMemory, GitLocked, type Changes, type Repo } from "./repo.ts";
 
@@ -72,10 +72,11 @@ export class FactsQueue {
     ensurePrivateDir(this.dir);
     return withLockSync(join(this.dir, "lock"), change, { waitMs: 2000 });
   }
-  private state(): { queue: Range[]; queued: Record<string, number> } {
+  /** `anchors` names, for a transcript that was removed, the last row that was queued; null when none was. */
+  private state(): { queue: Range[]; queued: Record<string, number>; anchors?: Record<string, string | null> } {
     const saved = readJsonFile(join(this.dir, "queue.json"));
     if (!isRecord(saved) || !Array.isArray(saved.queue) || !isRecord(saved.queued)) return { queue: [], queued: {} };
-    return saved as unknown as { queue: Range[]; queued: Record<string, number> };
+    return saved as unknown as { queue: Range[]; queued: Record<string, number>; anchors?: Record<string, string | null> };
   }
   private save(state: ReturnType<FactsQueue["state"]>): void {
     writePrivateFile(join(this.dir, "queue.json"), `${JSON.stringify(state)}\n`);
@@ -85,17 +86,48 @@ export class FactsQueue {
   }
   /** Queues what was said since the last time. The mark only moves forward. */
   add(journal: Journal, now = new Date()): Range | undefined {
-    const rows = journal.rows();
     return this.locked(() => {
+      const rows = journal.rows();
       const state = this.state();
+      const anchor = state.anchors?.[journal.conversation];
+      if (anchor !== undefined) {
+        if (rows.length === 0) return undefined;
+        // The transcript came back from the session: what was queued before goes no second time.
+        state.queued[journal.conversation] = anchor === null ? 0 : rows.findLastIndex((row) => row.line === anchor) + 1;
+        delete state.anchors![journal.conversation];
+      }
       const queued = state.queued[journal.conversation] ?? 0;
       const from = rows.findIndex((row, i) => i >= queued && spoken(row));
-      if (from < 0) return undefined;
+      if (from < 0) {
+        if (anchor !== undefined) this.save(state);
+        return undefined;
+      }
       const range = { conversation: journal.conversation, from, to: rows.length, at: now.toISOString() };
       state.queue.push(range);
       state.queued[journal.conversation] = rows.length;
       this.save(state);
       return range;
+    });
+  }
+  /**
+   * Before a transcript goes: only when nothing of it waits or failed, and then the mark becomes the row it stood on.
+   * Call it inside the lock of the journal, with the transcript still there.
+   */
+  letGo(journal: Journal, remove: () => void): boolean {
+    return this.locked(() => {
+      const state = this.state();
+      const { conversation } = journal;
+      const held = readJsonFile(join(this.dir, "running.json"));
+      const running = isRecord(held) && Array.isArray(held.ranges) && held.ranges.some((range: unknown) => isRecord(range) && range.conversation === conversation);
+      if (running || state.queue.some((range) => range.conversation === conversation) || this.failures().some((failure) => failure.conversation === conversation)) return false;
+      if (state.anchors?.[conversation] === undefined) {
+        const queued = state.queued[conversation] ?? 0;
+        state.anchors = { ...state.anchors, [conversation]: queued > 0 ? (journal.rows()[queued - 1]?.line ?? null) : null };
+        delete state.queued[conversation];
+        this.save(state);
+      }
+      remove();
+      return true;
     });
   }
   done(ranges: readonly Range[]): void {
@@ -360,10 +392,10 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
     for (const model of chain.length > 0 ? chain : [undefined]) {
       result = await start({ dir, input, output, model, deadlineMs: factsDeadlineMs, signal });
       // Another model gets the same input only when this one did not get to work at all.
-      if (result.code === 0 || result.timedOut || !result.blocked || readFileSync(output, "utf8") !== "") break;
+      if (result.code === 0 || result.timedOut || !result.blocked || readFileSync(output, "utf8") !== "" || existsSync(endedFile(output))) break;
     }
     if (signal.aborted) return "skipped";
-    if (!result || result.code !== 0) {
+    if (!result || (result.code !== 0 && !existsSync(endedFile(output)))) {
       queue.failed(picked.ranges, run, result?.timedOut ? "deadline" : "child_exit", failureCause(result?.stderr ?? "") || "The job ended without a result.");
       return "failed";
     }
@@ -396,6 +428,20 @@ async function once({ repo, prepare, models, people: limits, run: start, signal,
   }
 }
 
+/** What a failure means for the person: trying again helps, or something has to change first. */
+const causes: Record<FailureReason, { label?: string; fix?: string }> = {
+  deadline: { label: "the job ran out of time" },
+  lock: { label: "the memory was busy with another write" },
+  interrupted: { label: "the session ended before the job was done" },
+  other: {},
+  child_exit: { fix: "the line above names the cause; when no model answers, set memory.facts.model or connect one with /login" },
+  invalid_extraction: { label: "the answer of the model could not be read", fix: "another model in memory.facts.model" },
+  too_large: { label: "one part of a conversation is too large for one job", fix: "nothing: that part stays too large, and a retry runs it the same way" },
+  people_too_large: { label: "the list of known people is too large for one job", fix: "shorten people/, or turn memory.people.enabled off" },
+  secret: { label: "something that looks like a secret", fix: "nothing: text like a secret is never kept" },
+  dirty: { label: "the memory repository has uncommitted changes", fix: "/memfs diff, then commit or undo the changes" },
+};
+
 export function factsReport(repo: Repo, now = Date.now()): string {
   const queue = new FactsQueue(repo);
   const lines = [`Facts of ${repo.id}`, `waiting: ${queue.pending().length}`];
@@ -410,7 +456,11 @@ export function factsReport(repo: Repo, now = Date.now()): string {
   const next = Math.min(...failures.flatMap((failure) => (failure.nextAt ? [Date.parse(failure.nextAt)] : [])));
   lines.push(`stopped: ${parked.length}`, `will be tried again: ${failures.length - parked.length}${Number.isFinite(next) ? ` (next in ${Math.max(0, Math.ceil((next - now) / 60_000))} min)` : ""}`);
   for (const failure of [...failures].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, 5))
-    lines.push(`- ${failure.conversation}: ${failure.state} after ${failure.streak} (${failure.reason}) ${failure.detail.slice(0, 200)}`);
+    lines.push(`- ${failure.conversation}: ${failure.state} after ${failure.streak} (${failure.reason}) ${failure.detail.slice(0, 200)}${causes[failure.reason]?.label ? ` - ${causes[failure.reason]!.label}` : ""}`);
   if (failures.length > 5) lines.push(`... and ${failures.length - 5} more`);
-  return [...lines, "Try them again: /facts retry [--conversation <id>]"].join("\n");
+  // The cause behind most stopped batches that only the person can remove.
+  const counts = new Map<FailureReason, number>();
+  for (const failure of parked) if (causes[failure.reason]?.fix) counts.set(failure.reason, (counts.get(failure.reason) ?? 0) + 1);
+  const [first] = [...counts].sort((a, b) => b[1] - a[1]);
+  return [...lines, first ? `What helps: ${causes[first[0]].fix}. Then: /facts retry [--conversation <id>]` : "Try them again: /facts retry [--conversation <id>]"].join("\n");
 }

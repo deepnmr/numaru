@@ -5,6 +5,11 @@ formatters:
   enable:
     - goimports
     - gofumpt
+  settings:
+    goimports:
+      # Imports of this module go into a group of their own, after the others.
+      local-prefixes:
+        - @@module@@
 
 run:
   modules-download-mode: readonly
@@ -27,6 +32,7 @@ linters:
     - makezero
     - nilerr
     - nilnil
+    - recvcheck
     - rowserrcheck
     - sqlclosecheck
     - staticcheck

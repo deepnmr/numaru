@@ -57,7 +57,8 @@ export default async function goalAfterCompact(world) {
       world
         .modelLog()
         .slice(offset)
-        .find((e) => e.kind === "system")?.systemPrompt ?? "";
+        // The extraction of facts may run beside the turn, with a prompt of its own.
+        .find((e) => e.kind === "system" && !e.systemPrompt.startsWith("You pick lasting facts"))?.systemPrompt ?? "";
     check(
       prompt.includes("Durable compact objective"),
       "goal survives compaction",

@@ -2,7 +2,7 @@
 // and to the lead through mailboxes, and a list of work they share.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
@@ -77,7 +77,10 @@ export const team: FeatureModule = {
     };
     const statusOf = (member: TeamMember): MemberStatus => {
       if (member.dismissed) return "shutdown_approved";
-      const state = member.workerId ? workers().get(member.workerId)?.state : undefined;
+      const worker = member.workerId ? workers().get(member.workerId) : undefined;
+      const state = worker?.state;
+      // Put to rest with the session that carried it: it goes on when a message comes.
+      if ((state === "running" || state === "queued") && worker?.holder === undefined) return "idle";
       return state === "running" || state === "completed" ? state : state === "queued" ? "pending" : "errored";
     };
     const reachable = (state: TeamState) => state.members.filter((member) => !member.dismissed);
@@ -98,7 +101,9 @@ export const team: FeatureModule = {
       while (!existsSync(real)) real = dirname(real);
       const inside = relative(realpathSync(cwd), join(realpathSync(real), relative(real, path)));
       if (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside)) {
-        mkdirSync(path, { recursive: true });
+        // Only what the team made is removed with it, never a folder that was there before.
+        const made = mkdirSync(path, { recursive: true });
+        if (made !== undefined) member.worktreeCreated ??= made;
         return path;
       }
       let trees: string[] = [];
@@ -206,6 +211,7 @@ export const team: FeatureModule = {
       const undo = (error: unknown): never => {
         for (const member of state.members) if (member.workerId) workers().release(member.workerId);
         store.remove(state.id);
+        clear(state);
         throw error;
       };
       if (failure) undo(failure);
@@ -217,6 +223,16 @@ export const team: FeatureModule = {
         .catch(undo);
       lead(active);
       return active;
+    }
+
+    function clear(state: TeamState): void {
+      for (const { worktreeCreated } of state.members)
+        if (worktreeCreated)
+          try {
+            rmSync(worktreeCreated, { recursive: true, force: true });
+          } catch (error) {
+            api.emit("team_cleanup_failed", { team: state.id, path: worktreeCreated, error: String(error) });
+          }
     }
 
     function remove(id: string): Promise<string[]> {
@@ -235,6 +251,7 @@ export const team: FeatureModule = {
           workers().release(workerId);
         }
         store.remove(id);
+        clear(state);
         return stopped;
       })().finally(() => deleting.delete(id));
       deleting.set(id, work);
@@ -482,7 +499,7 @@ export const team: FeatureModule = {
           const task = await listOf(args.team_run_id).create({
             subject: String(args.subject),
             description: String(args.description),
-            blockedBy: Array.isArray(args.blocked_by) ? args.blocked_by.map(String) : [],
+            blockedBy: Array.isArray(args.blocked_by) ? [...new Set(args.blocked_by.map(String))] : [],
           });
           return textResult(`Added to the list:\n${line(task)}`, task);
         }),

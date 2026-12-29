@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { isRecord } from "../core/private-files.ts";
+import { gitEnvironment } from "../core/git-env.ts";
 
 export const limits = {
   missingRatio: 0.5,
@@ -39,7 +40,7 @@ export function git(cwd: string, ...args: string[]): Promise<string | undefined>
     execFile(
       "git",
       ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args],
-      { cwd, timeout: 5000, maxBuffer: 64 * 1024 * 1024, encoding: "utf8", windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } },
+      { cwd, timeout: 5000, maxBuffer: 64 * 1024 * 1024, encoding: "utf8", windowsHide: true, env: gitEnvironment() },
       (error, stdout) => done(error ? undefined : stdout),
     );
   });

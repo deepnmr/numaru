@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Ui } from "../contract.ts";
 import type { Output, Item, Intent } from "./wire.ts";
+import { plainActions } from "./reading.ts";
 const forbiddenApps = new Set([
   "dev.warp.warp-stable",
   "dev.warp.warp-preview",
@@ -62,6 +63,7 @@ export function classify(
     ...(target.path ?? []),
     ...target.risk,
     ...(Array.isArray(intent.params.path) ? intent.params.path : []),
+    ...(intent.action === "action" ? [String(intent.params.name)] : []),
   ]
     .join(" ")
     .normalize("NFKC")
@@ -97,6 +99,7 @@ export function classify(
     (["press", "toggle", "menu", "click", "drag"].includes(intent.action) &&
       !/[\p{L}\p{N}]/u.test(target.name)) ||
     intent.action === "chord" ||
+    (intent.action === "action" && !plainActions.includes(String(intent.params.name))) ||
     (intent.action === "set" &&
       previous !== undefined &&
       previous !== "" &&

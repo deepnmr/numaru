@@ -86,6 +86,7 @@ export const mutations = [
   "click",
   "drag",
   "scroll",
+  "action",
 ] as const;
 export const actions = [
   "status",
@@ -96,6 +97,7 @@ export const actions = [
   "menus",
   "capture",
   "wait",
+  "open",
   ...mutations,
 ] as const;
 export type Action = (typeof actions)[number];
@@ -117,25 +119,33 @@ export const params: Record<(typeof mutations)[number], Rule> = {
   set: obj({ text: str(2048, 0) }),
   type: obj({ text: str(2048) }),
   chord: obj({ keys: array(str(20), 4, 1) }),
-  click: obj({ point }),
+  click: obj({ point, count: qty(2, 1), button: one("left", "middle", "right") }, ["count", "button"]),
   scroll: obj({ dx: delta, dy: delta, point }, ["point"]),
   drag: obj({ from: point, to: point }),
+  action: obj({ name: str(64) }),
 };
+/** The longest a wait may last, also for a quiet window. */
+export const longestWait = 120000;
 export const queries = {
   status: empty,
   close: empty,
   list: obj({ kind: one("apps", "windows", "displays"), app: id }, ["app"]),
-  tree: obj({ win: id, maxNodes: qty(500, 1) }, ["maxNodes"]),
+  tree: obj({ win: id, maxNodes: qty(500, 1), query: str(256), since: id }, ["maxNodes", "query", "since"]),
   locate: obj({ win: id, gen: id, point }),
   menus: obj({ win: id }),
   capture: obj({ target, crop, maxPx: qty(4096, 1) }, ["crop", "maxPx"]),
-  wait: obj({
-    win: id,
-    role: id,
-    name: id,
-    state: one("present", "absent", "focused", "selected", "enabled"),
-    timeoutMs: qty(10000, 1),
-  }),
+  wait: obj(
+    {
+      win: id,
+      role: id,
+      name: id,
+      state: one("present", "absent", "focused", "selected", "enabled", "quiet"),
+      quietMs: qty(longestWait, 0),
+      timeoutMs: qty(longestWait, 1),
+    },
+    ["role", "name", "quietMs", "timeoutMs"],
+  ),
+  open: obj({ name: str(256), window: id }, ["window"]),
 };
 const common = { win: id, gen: id, ref: id, route };
 const fields = Object.assign(
@@ -145,7 +155,7 @@ const fields = Object.assign(
   {
     params: obj(
       Object.assign({}, ...Object.values(params).map((x) => x.properties)),
-      ["keys", "path", "text", "dx", "dy", "from", "to", "point"],
+      ["keys", "path", "text", "dx", "dy", "from", "to", "point", "count", "button", "name"],
     ),
   },
 ) as Record<string, Rule>;

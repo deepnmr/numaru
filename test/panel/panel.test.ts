@@ -57,6 +57,11 @@ test("each section says what it knows", () => {
   expect(blocks(facts({ context: 5 }), { context: true }, 40).map((rows) => rows[0]!.text)).toEqual(["CONTEXT  5", "~/work"]);
 });
 
+test("a stopped helper is marked with a plain hyphen", () => {
+  const rows = shown({ helpers: [helper("a", "cancelled", now - 9000, now - 2000), helper("b", "interrupted", now - 9000, now - 2000)] });
+  expect(rows.find((block) => block.startsWith("AGENTS"))?.split("\n").slice(1).map((line) => line[0])).toEqual(["-", "-"]);
+});
+
 test("a line has the width of its column, whatever the text holds", () => {
   for (const text of ["a", "가나다라마바사", "x\u001b]8;;evil\u0007y\nz", "e\u0301".repeat(20)]) expect(Bun.stringWidth(draw({ text }, 9))).toBe(9);
   expect(draw({ text: "red", color: "error" }, 5)).toBe("\u001b[31mred  \u001b[0m");

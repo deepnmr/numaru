@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inheritedFlags } from "../../src/core/launch.ts";
 import { birthOf } from "../../src/core/process.ts";
-import { continueNote, lastMessage } from "../../src/workers/index.ts";
+import { continueNote, lastMessage, silence } from "../../src/workers/index.ts";
 import { text } from "../support/fake-api.ts";
 import { settled, world } from "./support.ts";
 
@@ -62,7 +62,7 @@ test("the limits put workers in line, by model and in all", async () => {
   expect(states()).toEqual(["completed", "running", "running", "running", "queued"]);
 });
 
-test("a level goes along, a refused login closes its provider, and a request too large for the first model moves on", async () => {
+test("a level goes along and on to the next models, a refused login closes its provider, and a request too large for the first model moves on", async () => {
   const { fake, service, last } = open();
   fake.models = ["a", "b"].map((id) => ({ provider: "fake", id })).concat({ provider: "other", id: "c" });
   fake.setSettings("models", { categories: { default: ["fake/a:high", "fake/b", "other/c"] } });
@@ -70,13 +70,13 @@ test("a level goes along, a refused login closes its provider, and a request too
   await settled();
   expect(last().options.model).toEqual({ provider: "fake", id: "a", level: "high" });
   last().fail("prompt is too long: 9 tokens > 8 maximum");
-  expect(last().options.model).toEqual({ provider: "fake", id: "b" });
+  expect(last().options.model).toEqual({ provider: "fake", id: "b", level: "high" });
   last().fail("model_not_found");
-  expect(last().options.model).toEqual({ provider: "other", id: "c" });
+  expect(last().options.model).toEqual({ provider: "other", id: "c", level: "high" });
   service.start(job);
   await settled();
   last().fail("401 Unauthorized");
-  expect(last().options.model).toEqual({ provider: "other", id: "c" });
+  expect(last().options.model).toEqual({ provider: "other", id: "c", level: "high" });
 });
 
 test("the next model takes over when the first cannot answer at all, but not after work was done", async () => {
@@ -142,6 +142,32 @@ test("a worker process inherits the limits of this one, not its prompt", () => {
   const argv = ["node", "nmr", "--approve", "-xt", "bash", "--agent-dir=/a/b", "--model", "x/y", "--no-mcp", "--", "--offline"];
   expect(inheritedFlags(["node", "nmr", "--yolo"])).toEqual(["--yolo"]);
   expect(inheritedFlags(argv)).toEqual(["--approve", "-xt", "bash", "--agent-dir", "/a/b", "--no-mcp"]);
+});
+
+test("a trust given on the command line goes only to a worker in the same folder", () => {
+  const argv = ["node", "nmr", "-a", "--no-mcp"];
+  expect(inheritedFlags(argv, process.cwd())).toEqual(["-a", "--no-mcp"]);
+  const below = join(process.cwd(), "test");
+  expect(inheritedFlags(argv, below)).toEqual(["--no-mcp"]);
+});
+
+test("a worker gets the text set for its agent; a chain with nothing connected says what to fix", async () => {
+  const { fake, service, played } = open();
+  fake.setSettings("delegate", { agentInstructions: { worker: "WORKER EXTRA" } });
+  service.start(job);
+  await settled();
+  expect(readFileSync(played[0]!.options.instructions!, "utf8")).toContain("WORKER EXTRA");
+  fake.setSettings("models", { categories: { deep: ["gone/model"] } });
+  expect(() => service.start({ ...job, category: "deep" })).toThrow(/Not connected in this session: gone\..*models\.categories\.deep/);
+});
+
+test("a team member keeps the tools of its agent; a graph node may use what the session has", async () => {
+  const { service, played } = open();
+  service.start({ ...job, owner: "team:t:alice", tools: ["task_send"] });
+  service.start({ ...job, owner: "graph:r:n" });
+  await settled();
+  expect(played[0]!.options.tools.toSorted()).toEqual(["bash", "edit", "read", "task_send", "write"]);
+  expect(played[1]!.options.tools).toContain("web_search");
 });
 
 test("a worker of another session is neither read nor stopped nor written, until its work moves here", async () => {
@@ -211,5 +237,41 @@ test("task_output shows the workers of this session only, and none whose record 
     }
   } finally {
     second.fake.dispose();
+  }
+});
+
+test("a worker passes over a provider whose account limit is spent, and after a second unclear limit there", async () => {
+  const { fake, service, last } = open();
+  fake.models = ["alpha", "beta", "gamma"].map((id) => ({ provider: "fake", id })).concat({ provider: "other", id: "delta" });
+  fake.setSettings("models", { categories: { default: ["fake/alpha", "fake/beta", "fake/gamma", "other/delta"] } });
+  service.start(job);
+  await settled();
+  last().fail("insufficient_quota: the organization is out of credits");
+  expect(last().options.model).toEqual({ provider: "other", id: "delta" });
+  service.start(job);
+  await settled();
+  last().fail("429 usage limit reached");
+  expect(last().options.model).toEqual({ provider: "fake", id: "beta" });
+  last().fail("429 usage limit reached");
+  expect(last().options.model).toEqual({ provider: "other", id: "delta" });
+});
+
+test("the waiting session hears of a worker that has been silent for long, and of one that waits for an answer", async () => {
+  const kept = { ...silence };
+  Object.assign(silence, { ms: 40, everyMs: 10 });
+  try {
+    const { fake, service, last } = open();
+    await fake.fire("session_start", { reason: "startup" });
+    service.start(job);
+    await settled();
+    const notices = () => fake.sent.filter((item) => item.type === "worker-notice").map((item) => item.text);
+    expect(notices()).toEqual([]);
+    await new Promise((done) => setTimeout(done, 120));
+    expect(notices()).toEqual([expect.stringContaining("has shown no sign of work")]);
+    fake.hasUI = true;
+    await last().options.dialog({ method: "confirm", title: "Run make?", message: "m", options: [] });
+    expect(notices().at(-1)).toContain("waits for an answer on the screen: Run make?");
+  } finally {
+    Object.assign(silence, kept);
   }
 });

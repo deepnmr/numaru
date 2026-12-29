@@ -1,6 +1,9 @@
 // How an event changes a run. The live run and one read back from its log go through the same function.
 import { nodeDone, type GraphNode, type Run, type RunEvent } from "./types.ts";
 
+/** A node whose worker's process dies is started again this often by itself. */
+export const infraRetries = 2;
+
 /** A node without the outcome of its last attempt. */
 export function cleared(node: GraphNode): GraphNode {
   const { error: _error, output: _output, outputBytes: _bytes, completedAt: _completed, startedAt: _started, model: _model, ...rest } = node;
@@ -27,9 +30,11 @@ export function reduce(before: Run | undefined, event: RunEvent): Run {
       break;
     case "run.paused":
       run.status = "paused";
+      if (event.reason === "user_stop") run.stoppedByUser = true;
       break;
     case "run.resumed":
       run.status = "running";
+      delete run.stoppedByUser;
       run.generation = event.generation;
       delete run.completedAt;
       break;
@@ -64,8 +69,15 @@ export function reduce(before: Run | undefined, event: RunEvent): Run {
     case "node.attached":
       edit(event.node, (node) => ({ ...node, workerId: event.workerId, attempt: node.attempt + 1 }));
       break;
+    case "node.infra_retry":
+      edit(event.node, (node) => ({ ...renewed(node), state: "scheduled", infraRetries: event.retry }));
+      run.diagnostics = [...run.diagnostics, { kind: "infra_retry", node: event.node, message: `retried after infra failure (${event.retry}/${infraRetries}): ${event.error.message}`, at: event.at }];
+      break;
     case "node.retried":
       edit(event.node, (node) => ({ ...renewed(node), state: "pending", execAttempt: event.execAttempt }));
+      break;
+    case "guidance.changed":
+      run.guidance = [...(run.guidance ?? []).filter((item) => item.id !== event.guidance.id), event.guidance];
       break;
     case "definition.amended":
       Object.assign(run, event.shape, {

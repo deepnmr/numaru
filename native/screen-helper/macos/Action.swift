@@ -54,10 +54,23 @@ func awaitState(_ limit: Double, _ predicate: () throws -> Bool) throws -> Bool 
 func current(_ w: Window) -> Bool {
   NSWorkspace.shared.frontmostApplication == w.owner && element(w.ax, "AXFocusedWindow") == w.root
 }
+// Element actions that only show, move or step a control; the TS side keeps the same list.
+let plainActions: Set<String> = [
+  "AXPress", "AXIncrement", "AXDecrement", "AXShowMenu", "AXScrollToVisible", "AXShowAlternateUI",
+  "AXShowDefaultUI", "AXPick", "AXCancel", "AXRaise",
+]
+/// Whether the person is working in this app now: it is in front and had input in the last two seconds.
+func inUse(_ w: Window) -> Bool {
+  NSWorkspace.shared.frontmostApplication == w.owner
+    && CGEventSource.secondsSinceLastEventType(
+      .combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 2
+}
 func needsConfirmation(
-  action: String, name: String, role: String, path: [String], text: String, previous: String?
+  action: String, name: String, role: String, path: [String], text: String, previous: String?,
+  named: String = ""
 ) -> Bool {
-  let label = ([name, role] + path).joined(separator: " ").precomposedStringWithCompatibilityMapping
+  if action == "action" && !plainActions.contains(named) { return true }
+  let label = ([name, role, named] + path).joined(separator: " ").precomposedStringWithCompatibilityMapping
     .replacingOccurrences(of: "[\\s\\p{Cf}]", with: "", options: .regularExpression)
   let direct = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
   if action == "chord" || ["yes", "ok", "예", "네"].contains(direct) { return true }
@@ -113,11 +126,19 @@ extension Desktop {
     let params = [
       "press": "", "toggle": "", "raise": "", "focus": "", "set": "text", "type": "text",
       "chord": "keys", "menu": "path", "scroll": "dx dy", "click": "point", "drag": "from to",
+      "action": "name",
     ]
     guard let fields = params[action], ["foreground", "background"].contains(route) else {
       throw Denial("Protocol")
     }
-    try exact(p, fields, action == "scroll" ? "point" : "")
+    try exact(p, fields, action == "scroll" ? "point" : action == "click" ? "count button" : "")
+    if action == "click" {
+      guard [nil, 1, 2].contains(p["count"] as? Int),
+        p["count"] == nil || p["count"] is Int,
+        [nil, "left", "middle", "right"].contains(p["button"] as? String),
+        p["button"] == nil || p["button"] is String
+      else { throw Denial("Protocol") }
+    }
     if action == "menu" {
       guard let path = p["path"] as? [String], path == s.paths[ref],
         s.paths.values.filter({ $0 == path }).count == 1
@@ -125,7 +146,7 @@ extension Desktop {
     } else if !CFEqual(e, w.root) && element(e, "AXWindow") != w.root {
       throw Denial("StaleRef")
     }
-    if route == "background" && !["press", "toggle", "menu", "set"].contains(action) {
+    if route == "background" && !["press", "toggle", "menu", "set", "action"].contains(action) {
       throw Denial("BackgroundUnavailable")
     }
     if action == "set" || action == "type" {
@@ -139,10 +160,10 @@ extension Desktop {
         writable.boolValue
       else { throw Denial("ReadOnly") }
     }
-    if ["press", "toggle", "menu"].contains(action) {
+    if ["press", "toggle", "menu", "action"].contains(action) {
       var actions: CFArray?
       guard AXUIElementCopyActionNames(e, &actions) == .success,
-        (actions as? [String] ?? []).contains("AXPress")
+        (actions as? [String] ?? []).contains(action == "action" ? text(p, "name") : "AXPress")
       else { throw Denial("Unsupported") }
     }
     for field in ["point", "from", "to"] where p[field] != nil {
@@ -155,7 +176,7 @@ extension Desktop {
     if action == "set" && previous == nil { throw Denial("ReadOnly") }
     let consequence = needsConfirmation(
       action: action, name: name, role: role, path: s.paths[ref] ?? [], text: text(p, "text"),
-      previous: previous)
+      previous: previous, named: text(p, "name"))
     let ticket = key()
     tickets = [
       ticket: Ticket(
@@ -165,7 +186,7 @@ extension Desktop {
     var result: Object = [
       "ticket": ticket, "app": w.app, "win": w.id, "role": role, "name": name,
       "risk": consequence ? ["consequence"] : [String](),
-      "route": route, "proof": "changed", "expiresMs": 30000,
+      "route": route, "proof": "changed", "expiresMs": 30000, "inUse": inUse(w),
     ]
     if action == "type" || action == "chord" {
       result["focused"] = element(w.ax, "AXFocusedUIElement") == e
@@ -224,8 +245,9 @@ extension Desktop {
           frames.removeAll()
         }
         switch action {
-        case "press", "toggle", "menu":
-          guard AXUIElementPerformAction(e, "AXPress" as CFString) == .success else {
+        case "press", "toggle", "menu", "action":
+          let name = action == "action" ? text(p, "name") : "AXPress"
+          guard AXUIElementPerformAction(e, name as CFString) == .success else {
             throw Denial("Unconfirmed", "unknown")
           }
         case "set":
@@ -274,7 +296,17 @@ extension Desktop {
               throw Denial("StaleFrame")
             }
           }
-          try control.pointer(start.0)
+          let which: CGMouseButton =
+            ["right": .right, "middle": .center][text(p, "button")] ?? .left
+          let count = Int64(p["count"] as? Int ?? 1)
+          if action == "click" && count == 2 {
+            try control.pointer(start.0, which, clickState: 1)
+            try control.lift()
+            guard current(w), CFEqual(try locate(point, w).1, e) else {
+              throw Denial("StaleFrame", "partial")
+            }
+          }
+          try control.pointer(start.0, action == "click" ? which : .left, clickState: count)
           if action == "drag" {
             guard let end = p["to"] as? Object else { throw Denial("StaleFrame") }
             let target = try locate(end, w)

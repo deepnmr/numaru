@@ -1,5 +1,5 @@
 // Two sessions on the real engine that talk: started from idle, taken into a running turn or queued behind it, kept for a
-// closed session and delivered once at its next start, read by the other side, and no reply in a circle. A session that is
+// closed session and delivered once at its next start, read by the other side, and answered by a message back. A session that is
 // open twice gets its messages where it was opened last.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -77,10 +77,12 @@ export default async function scenario(world) {
     const news = threadCommand(world, "read", "beta", "--cursor", waited.next_cursor);
     equal([news.items, news.truncated], [[], false], "nothing new after the last message");
 
-    // A reply to the sender is refused; the sender reads instead.
+    // The receiver may answer the one that wrote, as a message of its own.
     await alpha.send("prompt", { message: "tell beta REPLY-PLEASE" });
-    await until("the circle is refused", () => JSON.stringify(beta.events).includes("loop_detected"));
-    equal(custom(alpha, "CIRCLE").length, 0, "nothing came back");
+    await until("the answer comes back", () => custom(alpha, "CIRCLE").length === 1);
+    check(custom(alpha, "CIRCLE")[0].message.content.includes("sender_session="), "it names who answered");
+    await new Promise((done) => setTimeout(done, 1500));
+    equal([custom(alpha, "CIRCLE").length, custom(beta, "REPLY-PLEASE").length], [1, 1], "once each");
 
     // A session that was killed gets its message at the next start.
     beta.child.kill("SIGKILL");

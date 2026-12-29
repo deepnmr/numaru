@@ -29,7 +29,7 @@ test("one closed shape; no authority or batches", () => {
         win: "w",
         state: "present",
         role: "r",
-        timeoutMs: 10001,
+        timeoutMs: 120001,
       },
     }),
   ).toBeUndefined();

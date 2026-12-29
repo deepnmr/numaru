@@ -340,6 +340,10 @@ test("a helper of numaru belongs to the session that started it", () => {
   const read = ok<Read>("read", "lead", "--platform", "numaru");
   expect(read.results[0]!.session.subagent_count).toBe(1);
   expect(read.results[0]!.subagents).toMatchObject([{ id: "w-1", parent_id: "lead", owner: "team:t-1:ana" }]);
+  const lead = join(home, ".numaru/agent/sessions/-w-/t_lead.jsonl");
+  const helper = ok<{ results: { id: string; links?: unknown }[] }>("list", "--platform", "numaru", "--include-subagents").results.find((row) => row.id === "w-1");
+  expect(helper!.links).toEqual([{ platform: "numaru", id: "lead", path: lead }]);
+  expect(ok<{ results: { id: string; links?: unknown }[] }>("list", "--platform", "numaru").results.map((row) => row.links)).toEqual([undefined]);
 });
 
 test("a store that is reached twice, over a link, is read once and does not use up the files of the others", () => {

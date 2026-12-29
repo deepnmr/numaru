@@ -121,7 +121,28 @@ const ultimateBrowsing = {
 	},
 };
 
-const skills = { frontend, "ast-grep": astGrep, "ultimate-browsing": ultimateBrowsing };
+/** Material of the programming skill: the documentation of TLA-ts, which checks the order of concurrent steps. */
+const programming = {
+	"tla-ts": {
+		repository: "aidenybai/tla-ts",
+		commit: "1a2e24702cb443867503ac5a30c705364fcbe393",
+		license: "MIT",
+		files: [
+			["LICENSE", "LICENSE"],
+			["tla-skill.md", "skills/tla/SKILL.md"],
+			["state-and-actions.md", "packages/website/docs/state-and-actions.md"],
+			["invariants.md", "packages/website/docs/invariants.md"],
+			["types-and-bounds.md", "packages/website/docs/types-and-bounds.md"],
+			["separate-models.md", "packages/website/docs/separate-models.md"],
+			["reading-a-failure.md", "packages/website/docs/reading-a-failure.md"],
+			["limits.md", "packages/website/docs/limits.md"],
+			["finding-a-race.md", "packages/website/docs/finding-a-race.md"],
+			["cli.md", "packages/website/docs/cli.md"],
+		],
+	},
+};
+
+const skills = { frontend, "ast-grep": astGrep, programming, "ultimate-browsing": ultimateBrowsing };
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 

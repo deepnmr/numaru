@@ -76,6 +76,8 @@ export interface Input {
   };
   inspect: { intent: Intent };
   commit: { ticket: string; permit: Permit };
+  find: { name: string };
+  launch: { app: string; permit: Permit };
   pulse: { epoch: number };
   stop: { epoch: number; reason: StopReason };
   close: Record<string, never>;
@@ -146,6 +148,8 @@ export interface Output {
     route: Intent["route"];
     proof: string;
     expiresMs: number;
+    /** The person is working in this app right now. */
+    inUse?: boolean;
   };
   commit: {
     route: Intent["route"];
@@ -154,6 +158,8 @@ export interface Output {
     restored: boolean;
     released: boolean;
   };
+  find: { items: Item[] };
+  launch: { launched: boolean };
   pulse: { epoch: number; stopReady: boolean };
   stop: Release;
   close: { closed: boolean; released: boolean };
@@ -180,7 +186,7 @@ const bool = { type: "boolean" },
 const permit = obj({
   call: id,
   epoch: num,
-  approved: array(one("front", "consequence", "capture"), 3),
+  approved: array(one("front", "consequence", "capture", "launch"), 4),
   deadlineMs: qty(30000, 1),
 });
 const send = {
@@ -202,6 +208,8 @@ const send = {
     ["crop", "windows", "authorization"],
   ),
   commit: obj({ ticket: id, permit }),
+  find: obj({ name: str(256) }),
+  launch: obj({ app: id, permit }),
   pulse: obj({ epoch: num }),
   stop: obj({ epoch: num, reason: one("abort", "user", "close", "fault") }),
   close: empty,
@@ -295,8 +303,9 @@ const receive = {
       route,
       proof: id,
       expiresMs: qty(30000, 1),
+      inUse: bool,
     },
-    ["path", "focused"],
+    ["path", "focused", "inUse"],
   ),
   commit: obj({
     route,
@@ -305,6 +314,8 @@ const receive = {
     restored: bool,
     released: bool,
   }),
+  find: obj({ items: array(obj({ key: id, name }), 50) }),
+  launch: obj({ launched: bool }),
   pulse: obj({ epoch: num, stopReady: bool }),
   stop: obj(
     {

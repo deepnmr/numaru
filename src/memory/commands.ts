@@ -69,8 +69,10 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
     if (!repo.exists() || !repo.head()) throw new MemoryError(`This project has no memory yet (${repo.dir}). It starts with the first thing you save, or with /init.`);
     return repo;
   };
-  const booked = (what: string, result: string | Reserved): string => {
+  const booked = (what: string, result: string | (Reserved & { recovered?: string })): string => {
     if (typeof result === "string") return `No ${what}: ${result}.`;
+    const { recovered, ...rest } = result;
+    if (recovered) return `${booked(what, rest)} The run before, ${recovered}, had stopped without finishing; it was settled first.`;
     if (result.status === "active") {
       // A job that could not even start has already been settled.
       const ended = host.tidy().results().find((item) => item.id === result.run.id);
@@ -129,7 +131,7 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
     ].join("\n");
   });
 
-  const steps = ["status", "init", "sync", "repair", "reset", "backup", "restore", "diff", "tokens"];
+  const steps = ["status", "init", "sync", "repair", "reset", "backup", "restore", "diff", "tokens", "adopt"];
   const backups = () => {
     const { root } = host.repo();
     return existsSync(root) ? readdirSync(root).filter((name) => name.startsWith("backup-")).sort() : [];
@@ -186,7 +188,7 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
           `folder: ${repo.dir}`,
           `commit: ${shortSha(repo.head()!)}`,
           `state: ${dirty.length ? `${dirty.length} uncommitted changes` : "clean"}`,
-          `copy: ${url ? redactUrl(url) : "none"}`,
+          `copy: ${url ? `${redactUrl(url)}, ${repo.ahead()} commits not there yet` : "none"}`,
           ...dirty,
           ...(usage.length ? ["skills read:", ...usage.map(([skill, { count, lastUsedAt }]) => `  ${skill}: ${count}, last ${lastUsedAt}`)] : []),
         ].join("\n");
@@ -229,6 +231,14 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
         return `Copied to ${join(repo.root, backup())}`;
       case "diff":
         return maskSecrets(repo.run(["diff", "HEAD"]).stdout.trim() || repo.status().join("\n")) || "Nothing is uncommitted.";
+      case "adopt": {
+        idle();
+        const conversation = context.session.id();
+        const taken = repo.adopt(conversation ? { "Numaru-Adopted-By": conversation } : {});
+        if (!taken) return "Nothing is uncommitted.";
+        host.showAgain();
+        return `Committed ${shortSha(taken.sha)}: ${taken.paths.join(", ")}. The memory can be written again.`;
+      }
       default: {
         const { total, files } = systemSize(systemFiles(repo, repo.head()!));
         return [`system/ has about ${total} tokens (four bytes count as one)`, ...files.map((file) => `${String(file.tokens).padStart(7)}  ${file.path}`)].join("\n");
@@ -272,7 +282,7 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
       return "The copy is up to date.";
     }
     const log = existsSync(repo.mirrorLog) ? readFileSync(repo.mirrorLog, "utf8").trim().split("\n").slice(-20) : [];
-    return [`copy: ${redactUrl(now)}`, ...log].join("\n");
+    return [`copy: ${redactUrl(now)}`, `commits not there yet: ${repo.ahead()}`, ...log].join("\n");
   });
 
   command("sleeptime", "Show how the memory works in the background and what it did last.", () => {

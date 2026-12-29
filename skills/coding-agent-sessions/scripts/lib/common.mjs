@@ -140,6 +140,7 @@ export function publicFields(item) {
 		parent_id: item.parent_id,
 		agent: item.agent,
 		...(item.owner ? { owner: item.owner } : {}),
+		...(item.links ? { links: item.links.map((link) => ({ ...link })) } : {}),
 	};
 }
 

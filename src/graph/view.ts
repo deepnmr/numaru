@@ -66,6 +66,8 @@ export function snapshot(run: Run, workerOf: WorkerOf) {
     critical_path: run.criticalPath,
     bottlenecks: run.bottlenecks.filter((item) => item.blocks > 0).slice(0, 5),
     diagnostics: run.diagnostics,
+    ...(run.stoppedByUser ? { stopped_by_user: true } : {}),
+    ...(run.guidance?.length ? { guidance: run.guidance } : {}),
     amend_count: run.amendments.length,
     nodes: run.nodes.map((node) => {
       const input = inputOf(run, node.id);
@@ -95,7 +97,7 @@ const isLive = (state: NodeState) => state === "scheduled" || state === "running
 
 /** The state of a run for the model: short for what is as expected, full where something is to be read. */
 export function report(run: Run, workerOf: WorkerOf, resultPath: (node: string) => string, now = Date.now()): string {
-  const lines = [`Run ${run.id} "${flat(run.name)}" is ${run.status}: ${countText(run)}.`];
+  const lines = [`Run ${run.id} "${flat(run.name)}" is ${run.status}${run.stoppedByUser ? " (stopped by the user; resume goes on)" : ""}: ${countText(run)}.`];
   for (const node of run.nodes) {
     const worker = isLive(node.state) ? workerOf(node) : undefined;
     const last = worker?.lastActivityAt ? now - Date.parse(worker.lastActivityAt) : undefined;
@@ -115,6 +117,8 @@ export function report(run: Run, workerOf: WorkerOf, resultPath: (node: string) 
     }
   }
   for (const { message, node } of run.diagnostics) lines.push(`note${node ? ` on ${node}` : ""}: ${message}`);
+  for (const item of run.guidance ?? [])
+    if (item.state !== "removed") lines.push(`guidance ${item.id} (${item.state}) for ${item.node ?? "the whole run"}: ${clip(item.text, 300)}`);
   return lines.join("\n");
 }
 

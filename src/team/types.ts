@@ -24,6 +24,8 @@ export interface TeamMember extends TeamMemberSpec {
   workerId?: string;
   /** Set once the lead has let the member go. */
   dismissed?: boolean;
+  /** The topmost folder the team made for worktreePath; it goes when the team is deleted. */
+  worktreeCreated?: string;
 }
 export interface ShutdownRequest {
   member: string;

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ModelRef } from "../../src/contract.ts";
-import { createProfile, namesModel, parseRung, resolveProfile, fittingLevel } from "../../src/models/profile.ts";
+import { createProfile, describeRungs, namesModel, parseRung, resolveProfile, fittingLevel } from "../../src/models/profile.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
 
 let fake: Fake | undefined;
@@ -106,6 +106,19 @@ test("without a setting a new session takes the first built-in profile that is c
   expect(fake.notes.at(-1)).toMatchObject({ type: "info", message: expect.stringContaining("/login") });
 });
 
+test("each line of a profile is applied, without a working login, or not reached", () => {
+  const known = ["a/one", "b/two", "c/three"].map(ref);
+  const profiles = { lane: { models: ["x/none", "b/two", "c/three"] } };
+  expect(describeRungs("lane", profiles, { known }, ref("b/two"))).toEqual([
+    { model: "x/none", state: "no-login" },
+    { model: "b/two", state: "applied" },
+    { model: "c/three", state: "not-reached" },
+  ]);
+  expect(describeRungs("lane", profiles, { known }, undefined).map(({ state }) => state)).toEqual(["no-login", "no-login", "no-login"]);
+  expect(describeRungs("c/three", profiles, { known }, ref("c/three"))).toEqual([{ model: "c/three", state: "applied" }]);
+  expect(describeRungs("missing", profiles, { known }, undefined)).toEqual([]);
+});
+
 test("the command lists the profiles and uses one in a terminal too", async () => {
   world([], "").mode = "tui";
   await fake!.run("profile");
@@ -113,6 +126,7 @@ test("the command lists the profiles and uses one in a terminal too", async () =
   expect(fake!.notes[0]!.message).toContain("daily-normal (Daily · Normal): nothing connected");
   await fake!.run("profile", "office");
   expect(fake!.model).toEqual(ref("b/two"));
+  expect(fake!.notes.at(-1)!.message.split("\n").slice(1)).toEqual(["  no-login    a/one", "  applied     b/two"]);
   await fake!.run("profile", "wrong");
   expect(fake!.notes.at(-1)).toMatchObject({ type: "warning" });
   expect(fake!.model).toEqual(ref("b/two"));

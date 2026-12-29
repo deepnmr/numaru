@@ -16,6 +16,7 @@ import { team } from "./team/index.ts";
 import { graph } from "./graph/index.ts";
 import { teamMember } from "./team/member.ts";
 import { flow } from "./flow/index.ts";
+import { claims } from "./claims/index.ts";
 import { aside } from "./aside/index.ts";
 import { format } from "./edits/format.ts";
 import { comments } from "./edits/comments.ts";
@@ -32,6 +33,7 @@ import { kibitzer } from "./kibitzer/index.ts";
 import { herdr } from "./herdr/index.ts";
 import { thread } from "./thread/index.ts";
 import { panel } from "./panel/index.ts";
+import { feedback } from "./feedback/index.ts";
 import { upper } from "./upper/index.ts";
 import { admin } from "./admin/index.ts";
 
@@ -52,6 +54,7 @@ export const features: readonly FeatureModule[] = [
 	team,
 	graph,
 	flow,
+	claims,
 	aside,
 	format,
 	comments,
@@ -68,6 +71,7 @@ export const features: readonly FeatureModule[] = [
 	herdr,
 	thread,
 	panel,
+	feedback,
 	upper,
 	admin,
 ];

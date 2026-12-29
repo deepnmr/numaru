@@ -18,21 +18,26 @@ export function createClient({ agentDir, cwd, uid, user, store }: ClientOptions)
   const { relay } = gateway;
   return {
     list: (input = {}) => answer(() => gateway.list(input)),
-    read: (input) => answer(() => gateway.read(input)),
+    read: (input, signal) => answer(() => gateway.read(input, signal)),
     send: (input) =>
       answer(async () => {
-        const { binding_id, thread, author, mode, text, idempotency_key } = input;
+        const { binding_id, thread, author, mode, text, idempotency_key, collapse_key } = input;
         if (binding_id === undefined) {
           if (author) return fail("invalid_arguments", "Only a message through a binding has an author.");
           if (thread === undefined) return fail("invalid_arguments", "Name the session or a binding.");
-          return gateway.send({ thread, message: text, delivery: mode, expected_turn_id: input.expected_turn_id, all_scope: input.all_scope, idempotency_key });
+          if (collapse_key !== undefined && (collapse_key.length < 1 || collapse_key.length > 200)) return fail("invalid_arguments", "A collapse_key has 1 to 200 characters.");
+          return gateway.send({ thread, message: text, delivery: mode, expected_turn_id: input.expected_turn_id, all_scope: input.all_scope, idempotency_key, collapse_key });
         }
+        if (collapse_key !== undefined) return fail("invalid_arguments", "A message through a binding has no collapse_key.");
         if (thread !== undefined) {
           const { session_durable_id: owner } = await relay.binding(binding_id);
           if (owner !== thread && owner !== (await gateway.sessionId(thread, input.all_scope))) return fail("invalid_arguments", "The binding leads to another session.", { binding_id, session: owner });
         }
         return relay.inbound(binding_id, idempotency_key ?? crypto.randomUUID(), text, { author, mode });
       }),
+    interrupt: (input) => answer(() => gateway.interrupt(input)),
+    close: (input) => answer(() => gateway.close(input)),
+    retract: (input) => answer(() => gateway.retract(input)),
     bind: ({ session, all_scope, idempotency_key, ...binding }) => answer(async () => relay.bind(principal, await gateway.sessionId(session, all_scope), binding as BindInput, idempotency_key)),
     unbind: (input) => answer(async () => relay.unbind(principal, input.binding_id, input.expected_revision, input.idempotency_key)),
     rebind: (input) => answer(async () => relay.rebind(principal, input.binding_id, input.expected_revision, await gateway.sessionId(input.session, input.all_scope), input.idempotency_key)),
@@ -52,5 +57,6 @@ export function createClient({ agentDir, cwd, uid, user, store }: ClientOptions)
     outbox: (input) => answer(() => relay.outbox(input.binding_id, input.after_cursor, input.limit)),
     ack: (input) => answer(async () => relay.ack(input.binding_id, input.cursor, input.provider_message_id)),
     answer: (input) => answer(() => relay.answer(input.binding_id, input.reply_token, input.answer, input.author)),
+    answerQuestion: (input) => answer(() => gateway.answer({ thread: input.session, all_scope: input.all_scope, request_id: input.request_id, text: input.answer, person: input.person })),
   };
 }

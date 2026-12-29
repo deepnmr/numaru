@@ -180,6 +180,7 @@ test("/facts shows failures and runs stopped batches again", async () => {
   expect(seen.facts).toHaveLength(2);
   const checks = fake.shared.service<MemoryHealthService>("memoryHealth").checks();
   expect(checks.find((check) => check.name === "memory-facts")).toMatchObject({ status: "WARN" });
+  expect(checks.find((check) => check.name === "memory-runtime")?.message).toMatch(/^runtime\/ holds .+ \(0% of 2\.0 GiB\)/);
 });
 
 test("/memory unlock removes only an old lock nobody uses, after asking", async () => {

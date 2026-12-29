@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { holdsSecret, maskEnvironment, redactSecrets } from "../../src/core/secrets.ts";
+import { holdsSecret, maskEnvironment, maskShortKeys, redactSecrets } from "../../src/core/secrets.ts";
 
 // Test values are built from parts so that this file itself holds no secret-shaped string.
 const join = (...parts: string[]) => parts.join("");
@@ -84,4 +84,12 @@ test("the value of a variable with a telling name is hidden, tool results keep i
   const line = "DB_PASSWORD=hunter2 PORT=80 npm start";
   expect(maskEnvironment(line)).toBe("DB_PASSWORD=[masked:environment] PORT=80 npm start");
   expect(redactSecrets(line).masked).toBe(0);
+});
+
+test("text only an advisor reads loses shorter keys too", () => {
+  for (const key of [join("sk", "-abcdefgh12"), join("gh", "p_", "a".repeat(24)), join("github", "_pat_", "a".repeat(22)), join("AI", "za", "b".repeat(31))]) {
+    expect(holdsSecret(key)).toBe(false);
+    expect(maskShortKeys(`key ${key} here`)).toBe("key [masked:key] here");
+  }
+  expect(maskShortKeys("risk-assessment sk-learn")).toBe("risk-assessment sk-learn");
 });

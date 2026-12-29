@@ -92,7 +92,9 @@ export const format: FeatureModule = {
     defaults: { mode: "best-effort", languages: {}, maxFileBytes: 1_048_576, timeoutMs: 3000 },
   },
   setup(api, shared) {
+    // Each session hears once about a formatter that is missing.
     const noted = new Set<string>();
+    api.on("session_start", () => noted.clear());
     const busy = new Map<string, Promise<unknown>>();
     // Calls of one answer run side by side. Only the last edit of a file is followed by formatting, so that the formatter
     // never writes over an edit that is still at work.

@@ -56,7 +56,7 @@ export default function (pi) {
     await until("the first commit", () => {
       const [id] = existsSync(agents) ? readdirSync(agents) : [];
       repo = id && join(agents, id, "repo");
-      return repo && existsSync(join(repo, "notes", "facts", "2026-01.md"));
+      return repo && existsSync(join(repo, "notes", "facts", "2026-01.md")) && !existsSync(join(repo, ".git", "index.lock")) && execFileSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" }) === "";
     });
     // Project resources inside the memory, which is the folder a reflection works in.
     mkdirSync(join(repo, ".numaru", "extensions"), { recursive: true });

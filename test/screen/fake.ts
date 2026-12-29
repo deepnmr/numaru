@@ -11,6 +11,7 @@ import type {
   Intent,
   NodeInfo,
   Failure,
+  Item,
 } from "../../src/screen/wire.ts";
 export const app = { key: "mac:apple:example", name: "Notes" };
 export const box = { x: -800, y: 0, w: 400, h: 300 };
@@ -67,6 +68,14 @@ export class Backend implements ScreenBackend {
   elapsed = 0;
   hook: ((op: Op) => Promise<void>) | undefined;
   commitFails: Failure | undefined;
+  features: string[] = [];
+  /** Running apps and open windows when a test sets them; else the one app and its window. */
+  apps: Item[] | undefined;
+  windows: Item[] | undefined;
+  installed: Item[] = [];
+  launched: string[] = [];
+  /** How many more inspections find the person working in the app. */
+  busy = 0;
   async request<K extends Op>(
     op: K,
     a: Input[K],
@@ -81,7 +90,7 @@ export class Backend implements ScreenBackend {
         data = {
           platform: process.platform,
           helperBuild: "test",
-          features: [],
+          features: this.features,
           limits: { lineBytes: 8388608, nodes: 500, textChars: 2048 },
         };
         break;
@@ -91,7 +100,10 @@ export class Backend implements ScreenBackend {
       case "list":
         data = {
           partial: false,
-          items: [(a as Input["list"]).kind === "apps" ? this.app : this.item],
+          items:
+            (a as Input["list"]).kind === "apps"
+              ? (this.apps ?? [this.app])
+              : (this.windows ?? [this.item]),
         };
         break;
       case "tree":
@@ -120,7 +132,15 @@ export class Backend implements ScreenBackend {
           expiresMs: 30000,
           proof: "changed",
           route: this.intent.route,
+          ...(this.features.includes("in-use") ? { inUse: this.busy-- > 0 } : {}),
         };
+        break;
+      case "find":
+        data = { items: this.installed };
+        break;
+      case "launch":
+        this.launched.push((a as Input["launch"]).app);
+        data = { launched: true };
         break;
       case "commit":
         if (this.commitFails) return { ok: false, error: this.commitFails } as Reply[K];

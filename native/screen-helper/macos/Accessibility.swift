@@ -223,6 +223,10 @@ final class Desktop {
   }
   func snapshot(_ w: Window, menus: Bool, limit: Int) throws -> Object {
     var snap = Snapshot()
+    // An element that is still there keeps its reference, so a later reading can be told as a difference.
+    let before = snapshots[w.id]?.refs ?? [:]
+    var earlier: [CFHashCode: [(String, AXUIElement)]] = [:]
+    for (ref, e) in before { earlier[CFHash(e), default: []].append((ref, e)) }
     var rows: [Object] = []
     var focused: String?
     var cut = false
@@ -241,7 +245,8 @@ final class Desktop {
       }
       let name = label(e)
       let role = get(e, "AXRole") as? String ?? "unknown"
-      let ref = key()
+      let ref =
+        earlier[CFHash(e)]?.first(where: { CFEqual($0.1, e) && snap.refs[$0.0] == nil })?.0 ?? key()
       let next = path + (!name.isEmpty && path.last != name ? [name] : [])
       let enabled = get(e, "AXEnabled") as? Bool != false
       if menus {
@@ -262,7 +267,10 @@ final class Desktop {
         if AXUIElementCopyActionNames(e, &actions) != .success { actions = nil }
         var row: Object = [
           "role": role, "name": name,
-          "actions": (actions as? [String] ?? []).filter { $0 == "AXPress" }, "ref": ref,
+          "actions": Array(
+            (actions as? [String] ?? []).filter {
+              $0.utf16.count <= 64 && $0.rangeOfCharacter(from: .controlCharacters) == nil
+            }.prefix(32)), "ref": ref,
           "states": states, "value": value(e),
         ]
         if let parent { row["parent"] = parent }
@@ -316,6 +324,8 @@ final class Desktop {
       return ["ref": ref]
     case "inspect": return try inspect(a)
     case "commit": return try commit(a)
+    case "find": return try find(a)
+    case "launch": return try launch(a)
     default: throw Denial("Protocol")
     }
   }

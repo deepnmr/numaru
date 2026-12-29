@@ -24,8 +24,10 @@ Do not write or edit code before this gate is done. Small or one-off code gets n
 | `.go`, `go.mod`, `go.sum`, `.golangci.yml`, `*.proto` beside a Go module, "Go", "Golang" | `references/go/README.md` |
 | A test, in any language: written, changed, judged or deleted | the README of its language, `references/testing.md` and `references/junk-tests.md` |
 | A page or other surface a browser shows | the README of its language, and the `frontend` skill before the first line; it is finished when the `visual-qa` skill has passed on the real page |
+| Code written, fixed or restructured where a second caller or event (cancel, retry, time limit, close, reconnect) can come between two steps of one operation | the README of its language and `references/tla.md`, before the first line. Check the order with a model, or say in the reply why nothing can come between the steps |
 
-3. Only then apply the axioms below and the iron list of that language.
+3. A race, or any change where a second call or event can come between two steps: the repair is not done until a model of the steps under `specs/tla/` broke before it and passes after it, run with `npx tla <model> -noTE`. How: `references/tla.md`. A probe that once gives the right count proves one order only.
+4. Only then apply the axioms below and the iron list of that language.
 
 The same holds for manifests: `pyproject.toml`, `Cargo.toml`, `package.json`, `tsconfig.json`, `biome.json`, `go.mod`, `go.sum`, `.golangci.yml`, `Taskfile.yml`, `buf.yaml`, `sqlc.yaml`. When the work drifts from the rules, read the reference again.
 

@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
 const launchCwd = process.cwd();
@@ -15,14 +16,27 @@ export const memoryRole = "NUMARU_MEMORY_JOB";
 const inheritedValues = ["--agent-dir", "--exclude-tools", "-xt"];
 const inheritedSwitches = ["--approve", "-a", "--no-approve", "-na", "--offline", "--no-mcp", "--no-context-files", "-nc", "--yolo"];
 
-export function inheritedFlags(argv = process.argv): string[] {
+const trusting = ["--approve", "-a"];
+const same = (a: string, b: string) => {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `cwd`: the folder the new process works in. A trust given to this session's folder on the command line holds for that
+ * one folder; elsewhere, a subfolder too, the new process goes by the decisions saved for it.
+ */
+export function inheritedFlags(argv = process.argv, cwd?: string): string[] {
   const flags: string[] = [];
   for (let i = 2; i < argv.length && argv[i] !== "--"; i++) {
     const [name = "", value] = argv[i]!.split(/=(.*)/s);
     if (inheritedValues.includes(name)) {
       const given = value ?? argv[++i];
       if (given !== undefined) flags.push(name, name === "--agent-dir" ? resolve(launchCwd, given) : given);
-    } else if (inheritedSwitches.includes(argv[i]!)) flags.push(argv[i]!);
+    } else if (inheritedSwitches.includes(argv[i]!) && !(cwd !== undefined && trusting.includes(argv[i]!) && !same(cwd, launchCwd))) flags.push(argv[i]!);
   }
   return flags;
 }

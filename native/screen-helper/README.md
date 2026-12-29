@@ -8,6 +8,8 @@ Use /screen-stop to halt input and /screen-resume to discard old references and 
 
 A capture requires approval for the specified scope. A second question controls sharing: only an approved PNG gets a session-private path for the engine read tool. A crop is a pixel rectangle of the last matching frame, not a new capture. Window coordinates expire after ten seconds, a newer frame, a change to the target or an input attempt. Display captures are for viewing, not global input.
 
+A helper names in hello what it can do beyond the first protocol, and the client sends nothing else: launch (find and launch: open an installed app without bringing it forward), named-action (an element action by the name the tree lists for it), click-buttons (a double click, the middle or right button), in-use (inspect says whether the person works in that app now, for the pause setting). The macOS helper has all four and keeps the reference of an element that is still there from one reading to the next, which a diff (tree with since) needs. The Linux and Windows helpers have none of them yet: open, action and those clicks are refused there, and since falls back to the whole tree.
+
 ## Adding a platform
 
 Use src/screen/wire.ts for v1 packet types and validators. Implement a fixed launcher in src/screen/platform and wire it into launchers in backend.ts. The platform string in hello is the Node platform (darwin, linux or win32). Implement user-only preparation in the prepare table in cli.ts. Never create a portal session from a model tool call. On Wayland an expired restoration token may prompt, so the default must use no portal requests at all.

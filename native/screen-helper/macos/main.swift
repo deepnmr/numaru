@@ -125,7 +125,7 @@ func process(_ line: String) {
       emit(
         r,
         data: [
-          "helperBuild": "swift-1", "platform": "darwin", "features": ["ax", "capture"],
+          "helperBuild": "swift-1", "platform": "darwin", "features": ["ax", "capture", "launch", "named-action", "click-buttons", "in-use"],
           "limits": ["lineBytes": 8_388_608, "nodes": 500, "textChars": 2048],
         ])
       return

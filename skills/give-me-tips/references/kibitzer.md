@@ -7,7 +7,7 @@ and will keep trying". The panel (when on) counts wakes and notes under "kibitz"
 
 Behind it is a second, read-only agent that sits beside the session for its whole life, judges stored notes
 against what is happening, and almost always says nothing. Files: `src/kibitzer/` (`index.ts` the flow,
-`rank.ts` the search, `events.ts` what it sees, `resident.ts` the process, `worker.ts` its tools, `text.ts` its
+`src/core/rank.ts` the search (the notes named at the start of a turn use it too), `events.ts` what it sees, `resident.ts` the process, `worker.ts` its tools, `text.ts` its
 instructions and the hint rules, `slots.ts` the machine-wide limit, `settings.ts` the knobs).
 
 Do not mix it up with the memory reminder (`memory.nudge`, every 10 requests without a save by default),

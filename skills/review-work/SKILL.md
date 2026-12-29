@@ -49,6 +49,8 @@ A line without a file is not a PASS. **One FAIL ends the review**: report `NOT A
 
 Send one `task` with the agent `review` and the category `review`, in the background. The prompt is in `references/reviewer.md` in the folder of this file; fill in everything from step 1 and the table. The reviewer can read files and pictures but cannot run anything, so the difference and outputs must reach it as text or as files with their paths.
 
+When the setting `claims.nudge` is on, numaru adds a `<claim-receipt-flags>` block to the end of this prompt: claims of success in this session (tests pass, it is done, it exists) that no check run here supports, including those of earlier messages. Leave it in, and do not answer it yourself before the reviewer has; item 10 of the prompt tells the reviewer what to do with it.
+
 It judges what you give it. Do not tell it that the work is good, and do not defend decisions; name them.
 
 Reading while files change leads to a wrong verdict: change nothing until the answer is there. A reviewer that is still at work is waited for, however long it takes; only one that has ended can be missing a verdict. An answer without a verdict is no approval. Ask once for the missing part, then start one new reviewer with a smaller task. If that fails too, the result is `UNDECIDED`.

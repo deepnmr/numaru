@@ -1,6 +1,9 @@
 // A model profile is a named list of models for the main session, best first. The first one that is connected is used.
 // Sub-agents are not concerned: they go by models.categories.
 import type { Context, FeatureModule, ModelRef } from "../contract.ts";
+import { declaredModels, type Declared } from "./declared.ts";
+import { excludedBy } from "./exclude.ts";
+import { newestOfFamily } from "./family.ts";
 import { levels, splitEndings } from "./parse.ts";
 
 export interface Rung {
@@ -14,6 +17,8 @@ export interface Profile {
   /** Said whenever the profile is used. */
   caution?: string;
   models: Rung[];
+  /** Written by the person: its lines mean exactly the providers they name. */
+  own?: true;
 }
 interface Settings {
   active: string;
@@ -75,14 +80,33 @@ function candidates({ providers, model }: Rung, known: readonly ModelRef[]): Mod
   const wanted = plain(model);
   const same = (item: ModelRef) =>
     [item.id, fullName(item)].some((id) => plain(id) === wanted) || (!model.includes("/") && plain(item.id.slice(item.id.lastIndexOf("/") + 1)) === wanted);
-  return providers.length === 0 ? known.filter(same) : providers.flatMap((provider) => known.filter((item) => item.provider === provider && same(item)));
+  // Per provider the newest member of the family first; a model without a provider takes no copy a gateway republished.
+  const on = (offered: readonly ModelRef[], literal: readonly ModelRef[]) => {
+    const newest = newestOfFamily(model, offered);
+    return newest ? [newest, ...literal.filter((item) => item !== newest)] : [...literal];
+  };
+  return providers.length === 0
+    ? on(known.filter((item) => !item.id.includes("/")), known.filter(same))
+    : providers.flatMap((provider) => {
+        const offered = known.filter((item) => item.provider === provider);
+        return on(offered, offered.filter(same));
+      });
+}
+/** A line of a built-in profile goes on to the providers the person declared, but only on the id it names. */
+function matches(item: Rung, known: readonly ModelRef[], declared: readonly Declared[], own: boolean): ModelRef[] {
+  const listed = candidates(item, known);
+  if (own) return listed;
+  const extra = declared
+    .filter(({ provider, ids }) => !item.providers.includes(provider) && ids.includes(item.model))
+    .flatMap(({ provider }) => known.filter((model) => model.provider === provider && model.id === item.model));
+  return [...listed, ...extra.filter((model) => !listed.includes(model))];
 }
 const label = ({ providers, model }: Rung) => (providers.length === 1 ? `${providers[0]}/${model}` : model);
 
 export function allProfiles(given: Settings["profiles"], known: readonly ModelRef[] = []): Record<string, Profile> {
   const all = new Map(Object.entries(builtIn));
   // An own profile replaces a built-in one of the same name as a whole.
-  for (const [name, { title, models }] of Object.entries(given)) all.set(name, { title: title ?? all.get(name)?.title ?? name, models: models.map((text) => parseRung(text, known)) });
+  for (const [name, { title, models }] of Object.entries(given)) all.set(name, { title: title ?? all.get(name)?.title ?? name, models: models.map((text) => parseRung(text, known)), own: true });
   return Object.fromEntries(all);
 }
 
@@ -95,19 +119,18 @@ export function fittingLevel(wanted: string, supported: readonly string[]): stri
 export type Resolution = { found: false; reason: string } | { found: true; name: string; title: string; caution: string | undefined; choices: { model: ModelRef; level: string | undefined; skipped: string[] }[] };
 
 /** The models a profile name, `auto` or a literal `provider/model` leads to, best first. */
-export function resolveProfile(active: string, given: Settings["profiles"], known: readonly ModelRef[]): Resolution {
+export function resolveProfile(active: string, given: Settings["profiles"], known: readonly ModelRef[], declared: readonly Declared[] = []): Resolution {
   const all = allProfiles(given, known);
   if (active === "auto" && !Object.hasOwn(all, "auto")) {
-    const tried = automatic.map((name) => resolveProfile(name, given, known));
+    const tried = automatic.map((name) => resolveProfile(name, given, known, declared));
     return tried.find((item) => item.found) ?? tried[0]!;
   }
-  // A name with a slash is one certain model.
-  const profile = active.includes("/") ? { title: active, caution: undefined, models: [parseRung(active, known)] } : Object.hasOwn(all, active) ? all[active] : undefined;
+  const profile = pick(active, all, known);
   if (!profile) return { found: false, reason: `profile "${active}" is not defined; there are: ${["auto", ...Object.keys(all)].join(", ")}` };
   if (profile.models.length === 0) return { found: false, reason: `profile "${active}" lists no models` };
   const skipped: string[] = [];
   const choices = profile.models.flatMap((item) => {
-    const models = candidates(item, known);
+    const models = matches(item, known, declared, profile.own === true);
     const before = [...skipped];
     if (models.length === 0) skipped.push(label(item));
     return models.map((model) => ({ model, level: item.level, skipped: before }));
@@ -116,6 +139,40 @@ export function resolveProfile(active: string, given: Settings["profiles"], know
     ? { found: false, reason: `profile "${active}": none of its models is connected (${profile.models.map(label).join(", ")}). To use it, log in to one of their providers with /login in a terminal session, or start with --model` }
     : { found: true, name: active, title: profile.title, caution: profile.caution, choices };
 }
+
+/** A name with a slash is one certain model; else a profile of that name. */
+function pick(active: string, all: Record<string, Profile>, known: readonly ModelRef[]): Profile | undefined {
+  if (active.includes("/")) return { title: active, models: [parseRung(active, known)], own: true };
+  return Object.hasOwn(all, active) ? all[active] : undefined;
+}
+
+export type RungState = "applied" | "excluded" | "no-login" | "not-reached";
+export interface RungView {
+  model: string;
+  state: RungState;
+  excludedBy?: string;
+}
+export interface Offer {
+  /** Every model of the engine; the excluded ones are left out here. */
+  known: readonly ModelRef[];
+  exclude?: readonly string[];
+  declared?: readonly Declared[];
+}
+
+/** What became of each line of a profile: the one in use, excluded ones, those before it without a working login, those after it. */
+export function describeRungs(active: string, given: Settings["profiles"], { known, exclude = [], declared = [] }: Offer, applied: ModelRef | undefined): RungView[] {
+  const offered = known.filter((model) => excludedBy(`${model.provider}/${model.id}`, exclude) === undefined);
+  const profile = pick(active, allProfiles(given, offered), offered);
+  const models = profile?.models ?? [];
+  const at = applied ? models.findIndex((item) => matches(item, offered, declared, profile?.own === true).some((model) => model.provider === applied.provider && model.id === applied.id)) : -1;
+  return models.map((item, index): RungView => {
+    if (index === at) return { model: `${applied!.provider}/${applied!.id}`, state: "applied" };
+    const by = excludedBy(label(item), exclude);
+    if (by !== undefined) return { model: label(item), state: "excluded", excludedBy: by };
+    return { model: label(item), state: at !== -1 && index > at ? "not-reached" : "no-login" };
+  });
+}
+const table = (rows: readonly RungView[]) => rows.map(({ model, state, excludedBy: by }) => `  ${state.padEnd(11)} ${model}${by ? ` (exclude: ${by})` : ""}`);
 
 /** True when the command line itself names a model. */
 export function namesModel(argv: readonly string[]): boolean {
@@ -148,11 +205,16 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
     },
     setup(api, shared) {
       const settings = () => shared.settings<Settings>("profile");
-      async function use(active: string, { session, ui }: Context): Promise<void> {
-        const found = resolveProfile(active, settings().profiles, session.model.list());
+      const offer = (known: readonly ModelRef[]): Required<Offer> => ({ known, exclude: shared.settings<{ exclude?: string[] }>("models").exclude ?? [], declared: declaredModels(shared.agentDir()) });
+      const usable = ({ known, exclude }: Offer) => known.filter((model) => excludedBy(`${model.provider}/${model.id}`, exclude) === undefined);
+      /** With `detailed` the notice also lists every line of the profile and what became of it. */
+      async function use(active: string, { session, ui }: Context, detailed = false): Promise<void> {
+        const offered = offer(session.model.list());
+        const found = resolveProfile(active, settings().profiles, usable(offered), offered.declared);
         if (!found.found) {
           // Nobody asked for the default, so a computer without these models is no fault.
-          ui.notify(`Model ${found.reason}. The model stays as it is.`, active === "auto" ? "info" : "warning");
+          const rows = detailed ? table(describeRungs(active, settings().profiles, offered, undefined)) : [];
+          ui.notify([`Model ${found.reason}. The model stays as it is.`, ...rows].join("\n"), active === "auto" ? "info" : "warning");
           api.emit("model_profile", { profile: active, model: null, reason: found.reason });
           return;
         }
@@ -169,11 +231,13 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
           const used = level && fittingLevel(level, session.thinking.list());
           if (used) session.thinking.set(used);
           const hint = used ? `, thinking ${used}${used === level ? "" : ` (${level} is not supported)`}` : "";
-          ui.notify(`Model profile ${found.title}: ${name}${left.length > 0 ? ` (not connected: ${left.join(", ")})` : ""}${hint}.${found.caution ? ` ${found.caution}` : ""}`);
+          const rows = detailed ? table(describeRungs(found.name, settings().profiles, offered, model)) : [];
+          ui.notify([`Model profile ${found.title}: ${name}${left.length > 0 ? ` (not connected: ${left.join(", ")})` : ""}${hint}.${found.caution ? ` ${found.caution}` : ""}`, ...rows].join("\n"));
           api.emit("model_profile", { profile: found.name, model: name, level: used ?? null, skipped: left });
           return;
         }
-        ui.notify(`Model profile ${found.title}: no login works for ${refused.join(", ")}. The model stays as it is.`, "warning");
+        const rows = detailed ? table(describeRungs(found.name, settings().profiles, offered, undefined)) : [];
+        ui.notify([`Model profile ${found.title}: no login works for ${refused.join(", ")}. The model stays as it is.`, ...rows].join("\n"), "warning");
         api.emit("model_profile", { profile: found.name, model: null, skipped: refused });
       }
       api.on("session_start", async ({ reason }, context) => {
@@ -187,11 +251,12 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
         description: "List the model profiles, or use one for this session: /profile <name or provider/model>.",
         async run(args, context) {
           const name = args.trim();
-          if (name !== "") return use(name, context);
+          if (name !== "") return use(name, context, true);
           const { active, profiles } = settings();
-          const known = context.session.model.list();
+          const offered = offer(context.session.model.list());
+          const known = usable(offered);
           const rows = Object.entries(allProfiles(profiles, known)).map(([id, { title }]) => {
-            const found = resolveProfile(id, profiles, known);
+            const found = resolveProfile(id, profiles, known, offered.declared);
             const first = found.found ? found.choices[0]!.model : undefined;
             return `${id === active ? "* " : ""}${id} (${title}): ${first ? `${first.provider}/${first.id}` : "nothing connected"}`;
           });

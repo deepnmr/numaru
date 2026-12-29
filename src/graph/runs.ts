@@ -5,7 +5,7 @@ import { heldElsewhere, ownMark } from "../core/process.ts";
 import type { ModelRef } from "../contract.ts";
 import type { WorkerChange, WorkerRecord, WorkerRequest, WorkersService } from "../services.ts";
 import { compare, compile, dependencies, dependents, fingerprint, type Limits } from "./compile.ts";
-import { reduce, renewed } from "./reduce.ts";
+import { infraRetries, reduce, renewed } from "./reduce.ts";
 import { runName, type GraphStore } from "./store.ts";
 import {
   GraphError,
@@ -14,6 +14,7 @@ import {
   type Definition,
   type Diagnostic,
   type GraphNode,
+  type Guidance,
   type NodeInput,
   type NodeState,
   type Run,
@@ -39,7 +40,13 @@ export interface RunsOptions {
   onActivity(run: Run, node: GraphNode, worker: WorkerRecord): void;
   /** A node of a run that had already failed came to an end, after somebody spoke to it. */
   onRevived(run: Run, node: GraphNode): void;
+  /** Pauses before a node whose worker's process died starts again, one for each time. */
+  retryDelays?: readonly number[];
 }
+/** Pauses before the first and second start after a dead worker process. */
+export const infraDelays = [1000, 2000];
+
+/** A worker record says so when its process died under it. */
 
 export function parseModel(text: string): ModelRef {
   const at = text.indexOf("/");
@@ -53,6 +60,8 @@ export function createRuns(options: RunsOptions) {
   const held = new Map<string, Run>();
   const waves = new Map<string, { started: Set<number>; done: Set<number> }>();
   const stopping = new Set<string>();
+  /** Nodes waiting to start again after their worker's process died, by run and node. */
+  const restarts = new Map<string, ReturnType<typeof setTimeout>>();
   const waiters = new Map<string, Set<(run: Run) => void>>();
   const now = () => new Date().toISOString();
 
@@ -132,12 +141,16 @@ export function createRuns(options: RunsOptions) {
     waiters.delete(id);
     for (const done of waiting ?? []) done(run);
   }
+  /** What the user said for this node while the run was stopped, and still stands. */
+  const guidanceFor = (run: Run, node: string) => (run.guidance ?? []).filter((item) => item.state !== "removed" && (item.node === undefined || item.node === node));
+  const guided = (texts: readonly string[]) => `Guidance from the user, given while the run was stopped:\n${texts.map((text) => `- ${text}`).join("\n")}`;
   function requestFor(run: Run, node: GraphNode): WorkerRequest {
     const input = inputOf(run, node.id);
+    const words = guidanceFor(run, node.id).map((item) => item.text);
     return {
       owner: `graph:${run.id}:${node.id}`,
       title: `${run.name}/${input.label ?? node.id}`,
-      prompt: node.effectivePrompt,
+      prompt: words.length === 0 ? node.effectivePrompt : `${node.effectivePrompt}\n\n${guided(words)}`,
       cwd: run.cwd,
       ...(input.category === undefined ? { agent: input.subagent_type! } : { category: input.category }),
       ...(input.model === undefined ? {} : { model: parseModel(input.model) }),
@@ -205,6 +218,12 @@ export function createRuns(options: RunsOptions) {
         outputBytes: Buffer.byteLength(worker.text),
         ...(worker.answered ? { model: worker.answered } : {}),
       });
+    } else if (worker.state === "failed" && worker.failure === "process_ended" && run.status === "running" && (node.infraRetries ?? 0) < infraRetries) {
+      // Not the work failed but the process that carried it: a user's stop never comes this way.
+      const retry = (node.infraRetries ?? 0) + 1;
+      emit(run, { type: "node.infra_retry", node: name, retry, error: { code: "process_ended", message: worker.error ?? "The worker process ended.", at: now() } });
+      restart(id, name, (options.retryDelays ?? infraDelays)[retry - 1] ?? 0);
+      return;
     } else run = fail(run, name, worker.state === "cancelled" ? "task_cancelled" : "task_error", worker.error ?? `The worker ${worker.state}.`);
     if (run.status === "running") advance(id);
     else if (run.status === "failed") {
@@ -216,6 +235,25 @@ export function createRuns(options: RunsOptions) {
     }
   }
 
+  function restart(id: string, name: string, delay: number): void {
+    const key = `${id}:${name}`;
+    clearTimeout(restarts.get(key));
+    const timer = setTimeout(() => {
+      restarts.delete(key);
+      const run = held.get(id);
+      const node = run?.nodes.find((item) => item.id === name);
+      if (!run || !node || run.status !== "running" || stopping.has(id) || node.state !== "scheduled" || node.workerId) return;
+      try {
+        emit(run, { type: "node.attached", node: name, workerId: options.workers().start(requestFor(run, node)).id });
+      } catch (error) {
+        fail(run, name, "start_failed", error instanceof Error ? error.message : String(error));
+        advance(id);
+      }
+    }, delay);
+    timer.unref();
+    restarts.set(key, timer);
+  }
+
   function resume(run: Run): Run {
     held.set(run.id, run);
     if (run.status !== "running") emit(run, { type: "run.resumed", generation: run.generation + 1 });
@@ -223,9 +261,24 @@ export function createRuns(options: RunsOptions) {
     return held.get(run.id)!;
   }
   const foreignHolder = (run: Run) => run.holder !== undefined && heldElsewhere({ pid: run.holder, mark: run.holderMark, writtenAt: Date.parse(run.updatedAt) });
-  function checkHolder(run: Run, code: string): void {
-    if (foreignHolder(run)) throw new GraphError(code, `Run ${run.id} is held by another live process (${run.holder}).`);
+  /** Asks the files, not what this process saw last: another one may have taken the run since. */
+  function checkHolder(run: Run): void {
+    const latest = held.has(run.id) ? run : (store.load(run.session, run.id) ?? run);
+    if (foreignHolder(latest))
+      throw new GraphError("run_busy", `Run ${run.id} is held by another live process (${latest.holder}). Try again when that process has let it go, or work on it there.`);
   }
+
+  function checkStopped(run: Run): void {
+    if (run.status !== "paused" || !run.stoppedByUser)
+      throw new GraphError("run_not_user_paused", `Run ${run.id} is ${run.status}${run.status === "paused" ? " because its session ended" : ""}. This needs a run the user stopped with workflow action "stop".`);
+  }
+  const clearRestarts = (id: string) => {
+    for (const [key, timer] of restarts)
+      if (key.startsWith(`${id}:`)) {
+        clearTimeout(timer);
+        restarts.delete(key);
+      }
+  };
 
   /** Running nodes afresh while one of them answers a message would mix the results of two attempts. */
   function checkIdle(run: Run): void {
@@ -354,12 +407,87 @@ export function createRuns(options: RunsOptions) {
       advance(created.id);
       return { run: held.get(created.id)!, reused: false };
     },
-    /** In a run that has ended this stops the nodes that were spoken to again, and the run stays as it ended. */
-    cancel(session: string, id: string, reason?: string): Run {
+    /** Puts a running run to rest by the user's word: its workers stop and keep their sessions, and nothing goes on until resume. */
+    stop(session: string, id: string): Run {
+      const run = get(session, id);
+      if (run.status !== "running") throw new GraphError("run_not_running", `Run ${id} is ${run.status}; only a run at work can be stopped.`);
+      checkHolder(run);
+      stopping.add(id);
+      try {
+        clearRestarts(id);
+        options.workers().suspend(`graph:${id}:`);
+      } finally {
+        stopping.delete(id);
+      }
+      emit(run, { type: "run.paused", reason: "user_stop" });
+      settle(id);
+      return held.get(id)!;
+    },
+    /** Adds, changes or removes words of the user for a stopped run; they reach the nodes when it goes on. */
+    guide(session: string, id: string, change: { text?: string; node?: string; guidance?: string; remove?: boolean }): Guidance {
+      const run = get(session, id);
+      checkStopped(run);
+      checkHolder(run);
+      const at = now();
+      let guidance: Guidance;
+      if (change.guidance === undefined) {
+        if (!change.text) throw new GraphError("invalid_arguments", "Guidance needs a message.");
+        if (change.node !== undefined) nodeOf(run, change.node);
+        guidance = { id: `g_${randomUUID().slice(0, 8)}`, ...(change.node === undefined ? {} : { node: change.node }), text: change.text, state: "draft", createdAt: at, sentTo: [] };
+      } else {
+        const found = (run.guidance ?? []).find((item) => item.id === change.guidance);
+        if (!found) throw new GraphError("guidance_not_found", `Run ${id} has no guidance "${change.guidance}". It has: ${(run.guidance ?? []).map((item) => item.id).join(", ") || "none"}.`);
+        if (found.state !== "draft") throw new GraphError("guidance_frozen", `Guidance ${found.id} was already sent and can no longer change; give new guidance instead.`);
+        if (!change.remove && !change.text) throw new GraphError("invalid_arguments", "Give the new message, or remove:true.");
+        guidance = { ...found, ...(change.remove ? { state: "removed" as const } : { text: change.text! }), editedAt: at };
+      }
+      emit(run, { type: "guidance.changed", guidance });
+      return guidance;
+    },
+    /** Goes on with a run the user stopped: its nodes go on where they were, and the guidance is sent to those at work. */
+    resume(session: string, id: string): Run {
+      const run = get(session, id);
+      checkStopped(run);
+      checkHolder(run);
+      held.set(id, run);
+      emit(run, { type: "run.resumed", generation: run.generation + 1 });
+      for (const node of run.nodes) reconcile(id, node.id);
+      for (const guidance of (held.get(id)!.guidance ?? []).filter((item) => item.state === "draft").sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+        const sentTo = [...guidance.sentTo];
+        for (const node of held.get(id)!.nodes) {
+          if (!node.workerId || !isActive(node.state) || (guidance.node !== undefined && guidance.node !== node.id) || sentTo.includes(node.workerId)) continue;
+          try {
+            options.workers().send(node.workerId, guided([guidance.text]));
+            sentTo.push(node.workerId);
+          } catch {
+            // A worker that cannot be reached any more reads nothing; its node goes on as it can.
+          }
+        }
+        emit(held.get(id)!, { type: "guidance.changed", guidance: { ...guidance, state: "delivered", sentTo } });
+      }
+      advance(id);
+      return held.get(id)!;
+    },
+    /** In a run that has ended this stops the nodes that were spoken to again, and the run stays as it ended. In a run the user stopped, `node` cancels just that node. */
+    cancel(session: string, id: string, reason?: string, node?: string): Run {
       let run = get(session, id);
+      if (node !== undefined) {
+        checkStopped(run);
+        checkHolder(run);
+        const { state, workerId } = nodeOf(run, node);
+        if (nodeDone(state)) return run;
+        stopping.add(id);
+        try {
+          if (workerId) options.workers().cancel(workerId, reason ?? "The node was cancelled.");
+          change(run, node, "cancelled", "cancelled");
+        } finally {
+          stopping.delete(id);
+        }
+        return held.get(id)!;
+      }
       const over = runDone(run.status);
       if (over && atWork(run).length === 0) return run;
-      checkHolder(run, "run_not_owned");
+      checkHolder(run);
       stopping.add(id);
       try {
         const open = run.nodes.filter((node) => (over ? isActive(node.state) : !nodeDone(node.state)));
@@ -375,7 +503,7 @@ export function createRuns(options: RunsOptions) {
     retry(session: string, id: string, nodeIds?: readonly string[], prompt?: string): Run {
       let run = get(session, id);
       if (run.status === "running" || run.status === "pending") throw new GraphError("run_still_active", `Run ${id} is still at work. Retry nodes when it has settled.`);
-      checkHolder(run, "run_not_owned");
+      checkHolder(run);
       checkIdle(run);
       if (prompt !== undefined && nodeIds?.length !== 1) throw new GraphError("invalid_arguments", "A new prompt can be given for exactly one node.");
       const targets = [...new Set(nodeIds ?? run.nodes.filter((node) => hasMissed(node.state)).map((node) => node.id))];
@@ -397,12 +525,12 @@ export function createRuns(options: RunsOptions) {
       if (prompt !== undefined) run = amended(run, { ...run.definition, nodes: run.definition.nodes.map((node) => (node.id === targets[0] ? { ...node, prompt } : node)) });
       for (const name of targets) run = emit(run, { type: "node.retried", node: name, execAttempt: nodeOf(run, name).execAttempt + 1 });
       for (const name of dependents(run.definition, targets)) if (nodeOf(run, name).state === "skipped") run = change(run, name, "blocked", "retried");
-      return resume(run);
+      // In a run the user stopped this only stages the nodes; they run when it goes on.
+      return run.stoppedByUser && run.status === "paused" ? run : resume(run);
     },
     amend(session: string, id: string, definition: Definition): Run {
       const run = get(session, id);
-      if (run.status === "paused") checkHolder(run, "invalid_amendment");
-      if (runDone(run.status)) checkHolder(run, "run_not_owned");
+      if (run.status === "paused" || runDone(run.status)) checkHolder(run);
       checkIdle(run);
       if (runDone(run.status)) checkCapacity(session, id);
       return resume(amended(run, definition));
@@ -412,7 +540,7 @@ export function createRuns(options: RunsOptions) {
       const { workerId } = nodeOf(run, name);
       if (run.status === "completed" || run.status === "cancelled")
         throw new GraphError("node_not_continuable", `Run ${id} is ${run.status}. ${run.status === "completed" ? "Amend it or start a new one." : "Retry the node to run it again."}`, [name]);
-      checkHolder(run, "run_not_owned");
+      checkHolder(run);
       if (!workerId) throw new GraphError("node_has_no_task", `Node ${name} has not been started, so nobody can read the message.`, [name]);
       held.set(id, run);
       let delivery: "steer" | "revive" | "queued";
@@ -445,11 +573,13 @@ export function createRuns(options: RunsOptions) {
     },
     /** The session ends or gives way to another: everything unfinished is put to rest. */
     pause(reason: string): void {
+      for (const timer of restarts.values()) clearTimeout(timer);
+      restarts.clear();
       for (const run of [...held.values()]) {
         const over = runDone(run.status);
         if ((over && atWork(run).length === 0) || foreignHolder(run)) continue;
         options.workers().suspend(`graph:${run.id}:`);
-        if (over) continue;
+        if (over || run.status === "paused") continue;
         emit(run, { type: "run.paused", reason });
         settle(run.id);
       }
@@ -462,16 +592,20 @@ export function createRuns(options: RunsOptions) {
     recover(session: string, from?: string): { resumed: Run[]; busy: Run[] } {
       const resumed: Run[] = [];
       const busy: Run[] = [];
-      const found = store.list(session).filter((run) => (!runDone(run.status) || atWork(run).length > 0) && !held.has(run.id));
+      // A run the user stopped waits for their resume.
+      const found = store.list(session).filter((run) => (!runDone(run.status) || atWork(run).length > 0) && !held.has(run.id) && !run.stoppedByUser);
       for (const run of from === undefined || from === session ? [] : store.list(from)) {
         // Only a run that was put to rest, by a process that is gone or by this one, is free to be taken.
         if (run.status !== "paused" || run.holder === undefined || foreignHolder(run)) continue;
         store.move(run, session);
         for (const { workerId } of run.nodes) if (workerId) options.workers().claim(workerId);
-        found.push(emit({ ...run, session }, { type: "run.adopted", session }));
+        const adopted = emit({ ...run, session }, { type: "run.adopted", session });
+        if (!adopted.stoppedByUser) found.push(adopted);
       }
-      for (const run of found) {
-        if (foreignHolder(run)) {
+      for (const listed of found) {
+        const { run, busy: other } = store.take(listed.session, listed.id, foreignHolder, { holder: process.pid, holderMark: ownMark() });
+        if (!run) continue;
+        if (other) {
           busy.push(run);
           continue;
         }

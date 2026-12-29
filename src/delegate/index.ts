@@ -15,6 +15,7 @@ import { trustedWorkspace } from "../shared.ts";
 import { realpathSync } from "node:fs";
 import type {
   DelegateService,
+  GuardService,
   ModelsService,
   SkillsService,
   TaskOutcome,
@@ -24,8 +25,11 @@ import type {
   WorkersService,
 } from "../services.ts";
 import { fallback } from "../models/fallback.ts";
+import { categoryChoice, categoryNotes } from "../models/index.ts";
 import { discoverAgents, readOnlyTools, renderDelegation } from "./agents.ts";
+import { agentAppend } from "./append.ts";
 import { blockedWhileReading, changesFiles } from "./blocking.ts";
+import { plan, curlFlags as remoteCurlFlags, type Remote, remoteRead, shellWord } from "./remote.ts";
 import {
   createWorktree,
   mergeWorktree,
@@ -35,6 +39,8 @@ import {
 
 const readingRules =
   "While a read-only helper runs, nothing can change files, and bash takes only commands that read: ls, cat, head, tail, wc, stat, grep, rg, find, diff, sort, cut, sed -n '10,20p', and git diff, log, show, status, blame, grep or ls-files, joined with |, && or ;. Redirections (except to /dev/null), variables, substitutions and other programs are refused.";
+/** Told to the helpers alone: a session that reads these forms in the list of its tools takes gh for GitHub and passes over the skill. */
+const remoteRules = `Public GitHub data and HTTPS pages are read with remote_read, as a program and its arguments, one word each, without a shell. gh: search code|commits|issues|prs|repos, repo view, issue view, pr view, release view|list, api <path> (GET only). curl: one https:// address with ${[...remoteCurlFlags].join(", ")}; -L follows redirects that stay on public https addresses. Requests that write files, send data, change anything or reach a private address are refused.`;
 
 const oneShotNote =
   "This run answers once: it ends with your turn, and helpers still at work are stopped then, without a result. If you need what they find, cancel them and call task again without background.";
@@ -50,6 +56,7 @@ interface Settings {
   maxQueued: number;
   timeoutMinutes: number;
   categoryInstructions: Record<string, string>;
+  agentInstructions: Record<string, string>;
 }
 interface RecordState extends Omit<TaskOutcome, "state"> {
   state: TaskOutcome["state"] | "queued" | "running";
@@ -66,7 +73,15 @@ interface Task {
   job?: Job;
   background: boolean;
   readOnly?: boolean;
+  /** Everything said to it, in order: a helper that starts later or again hears all of it. */
+  messages: string[];
+  /** Last sign of work of its helper, and whether its silence was told. */
+  heardAt?: number;
+  quietTold?: boolean;
 }
+
+/** A helper that shows no sign of work this long is told to the session; it is looked for this often. */
+export const helperSilence = { ms: 2 * 60 * 60 * 1000, everyMs: 60_000 };
 
 const string = { type: "string", minLength: 1, maxLength: 10000 };
 const selector = { id: string, name: string };
@@ -78,12 +93,22 @@ const requestSchema = {
     prompt: { ...string, maxLength: 100000 },
     agent: string,
     category: string,
-    title: string,
+    title: {
+      ...string,
+      maxLength: 200,
+      description: "One line shown to the user for this task; keep it within 80 characters, a longer one is cut",
+    },
     name: string,
     key: string,
     isolated: { type: "boolean" },
     skills: { type: "array", maxItems: 32, items: string },
   },
+};
+
+/** One line of at most 80 characters, from the title or else the prompt. */
+export const titleOf = (request: { title?: string; prompt: string }): string => {
+  const line = (request.title ?? request.prompt).trim().split("\n")[0] ?? "";
+  return line.length <= 80 ? line : `${line.slice(0, 79)}…`;
 };
 
 export function setupDelegate(api: Api, shared: Shared): void {
@@ -108,6 +133,19 @@ export function setupDelegate(api: Api, shared: Shared): void {
       cwd,
       trustedWorkspace(api, cwd) ? [cwd] : [],
     );
+  };
+  const told = new Set<string>();
+  /** Added text for one agent from the settings. A file that cannot be used is told once, and the agent runs without it. */
+  const appended = (name: string): string => {
+    const value = settings().agentInstructions[name];
+    if (value === undefined) return "";
+    const found = agentAppend(value, realpathSync(api.context().session.cwd()), shared.agentDir());
+    if ("text" in found) return found.text;
+    const note = `delegate.agentInstructions.${name} is left out: ${found.problem}.`;
+    if (!told.has(note)) warn(api.context(), note);
+    told.add(note);
+    api.emit("delegate_instructions_problem", { agent: name, problem: found.problem });
+    return "";
   };
   const persist = (record: RecordState) =>
     api.context().session.entries.append("numaru:task", {
@@ -279,7 +317,9 @@ export function setupDelegate(api: Api, shared: Shared): void {
       const instructions = [
         agent.instructions,
         agent.readOnly ? readingRules : "",
+        agent.readOnly && api.context().session.activeTools().includes("remote_read") ? remoteRules : "",
         settings().categoryInstructions[category] ?? "",
+        appended(agent.name),
       ];
       for (const skill of request.skills ?? []) {
         const body = shared.hasService("skills")
@@ -309,8 +349,14 @@ export function setupDelegate(api: Api, shared: Shared): void {
             ),
           minutes * 60000,
         );
+      const chain = (routing?.chain(category) ?? []).map(({ provider, id }) => ({ provider, id }));
+      // An empty chain means the model of this session, which the person may have excluded as well.
+      const current = api.context().session.model.current();
+      const kept = chain.length === 0 && current ? routing?.excluded(current) : undefined;
+      if (kept !== undefined)
+        throw new Error(`Category "${category}" has no model left and models.exclude (${kept}) keeps out the model of this session. Change models.categories.${category} or models.exclude.`);
       const result = await fallback(
-        (routing?.chain(category) ?? []).map(({ provider, id }) => ({ provider, id })),
+        chain,
         api.context().session.model.list(),
         async (model): Promise<Omit<ChildResult, "id"> & { untouched?: boolean }> => {
           const release = await acquire(task, model);
@@ -341,6 +387,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
                 // A tool for reading may be turned off or not connected; the helper then does without it.
                 (!readOnlyTools.has(tool) || offered.includes(tool)),
             );
+            // A helper without a shell reads remote sources through this instead.
+            if (agent.readOnly && offered.includes("remote_read") && !tools.includes("remote_read")) tools.push("remote_read");
             const before = calls;
             task.child = api.children.spawn({
               prompt: request.prompt,
@@ -349,6 +397,12 @@ export function setupDelegate(api: Api, shared: Shared): void {
               tools,
               ...(model ? { model } : {}),
               cwd: task.record.worktree?.path ?? api.context().session.cwd(),
+            });
+            for (const message of task.messages) task.child.steer(message);
+            task.heardAt = Date.now();
+            task.child.onOutput(() => {
+              task.heardAt = Date.now();
+              task.quietTold = false;
             });
             const answer = await task.child.result();
             if (answer.state === "cancelled" && !task.controller.signal.aborted)
@@ -359,6 +413,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
           }
         },
         routing?.strict() ?? false,
+        category,
       );
       if (closing && result.state === "cancelled" && live(task)) {
         lost++;
@@ -381,7 +436,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
       id: randomUUID(),
       name: request.name,
       key: request.key,
-      title: request.title ?? request.prompt.slice(0, 100),
+      title: titleOf(request),
       state: "queued",
       text: "",
       error: undefined,
@@ -398,6 +453,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
       promise: deferred.promise,
       resolve: deferred.resolve,
       background,
+      messages: [],
     };
     const active = [...tasks.values()].filter(live);
     tasks.set(record.id, task);
@@ -454,17 +510,24 @@ export function setupDelegate(api: Api, shared: Shared): void {
     cancel,
     send: (id, text) => {
       const task = lookup(id);
-      if (!task || !live(task) || !task.child) return false;
+      if (!task || !live(task)) return false;
       // The engine drops what reaches a child that has ended, and the news of its end may still be on the way here.
-      if (!["queued", "running"].includes(task.child.state())) return false;
-      task.child.steer(text);
+      if (task.child && !["queued", "running"].includes(task.child.state())) return false;
+      task.messages.push(text);
+      // One that waits for a place gets it when it starts.
+      task.child?.steer(text);
       return true;
     },
     pending: () =>
       [...tasks.values()].filter((task) => task.background && live(task))
         .length,
     problems: () => agents().problems,
-    agent: (name) => agents().agents.find((agent) => agent.name === name),
+    // Workers in processes of their own read the added text from here.
+    agent: (name) => {
+      const found = agents().agents.find((agent) => agent.name === name);
+      const extra = found && appended(found.name);
+      return found && extra ? { ...found, instructions: `${found.instructions}\n\n${extra}` } : found;
+    },
     agentNames: () => agents().agents.map((agent) => agent.name),
   };
   /** Graph nodes and team members are looked up here too, so one tool shows every helper. */
@@ -489,8 +552,18 @@ export function setupDelegate(api: Api, shared: Shared): void {
     options: { teamRunId?: string; summary?: string },
   ) {
     if (typeof message === "string" && options.teamRunId === undefined) {
-      if (service.send(to, message)) return textResult("Instruction sent.");
-      if (read(to)) return textResult("Task is not running.", undefined, true);
+      const waiting = lookup(to);
+      if (service.send(to, message))
+        return textResult(waiting?.child ? "Instruction sent." : "Instruction kept: the task waits for a place and gets it when it starts.");
+      const ended = read(to);
+      if (ended)
+        return textResult(
+          ended.worktree
+            ? `isolated_not_revivable: task ${ended.id} has ${ended.state === "running" ? "just ended" : ended.state} in its own worktree and cannot take more. Read its result with task_output, merge it with task_merge if it is good, and start a new task for what you wanted to add.`
+            : `Task is not running: it has ${ended.state === "running" ? "just ended" : ended.state}. Read its result with task_output and start a new task for what you wanted to add.`,
+          { code: ended.worktree ? "isolated_not_revivable" : "task_not_running", state: ended.state },
+          true,
+        );
       const owner = worker(to)?.owner ?? "";
       if (owner.startsWith("graph:")) {
         const [, run, node] = owner.split(":");
@@ -515,6 +588,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
   shared.provide("delegate", service);
   api.on("tool_call", (event) => {
     calls++;
+    // The calls of the helpers come here too; which helper made one is not told, so each counts for all.
+    for (const task of active) task.heardAt = Date.now();
     if (![...active].some((task) => task.readOnly)) return;
     // This hook also sees the calls of the helper itself. It is what keeps a read-only helper from changing files.
     if (!changesFiles(event.toolName, event.input)) return;
@@ -526,14 +601,15 @@ export function setupDelegate(api: Api, shared: Shared): void {
   shared
     .service<WaitingService>("waiting")
     .register("delegate", service.pending);
-  shared.promptSection("Delegation", () =>
-    renderDelegation(
+  shared.promptSection("Delegation", () => {
+    const named = shared.hasService("models") ? shared.service<ModelsService>("models").categories() : ["default"];
+    const own = shared.hasService("models") ? (shared.settings<{ descriptions?: Record<string, string> }>("models").descriptions ?? {}) : {};
+    return renderDelegation(
       agents().agents,
-      shared.hasService("models")
-        ? shared.service<ModelsService>("models").categories()
-        : ["default"],
-    ),
-  );
+      named.map((name) => ({ name, description: own[name] ?? categoryNotes[name] })),
+      categoryChoice,
+    );
+  });
   api.on("session_start", (event) => {
     if (event.reason !== "resume") return;
     const latest = new Map(saved().map((record) => [record.id, record]));
@@ -545,7 +621,28 @@ export function setupDelegate(api: Api, shared: Shared): void {
           error: "Task interrupted when its process ended.",
         });
   });
+  const watch = setInterval(() => {
+    const now = Date.now();
+    for (const task of active) {
+      if (!task.child || task.quietTold || task.heardAt === undefined || now - task.heardAt < helperSilence.ms) continue;
+      task.quietTold = true;
+      try {
+        api.context().session.sendMessage(
+          {
+            type: "task-notice",
+            text: `Helper "${task.record.title}" (task ${task.record.id}) has shown no sign of work for ${Math.round((now - task.heardAt) / 60_000)} minutes. Look at it with task_output; send it a message with task_send, or cancel it with task_cancel if it is stuck.`,
+            display: false,
+          },
+          { triggerTurn: true, deliverAs: "steer" },
+        );
+      } catch {
+        // A closing session has nobody left to tell.
+      }
+    }
+  }, helperSilence.everyMs);
+  watch.unref();
   api.on("session_shutdown", (_event, context) => {
+    clearInterval(watch);
     for (const task of tasks.values()) if (live(task)) cancel(task.record.id);
     if (lost > 0 && oneShot(context))
       warn(
@@ -584,6 +681,40 @@ export function setupDelegate(api: Api, shared: Shared): void {
         outcomes,
         outcomes.every((outcome) => outcome.state === "failed"),
       );
+    },
+  });
+  api.registerTool({
+    name: "remote_read",
+    label: "Remote reading of a helper",
+    description: "Works only for read-only helpers, whose instructions explain it. Any other call is refused.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["program", "args"],
+      properties: {
+        program: { type: "string", minLength: 1, maxLength: 16 },
+        args: { type: "array", minItems: 1, maxItems: 64, items: { type: "string", maxLength: 4096 }, },
+        timeout_seconds: { type: "integer", minimum: 1, maximum: 120, description: "Default 30" },
+      },
+    },
+    execute: async (args, context) => {
+      const request = args as unknown as Remote;
+      if (![...active].some((task) => task.readOnly)) return textResult("remote_read is for read-only helpers, and none is running. Use the github skill for GitHub, web_fetch for a page, or bash.", undefined, true);
+      try {
+        plan(request);
+        // Like every command, it passes the shell rules of the session first.
+        if (!shared.hasService("guard")) return textResult("The guard feature is required to run gh or curl.", undefined, true);
+        const command = [request.program, ...request.args].map(shellWord).join(" ");
+        const verdict = shared.service<GuardService>("guard").shellVerdict(command);
+        if (verdict.action === "deny") return textResult(`Command denied: ${verdict.reason}`, undefined, true);
+        if (verdict.action === "ask" && !yolo(api)) {
+          if (!context.ui.hasUI) return textResult(`Command requires confirmation with a screen: ${verdict.reason}`, undefined, true);
+          if (!(await context.ui.confirm("Read with gh or curl?", command))) return textResult(`Command refused: ${verdict.reason}`, undefined, true);
+        }
+        return textResult(await remoteRead(request, context.cwd, context.signal));
+      } catch (error) {
+        return textResult(error instanceof Error ? error.message : String(error), undefined, true);
+      }
     },
   });
   api.registerTool({
@@ -750,6 +881,11 @@ export const delegate: FeatureModule = {
           type: "object",
           additionalProperties: { type: "string", maxLength: 100000 },
         },
+        agentInstructions: {
+          type: "object",
+          additionalProperties: { type: "string", minLength: 1, maxLength: 100000 },
+          description: "Text added to the instructions of an agent, by agent name; file://<path> reads it from a file in the project or in the agents folder (~ is the home folder, a relative path starts at the project)",
+        },
       },
     },
     defaults: {
@@ -758,6 +894,7 @@ export const delegate: FeatureModule = {
       maxQueued: 64,
       timeoutMinutes: 30,
       categoryInstructions: {},
+      agentInstructions: {},
     },
   },
   setup: setupDelegate,

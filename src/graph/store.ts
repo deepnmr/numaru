@@ -51,20 +51,36 @@ export function createGraphStore(root: string) {
     }
   }
   const locked = <T>(dir: string, action: () => T) => withLockSync(join(dir, ".lock"), action, lock);
+  function current(dir: string): Run | undefined {
+    const saved = readRecord(dir);
+    const { events, cut } = readLog(dir);
+    let run = saved && saved.seq <= events.length ? saved : undefined;
+    for (const event of events.slice(run?.seq ?? 0)) run = reduce(run, event);
+    if (run && cut) run.diagnostics = [...run.diagnostics, { kind: "journal_recovered", message: "The end of the log was damaged and was cut off.", at: new Date().toISOString() }];
+    return run;
+  }
   function load(session: string, id: string): Run | undefined {
     const dir = dirOf(session, id);
     if (!existsSync(dir)) return undefined;
-    return locked(dir, () => {
-      const saved = readRecord(dir);
-      const { events, cut } = readLog(dir);
-      let run = saved && saved.seq <= events.length ? saved : undefined;
-      for (const event of events.slice(run?.seq ?? 0)) run = reduce(run, event);
-      if (run && cut) run.diagnostics = [...run.diagnostics, { kind: "journal_recovered", message: "The end of the log was damaged and was cut off.", at: new Date().toISOString() }];
-      return run;
-    });
+    return locked(dir, () => current(dir));
   }
   return {
     load,
+    /**
+     * Takes a run for this process unless `busy` says another one holds it. Both are decided under the lock of the run,
+     * on its latest record, so two processes cannot both take it.
+     */
+    take(session: string, id: string, busy: (run: Run) => boolean, holder: Pick<Run, "holder" | "holderMark">): { run: Run | undefined; busy: boolean } {
+      const dir = dirOf(session, id);
+      if (!existsSync(dir)) return { run: undefined, busy: false };
+      return locked(dir, () => {
+        const run = current(dir);
+        if (!run || busy(run)) return { run, busy: run !== undefined };
+        const taken = { ...run, ...holder };
+        writePrivateFile(join(dir, "run.json"), `${JSON.stringify(taken)}\n`);
+        return { run: taken, busy: false };
+      });
+    },
     list: (session: string): Run[] =>
       names(join(root, folder(session))).flatMap((id) => {
         if (!runName.test(id)) return [];

@@ -1,20 +1,29 @@
 import type { FeatureModule, ModelRef } from "../contract.ts";
 import type { ChainModel, ModelsService } from "../services.ts";
 import { isRecord } from "../core/private-files.ts";
-import { blockReason, signedOut } from "./fallback.ts";
+import { excludedBy } from "./exclude.ts";
+import { blockReason, limitScope, signedOut } from "./fallback.ts";
 import { parseEntry } from "./parse.ts";
 
 interface Settings {
   categories: Record<string, unknown>;
+  descriptions: Record<string, string>;
   mainFallback: unknown[];
   strictModel: boolean;
+  exclude: string[];
 }
-const categoryDefaults = Object.fromEntries(
-  ["default", "quick", "deep", "plan", "review", "explore"].map((name) => [
-    name,
-    [],
-  ]),
-);
+/** What each built-in category is for, as the model that delegates reads it. */
+export const categoryNotes: Record<string, string> = {
+  default: "work of ordinary size and difficulty; the choice when no other category clearly fits",
+  quick: "a small change whose way is clear: a few lines or one file, a rename, a lookup; nothing to design",
+  deep: "one change whose mechanism must be understood before it is edited: a subtle defect, a hard algorithm, a refactor across a tangled part",
+  plan: "turning a goal into ordered steps with checks; reads, does not edit",
+  review: "judging finished work against named criteria, with a verdict and the evidence for it",
+  explore: "finding things out in code, documents and the web, and reporting them with sources",
+};
+export const categoryChoice =
+  "Choosing a category: take the one whose description fits the work, not the one that sounds strongest. quick only when the way is clear; deep only when a mechanism must be understood first; plan, review and explore do not edit. When unsure, take default.";
+const categoryDefaults = Object.fromEntries(Object.keys(categoryNotes).map((name) => [name, []]));
 const listSchema = { type: "array", items: { type: "string", minLength: 3 } };
 const listHelp = "provider/model, best first.";
 
@@ -31,7 +40,18 @@ export const models: FeatureModule = {
           description: `${listHelp} A level behind a colon (provider/model:high) is used by graph nodes and team members; helpers of the task tool think as the engine is set`,
         },
         mainFallback: { ...listSchema, description: `${listHelp} A level behind a colon is left out` },
+        descriptions: {
+          type: "object",
+          additionalProperties: { type: "string", minLength: 1, maxLength: 300 },
+          description: "What a category is for, by name, as the model that delegates reads it; replaces the built-in text",
+        },
         strictModel: { type: "boolean" },
+        exclude: {
+          type: "array",
+          maxItems: 200,
+          items: { type: "string", minLength: 1, maxLength: 300 },
+          description: "Models that are never used, by model profiles or categories: provider/model or a model of any provider, * for any run of characters, case ignored",
+        },
         sync: {
           type: "object",
           additionalProperties: false,
@@ -49,8 +69,10 @@ export const models: FeatureModule = {
     },
     defaults: {
       categories: categoryDefaults,
+      descriptions: {},
       mainFallback: [],
       strictModel: false,
+      exclude: [],
       sync: { auto: true, maxAgeHours: 12, command: "ocx" },
     },
   },
@@ -82,13 +104,16 @@ export const models: FeatureModule = {
           : configured.default;
         if (!Array.isArray(list) || list.length === 0) return [];
         const names = listed();
+        const { exclude } = settings();
         return list
           .map((value) => parseEntry(value, names))
-          .filter((model): model is ChainModel => model !== undefined);
+          .filter((model): model is ChainModel => model !== undefined && excludedBy(`${model.provider}/${model.id}`, exclude) === undefined);
       },
       categories: () => Object.keys(categories()),
       blockReason,
       signedOut,
+      limitScope,
+      excluded: ({ provider, id }) => excludedBy(`${provider}/${id}`, settings().exclude),
       strict: () => settings().strictModel === true,
       problems(known) {
         const problems: { key: string; message: string }[] = [];

@@ -1,6 +1,6 @@
 // The processes behind the background jobs: another nmr with one task, few tools, and a time limit.
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Api, FeatureModule, ModelRef } from "../contract.ts";
@@ -15,6 +15,8 @@ import type { Kind } from "./screen.ts";
 
 export const graceMs = 5000;
 const outputVariable = "NUMARU_MEMORY_OUT";
+/** Left by a fact extraction that ended itself after a call was refused twice. */
+export const endedFile = (output: string) => `${output}.ended`;
 /** Failures that another model may not have. */
 export const blockedPattern =
   "\\b(?:401|402|403|408|429|5\\d\\d)\\b|rate.?limit|usage.?limit|quota|overloaded|unavailable|unauthori[sz]ed|api key|not found|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|connection";
@@ -231,6 +233,9 @@ export const memoryJob: FeatureModule = {
       return;
     }
     let count = 0;
+    let ended = false;
+    // A model that sends a refused call again would send it until the time limit.
+    const refused = new Set<string>();
     api.registerTool({
       name: "record_fact",
       description: "Keep one lasting fact from the conversations in the message.",
@@ -250,12 +255,23 @@ export const memoryJob: FeatureModule = {
           date: { type: "string", description: "YYYY-MM-DD" },
         },
       },
-      async execute(args) {
+      async execute(args, context) {
+        if (ended) return textResult("This run has ended; call record_fact no more.", undefined, true);
         try {
           appendFileSync(process.env[outputVariable] ?? "", `${JSON.stringify(parseFact(args))}\n`, { mode: 0o600 });
           return textResult(`Kept (${++count}).`);
         } catch (error) {
-          return textResult(`Not kept: ${error instanceof Error ? error.message : String(error)}`, undefined, true);
+          const reason = error instanceof Error ? error.message : String(error);
+          const call = JSON.stringify(args, (_key, value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value));
+          if (!refused.has(call)) {
+            refused.add(call);
+            return textResult(`Not kept: ${reason} Correct this call or leave the fact out; the same call is not taken.`, undefined, true);
+          }
+          ended = true;
+          // The engine counts the stop as a failure; this file says that it was meant.
+          writeFileSync(endedFile(process.env[outputVariable] ?? ""), "", { mode: 0o600 });
+          context.session.abort();
+          return textResult(`Not kept: ${reason} This same call was refused before, so the run ends here; the facts kept so far stay.`, undefined, true);
         }
       },
     });

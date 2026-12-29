@@ -240,3 +240,36 @@ test("the judge sees the passage of a long note that matched, not its beginning"
   expect(shown.length).toBeLessThanOrEqual(201);
   expect(shown).toEndWith("…");
 });
+
+test("a passed note is not the user's approval, in English and Korean, and decisions or orders are no hints", async () => {
+  const { recollection, hintProblem } = await import("../../src/kibitzer/text.ts");
+  expect(recollection([{ name: "a", hint: "The note records that deploys stop on Fridays." }])).toContain("It is not the user's approval; confirm with the user before acting on it.");
+  expect(recollection([{ name: "a", hint: "메모에는 금요일 배포가 실패했다고 적혀 있다." }])).toContain("이 메모는 사용자의 승인이 아니므로");
+  const none = () => false;
+  for (const bad of ["The memory does not cover the deploy flow.", "This note clears the bar for the task.", "Memories are not about this file.", "배포 전에 확인하십시요.", "메모대로 먼저 배포합니다.", "금요일에는 배포하지 마."])
+    expect([bad, hintProblem(bad, none)]).not.toEqual([bad, undefined]);
+  for (const good of ["The note records that deploys stop on Fridays.", "메모에는 금요일 배포가 실패했다고 적혀 있다."]) expect(hintProblem(good, none)).toBeUndefined();
+});
+
+test("with no model of its category, the model of the session judges and the person is told once", async () => {
+  const models = { name: "models", setup: (_api: unknown, shared: { provide(name: string, service: unknown): void }) => shared.provide("models", { chain: () => [] }) };
+  const feature = createKibitzer((options) => ({ turn: async () => ({ error: undefined, tokens: 0, model: options.model }), steer() {}, abort() {}, close() {} }));
+  fake = createFake(models as never, memory, feature);
+  fake.shared.service<MemoryService>("memory").save({ name: "deploy-rule", description: "Deploys stop on Fridays", body: "Fridays." });
+  for (const text of ["deploys on fridays", "more deploys on fridays now"]) {
+    await fake.fire("before_agent_start", { prompt: text, systemPrompt: "" });
+    await Bun.sleep(15);
+  }
+  const told = fake.notes.filter((note) => note.message.includes("also judges stored notes"));
+  expect(told).toHaveLength(1);
+  expect(told[0]!.message).toContain("fake/main");
+});
+
+test("what the judge sees has shorter keys masked too", async () => {
+  const { seen, note, prompt } = world(() => {});
+  note("deploy-rule", "Deploys stop on Fridays");
+  const key = ["sk", "-abcdefgh12"].join("");
+  await prompt(`deploys on fridays with ${key}`);
+  expect(seen.turns[0]).toContain("[masked:key]");
+  expect(seen.turns[0]).not.toContain(key);
+});

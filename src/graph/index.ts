@@ -23,7 +23,7 @@ interface Settings {
   historyLimit: number;
   historyMax: number;
 }
-const actions = ["start", "attach", "snapshot", "wait", "cancel", "retry", "send", "amend", "library", "load"] as const;
+const actions = ["start", "attach", "snapshot", "wait", "cancel", "retry", "send", "amend", "stop", "resume", "guide", "library", "load"] as const;
 const listed = 20;
 
 /** The session a forked session came from, as its own file states it. */
@@ -208,6 +208,7 @@ export const graph: FeatureModule = {
         "start takes a definition and returns at once with a run_id. You are woken when the run has ended, so do other work or end your turn instead of asking again and again. Starting the same key with the same graph returns the run that exists.",
         "snapshot shows every node with its result; attach does the same for a run you find again. wait also returns at once while the run is at work; only detach:false blocks until it has ended.",
         "Repair a run, do not start it anew: retry runs failed, cancelled and skipped nodes again and keeps the results of the others; send steers one running node, or continues one that has ended with all it knows; amend takes the whole corrected definition and runs only changed and new nodes and what depends on them. retry and amend need a run that has settled and no node of it at work again; cancel stops such a node too.",
+        "stop puts a run at work to rest at the user's word: its helpers stop and keep what they did, and nothing goes on until resume. While it is stopped, guide adds words for the run or one node (node_id), changes one (guide_id with message) or takes it back (guide_id with remove:true); cancel with node_id cancels one node; retry only stages nodes. resume goes on where it stopped, and the guidance reaches the nodes at work as a message and those that start later in their prompt.",
         "A graph can be kept in a file and run by its name: library lists the kept ones, load checks one and shows it filled in without starting it, start with saved instead of definition runs it. The dag-library skill says how to write such a file.",
         "dependsOn is only an order. Nothing of one node is put into the prompt of the next, so let nodes hand over through files whose paths stand in both prompts.",
       ].join("\n"),
@@ -251,10 +252,12 @@ export const graph: FeatureModule = {
               },
             },
           },
-          node_id: { ...text, description: "For send, or for retry of one node" },
+          node_id: { ...text, description: "For send, for retry of one node, for guide and cancel on a stopped run" },
+          guide_id: { ...text, description: "For guide: the guidance to change or remove" },
+          remove: { type: "boolean", description: "For guide with guide_id: take the guidance back" },
           node_ids: { type: "array", minItems: 1, items: text, description: "For retry; left out, everything that did not complete is retried" },
           prompt: { ...long, description: "For retry of one node: its new prompt" },
-          message: { type: "string", minLength: 1, maxLength: 100000, description: "For send" },
+          message: { type: "string", minLength: 1, maxLength: 100000, description: "For send and guide" },
           reason: { ...text, description: "For cancel" },
           detach: { type: "boolean", description: "For wait; false blocks until the run has ended" },
         },
@@ -307,7 +310,23 @@ export const graph: FeatureModule = {
               return show(run, runDone(run.status) ? "" : "Still at work. You are woken when the run has ended.\n");
             }
             case "cancel":
-              return show(runs.cancel(id, need("run_id"), typeof args.reason === "string" ? args.reason : undefined));
+              return show(runs.cancel(id, need("run_id"), typeof args.reason === "string" ? args.reason : undefined, typeof args.node_id === "string" ? args.node_id : undefined));
+            case "stop":
+              return show(runs.stop(id, need("run_id")), "Stopped. Its helpers keep what they did; guide it, then resume it.\n");
+            case "resume":
+              return show(runs.resume(id, need("run_id")), "Going on.\n");
+            case "guide": {
+              const guidance = runs.guide(id, need("run_id"), {
+                ...(typeof args.message === "string" ? { text: args.message } : {}),
+                ...(typeof args.node_id === "string" ? { node: args.node_id } : {}),
+                ...(typeof args.guide_id === "string" ? { guidance: args.guide_id } : {}),
+                ...(args.remove === true ? { remove: true } : {}),
+              });
+              return textResult(
+                `Guidance ${guidance.id} for ${guidance.node === undefined ? "the whole run" : `node ${guidance.node}`} is ${guidance.state === "removed" ? "taken back" : "kept"}; it is sent when the run goes on.`,
+                { run_id: args.run_id, guidance },
+              );
+            }
             case "retry": {
               if (args.node_id !== undefined && args.node_ids !== undefined) throw new GraphError("invalid_arguments", "Give node_id or node_ids, not both.");
               const nodes = typeof args.node_id === "string" ? [args.node_id] : Array.isArray(args.node_ids) ? args.node_ids.map(String) : undefined;

@@ -3,6 +3,8 @@ import { isRecord } from "../core/private-files.ts";
 import type { MemoryHealthService } from "../services.ts";
 import { doctor, renderChecks } from "./doctor.ts";
 import { startUpdateCheck } from "./update-notice.ts";
+import { exportTool } from "./export.ts";
+import { type PromptSize, settingsTool } from "./settings.ts";
 
 export const admin: FeatureModule = {
   name: "admin",
@@ -18,6 +20,14 @@ export const admin: FeatureModule = {
     defaults: { updateCheck: true, registry: "https://registry.npmjs.org" },
   },
   setup(api, shared) {
+    let prompt: PromptSize | undefined;
+    // admin is set up last, so this hook sees the prompt as the other features left it.
+    api.on("before_agent_start", (event) => {
+      prompt = { chars: event.systemPrompt.length, at: new Date().toISOString() };
+      return undefined;
+    });
+    settingsTool(api, shared, async () => (await import("../features.ts")).features, () => prompt);
+    exportTool(api, shared);
     let totals = { answers: 0, input: 0, output: 0 };
     const restore = () => {
       totals = { answers: 0, input: 0, output: 0 };

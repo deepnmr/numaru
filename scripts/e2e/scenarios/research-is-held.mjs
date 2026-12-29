@@ -1,5 +1,6 @@
 // The checking program of /ulw-research in an installed copy: the model gets the procedure with its folder and runs the
-// program from there. A page and a file are kept, a smoothed number is refused, and the report goes out once it was read.
+// program from there. A page and a file are kept, nothing is judged before the brief is settled, a smoothed number is
+// refused, and the report goes out once it was read.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -30,6 +31,10 @@ export default async function scenario(world) {
     const kept = await run(`keep task prices.csv http://127.0.0.1:${app.address().port}/trial`);
     for (const part of ["S1  prices.csv", "S2  http://127.0.0.1", "ENDED 0"]) check(kept.includes(part), `${part}: ${kept}`);
     writeFileSync(join(world.work, "report.md"), "Use fell by 11.4%, between 5% and 20% [S2]. The filter costs 104.00 euros [S1].\n");
+    const unsettled = await run("check task report.md");
+    for (const part of ["NOT SETTLED", "brief.md is missing", "ENDED 1"]) check(unsettled.includes(part), `${part}: ${unsettled}`);
+    const lines = ["as of: 29 December 2026 (request)", "sources allowed: any (default)", "own calculations: allowed, marked (default)", "read against the sources: yes (default)", "languages: report en; sources en; quotes original (default)", "identifier classes: none (default)", "fallback: quote (default)"];
+    writeFileSync(join(world.work, "task", "brief.md"), `## Faithful to\n${lines.map((line) => `- ${line}`).join("\n")}\n`);
     const refused = await run("check task report.md");
     for (const part of ["20 is in no source. S2 has 19.7", "ENDED 1"]) check(refused.includes(part), `${part}: ${refused}`);
     writeFileSync(join(world.work, "report.md"), "Use fell by 11.4%, between 3.1% and 19.7% [S2]. The filter costs 104.00 euros [S1].\n");

@@ -24,7 +24,7 @@ test("no available model fails before any call and lists every skipped model", a
 	const result = await fallback([first, second], [{ provider: "other", id: "first" }], async (model) => { calls++; return { state: "completed", text: "unexpected", error: undefined, model }; });
 	expect(calls).toBe(0);
 	expect(result.state).toBe("failed");
-	expect(result.error).toBe("p/first: unavailable: Model is unavailable in this session.\np/second: unavailable: Model is unavailable in this session.");
+	expect(result.error).toBe("p/first: unavailable: Model is unavailable in this session.\np/second: unavailable: Model is unavailable in this session.\nNot connected in this session: p. Fix: point the model chain at models this session has (/models lists the chains), sign in to the provider, or run nmr models sync to refresh the list of models.");
 	expect(result.attempts.map((attempt) => attempt.reason)).toEqual(["unavailable", "unavailable"]);
 	expect(result.answered).toBeUndefined();
 });

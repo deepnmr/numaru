@@ -28,41 +28,30 @@ Run debuggers that read lines (pdb, `node inspect`, dlv, gdb, lldb) as a `bg_run
 
 Keep `.debug-journal.md` in the working folder. Write each breakpoint, debug line, environment variable, listening port, process and scratch file into it before you create it, and undo every entry before you finish. Each runtime reference ends with its own cleanup list.
 
+In every step: keep observed facts apart from assumptions, tie each claim to its evidence in short notes, and leave the step only when its outcome can be checked.
+
 ## Reproduce
 
 Capture the smallest input that still produces the failure.
-Separate observed facts from assumptions.
-Keep notes concise and connect each claim to its evidence.
-Stop this step when its stated outcome can be checked.
 
 ## Trace the path
 
 Follow the input through callers and the state that each one changes.
-Separate observed facts from assumptions.
-Keep notes concise and connect each claim to its evidence.
-Stop this step when its stated outcome can be checked.
 
 ## Test a hypothesis
 
-Write one falsifiable explanation and the observation that would disprove it.
-Separate observed facts from assumptions.
-Keep notes concise and connect each claim to its evidence.
-Stop this step when its stated outcome can be checked.
+Write one falsifiable explanation and the observation that would disprove it. A round is one such explanation tested at runtime; it fails when the observation rules it out and leaves no other explanation standing.
+
+Two rounds in a row failed: stop guessing. Ask three read-only reviewers at once, each from another angle (the cause too plain to notice, a boundary outside the code you read, an assumption that may be false), then build the next hypotheses from where they agree and from runtime checks that settle where they differ. How, and what to write down: `references/stuck.md`. Two more failed rounds after that: stop, and give the user the whole trace instead of a guessed fix.
 
 ## Fix the cause
 
 Change the assumption responsible for the failure rather than hiding the output.
-Separate observed facts from assumptions.
-Keep notes concise and connect each claim to its evidence.
-Stop this step when its stated outcome can be checked.
 
 ## Protect the result
 
 Add a regression test that fails without the change, for the reason you found. See it: take the repair back for one run, or let `<programming>/scripts/mutation-proof.mjs` do so and put it back (`<programming>` is the folder of that skill, beside the folder of this file).
-If the failure came and went with timing, let the test bring the events into the bad order itself. Do not wait and hope.
-Separate observed facts from assumptions.
-Keep notes concise and connect each claim to its evidence.
-Stop this step when its stated outcome can be checked.
+If the failure came and went with timing, let the test bring the events into the bad order itself. Do not wait and hope. When the order is not known yet (only under load, now and then, when a cancel, retry or reconnect overlaps), model the steps with TLA-ts as `<programming>/references/tla.md` says: it prints the order that breaks, which is the hypothesis and the order for the test.
 
 ## Finish
 

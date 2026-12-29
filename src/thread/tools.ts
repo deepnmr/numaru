@@ -1,8 +1,8 @@
-// The tools of the agent: nine for the sessions of this computer, eight for the chats a session is bound to. They are
+// The tools of the agent: eleven for the sessions of this computer, eight for the chats a session is bound to. They are
 // deferred: a request carries none of them until the model has looked for one with `tool_search`.
 import { textResult, type JsonSchema, type Tool } from "../contract.ts";
 import { answer, Refusal, type Failure } from "./errors.ts";
-import { levels, states, type CreateFrom, type Gateway, type ReadInput, type SendInput, type Target } from "./gateway.ts";
+import { levels, states, type CloseInput, type CreateFrom, type Gateway, type ReadInput, type SendInput, type Target } from "./gateway.ts";
 import * as limits from "./limits.ts";
 import { events, platforms, requestKinds, statuses, type BindInput, type Event, type RequestKind } from "./relay.ts";
 import type { Receiver } from "./receiver.ts";
@@ -24,6 +24,7 @@ const delivering: Properties = {
   expected_turn_id: words("For steer: the turn_id from thread_list"),
   all_scope,
   idempotency_key,
+  collapse_key: words("For a message you send again and again, such as a status: it replaces your earlier one under this key that the session has not read yet. When the session already holds that one, this text is left out and the answer says collapsed", 200),
 };
 const place: Properties = {
   platform: choice(platforms, "custom stands for any other program"),
@@ -135,11 +136,34 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
   );
   add(
     "thread_interrupt",
-    "Stop the running turn of another session. An idle one stays as it is.",
+    "Stop the running turn of another session and the background commands, tasks and helpers that turn started; background lists them. An idle one stays as it is.",
     "halt a session, cancel what the other session does, stop that agent",
     ["thread"],
-    { thread, turn_id: words("Stop only this turn"), all_scope },
+    { thread, turn_id: words("Stop only this turn"), all_scope, idempotency_key },
     (args) => gateway().interrupt(args as unknown as Target),
+  );
+  add(
+    "thread_close",
+    "Close a session without a terminal, by default this one. One with messages it has not read is refused, naming them; force closes it anyway and lists them in dropped_deliveries. graceful lets the running turn end first.",
+    "close session, end the other session, shut down that helper session, close this session when done",
+    [],
+    {
+      thread: words("Id or name; default is this session (self), which closes when its turn ends"),
+      force: { type: "boolean", description: "Close even with unread messages; the running turn is stopped and they are dropped" },
+      graceful: { type: "boolean", description: "New messages are refused, waiting ones go back to their senders, the running turn may end" },
+      wait_ms: whole(`How long a graceful close waits for the turn, default ${limits.closeWaitMs}`, 1, limits.closeMostMs),
+      all_scope,
+      idempotency_key,
+    },
+    (args) => gateway().close(args as CloseInput),
+  );
+  add(
+    "thread_retract",
+    "Withdraw a message you sent to another session before it begins on it, by the delivery_id thread_send answered. Once it began the answer is too_late with its status.",
+    "take back a message, withdraw what I sent, cancel a queued follow-up",
+    ["thread", "delivery_id"],
+    { thread, delivery_id: words("From thread_send"), all_scope },
+    (args) => gateway().retract(args as unknown as Target & { delivery_id: string }),
   );
   add(
     "thread_rename",
@@ -154,7 +178,14 @@ export function createTools({ gateway, receiver, session: self, hosted }: ToolPo
     "Switch an open session to another model.",
     "change model of a session, cheaper model, stronger model, use a different model there",
     ["thread", "model"],
-    { thread, model: words("provider/id, id, or a part of the id"), provider: words("Only models of this provider"), all_scope, idempotency_key },
+    {
+      thread,
+      model: words("provider/id, id, or a part of the id; a level may follow a colon, as in provider/id:high"),
+      reasoning: choice(levels, "Level it thinks at with the new model, instead of the colon"),
+      provider: words("Only models of this provider"),
+      all_scope,
+      idempotency_key,
+    },
     (args) => gateway().setModel(args as unknown as Target & { model: string }),
   );
   add(

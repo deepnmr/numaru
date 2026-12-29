@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { writePrivateFile } from "../../src/core/private-files.ts";
 import { databaseFile, openStore } from "../../src/thread/db.ts";
-import { answer, LockWait } from "../../src/thread/errors.ts";
-import { admitted, claim, enqueue, fateOf, findMessage, handBack, keepWaiting, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
+import { answer, fail, LockWait } from "../../src/thread/errors.ts";
+import { admitted, claim, enqueue, sentResult, fateOf, findMessage, handBack, keepWaiting, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
 import type { Holder } from "../../src/thread/holder.ts";
 import { agent, errorOf, ok, send, world } from "./support.ts";
 
@@ -62,25 +62,29 @@ test("a sender that never heard back learns the truth from the row, and nothing 
   expect(await w.store.read((tx) => tx.one("SELECT count(*) AS n FROM messages")?.n)).toBe(2);
 });
 
-test("exchanges cannot run in circles", async () => {
+test("sessions answer each other as long as they like; only writing to oneself is refused", async () => {
   expect(await trying(w.store, agent("a"), "a")).toMatchObject({ code: "loop_detected", guard: "self_send" });
-  const route = ["a", "b", "c", "d", "e"];
   let cause: string | undefined;
-  for (const [at, from] of route.slice(0, 4).entries()) {
-    const sent = ok(await send(w.store, agent(from, { cause }), route[at + 1]!));
-    await take(route[at + 1]!);
+  let first: string | undefined;
+  for (let at = 0; at < 70; at++) {
+    const [from, to] = at % 2 === 0 ? ["a", "b"] : ["b", "a"];
+    const sent = ok(await send(w.store, agent(from!, { cause, turn: "1" }), to!));
+    first ??= sent.delivery_id;
+    await take(to!);
     cause = sent.delivery_id;
-    if (at === 1) expect(await trying(w.store, agent("c", { cause }), "a")).toMatchObject({ guard: "cycle" });
+    // The pair budget is a rate, not a count.
+    w.tick(5000);
   }
-  expect(await trying(w.store, agent("e", { cause }), "f")).toMatchObject({ code: "loop_detected", guard: "hop_limit" });
+  const row = (id: string) => w.store.read((tx) => findMessage(tx, id));
+  expect((await row(cause!))!.hop).toBe(70);
+  expect((await row(cause!))!.chain).toBe((await row(first!))!.chain);
   expect(await trying(w.store, agent("x", { cause }), "f")).toMatchObject({ code: "invalid_arguments", guard: "unknown_cause" });
-  // A direct reply is a circle too. A new exchange is not.
-  const hello = ok(await send(w.store, agent("m"), "n"));
-  await take("n");
-  expect(await trying(w.store, agent("n", { cause: hello.delivery_id }), "m")).toMatchObject({ guard: "cycle" });
-  ok(await send(w.store, agent("n"), "m"));
+  // A week later the exchange goes on under a new chain and keeps counting.
   w.tick(8 * 24 * 3600_000);
-  expect(await trying(w.store, agent("n", { cause: hello.delivery_id }), "z")).toMatchObject({ guard: "chain_expired" });
+  const late = await row(ok(await send(w.store, agent("a", { cause }), "b")).delivery_id);
+  expect(late!.hop).toBe(71);
+  expect(late!.chain).not.toBe((await row(first!))!.chain);
+  expect(await w.store.read((tx) => tx.one("SELECT count(*) AS n FROM chains WHERE id = ? AND expires_at > ?", late!.chain, w.store.now())?.n)).toBe(1);
 });
 
 test("one sender gets eight messages through at once, then one every five seconds", async () => {
@@ -92,16 +96,36 @@ test("one sender gets eight messages through at once, then one every five second
   expect(await trying(w.store, agent("a"), "b")).toMatchObject({ code: "overloaded" });
 });
 
-test("one turn reaches sixteen sessions, a session keeps 128 messages or 1 MiB", async () => {
+test("one turn reaches any number of sessions; a session keeps 128 messages or 1 MiB, and 16 steering ones or 256 KiB beside them", async () => {
   const sender = agent("a", { turn: "1" });
-  for (let at = 0; at < 16; at++) ok(await send(w.store, sender, `t${at}`));
-  expect(await trying(w.store, sender, "t16")).toMatchObject({ code: "overloaded", budget: "fanout" });
-  ok(await send(w.store, sender, "t3"));
-  ok(await send(w.store, agent("a", { turn: "2" }), "t16"));
+  for (let at = 0; at < 20; at++) ok(await send(w.store, sender, `t${at}`));
+  const steer = (from: string, target: string, body = "now") => send(w.store, agent(from), target, { mode: "steer", expected_turn: 1, body });
+  for (let at = 0; at < 16; at++) ok(await steer(`s${at}`, "full"));
   for (let at = 0; at < 128; at++) ok(await send(w.store, agent(`s${at}`), "full"));
-  expect(await trying(w.store, agent("late"), "full")).toMatchObject({ code: "queue_full" });
+  expect(await trying(w.store, agent("late"), "full")).toMatchObject({ code: "queue_full", lane: "follow_up", max_messages: 128 });
+  expect(await trying(w.store, agent("late"), "full", { mode: "steer", expected_turn: 1 })).toMatchObject({ code: "queue_full", lane: "steer", max_messages: 16 });
+  ok(await steer("a", "wide", "x".repeat(300 * 1024)));
+  expect(errorOf(await answer(() => steer("b", "wide", "x")))).toMatchObject({ code: "queue_full", lane: "steer", max_bytes: 256 * 1024 });
+  ok(await steer("a", "half", "x".repeat(128 * 1024)));
+  ok(await steer("b", "half", "x".repeat(128 * 1024)));
+  expect(errorOf(await answer(() => steer("c", "half", "x")))).toMatchObject({ code: "queue_full", lane: "steer" });
   ok(await send(w.store, agent("a"), "big", { body: "x".repeat(1024 * 1024) }));
   expect(await trying(w.store, agent("b"), "big", { body: "x" })).toMatchObject({ code: "queue_full" });
+});
+
+test("a newer message under a collapse key takes the place of one that still waits", async () => {
+  const status = (body: string, key: string, from = "a") => send(w.store, agent(from), "b", { body, key, collapse_key: "status" });
+  const first = ok(await status("1 of 3", "c1"));
+  const second = ok(await status("2 of 3", "c2"));
+  ok(await status("other sender", "c3", "c"));
+  expect(await state(first.delivery_id)).toBe("refused");
+  expect(await trying(w.store, agent("a"), "b", { body: "1 of 3", key: "c1", collapse_key: "status" })).toMatchObject({ code: "not_resumable", delivery_id: first.delivery_id });
+  expect((await reconcile(w.store, "b", self, none, nothing)).map(({ body }) => body)).toEqual(["2 of 3", "other sender"]);
+  await take("b");
+  const third = ok(await status("3 of 3", "c4"));
+  expect(third).toMatchObject({ delivery_id: second.delivery_id, deduplicated: true, collapsed: true });
+  expect(ok(await status("3 of 3", "c4"))).toMatchObject({ delivery_id: second.delivery_id, collapsed: true });
+  expect(await w.store.read((tx) => tx.one("SELECT count(*) AS n FROM messages WHERE body = '3 of 3'")?.n)).toBe(0);
 });
 
 test("a message nobody takes within a day is refused", async () => {
@@ -109,6 +133,15 @@ test("a message nobody takes within a day is refused", async () => {
   w.tick(24 * 3600_000);
   expect(await reconcile(w.store, "b", self, none, nothing)).toEqual([]);
   expect(await state(sent.delivery_id)).toBe("refused");
+  const told = await w.store.read((tx) => sentResult(tx, findMessage(tx, sent.delivery_id)!, false));
+  expect(told).toMatchObject({ error: { code: "not_resumable", next_action: "Send it again if it still matters." } });
+});
+
+test("every refusal says what to do next in words of its own", async () => {
+  const self_ = await answer(() => send(w.store, agent("a"), "a"));
+  expect(self_).toMatchObject({ error: { code: "loop_detected", next_action: "A session cannot write to itself. Name another session." } });
+  for (const code of ["invalid_arguments", "not_found", "ambiguous_target", "name_conflict", "model_not_found", "internal_error"] as const)
+    expect(fail(code, "x").error.next_action).not.toBe(fail("unsupported", "x").error.next_action);
 });
 
 test("what a dead process had claimed is delivered once, a live one keeps it", async () => {
@@ -251,10 +284,12 @@ test("a change is on the disk before the call that made it returns", async () =>
 
 test("a store of a newer numaru is used only when it says so", async () => {
   ok(await send(w.store, agent("a"), "b"));
+  expect(await w.store.read((tx) => tx.one("SELECT value FROM meta WHERE key = 'reader_floor'"))).toEqual({ value: "1" });
   await w.store.write((tx) => tx.all("PRAGMA user_version = 9"));
+  await w.store.write((tx) => tx.run("UPDATE meta SET value = '3' WHERE key = 'reader_floor'"));
   const older = openStore(w.dir);
   await expect(older.read((tx) => tx.one("SELECT 1 AS yes"))).rejects.toThrow("newer numaru");
-  await w.store.write((tx) => tx.run("INSERT INTO meta (key, value) VALUES ('reader_floor', '1')"));
+  await w.store.write((tx) => tx.run("UPDATE meta SET value = '2' WHERE key = 'reader_floor'"));
   expect(await older.read((tx) => tx.one("SELECT count(*) AS n FROM messages")?.n)).toBe(1);
   older.close();
 });

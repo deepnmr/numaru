@@ -37,6 +37,11 @@ const renamed: Readonly<Record<string, string>> = { "git-master": "git" };
 const otherNames = (name: string): string[] =>
   Object.entries(renamed).flatMap(([old, now]) => (old === name ? [now] : now === name ? [old] : []));
 
+/** Whether the list names this skill under either of its names. */
+const listed = (name: string, list: readonly string[]): boolean => [name, ...otherNames(name)].some((known) => list.includes(known));
+/** No allow-list lets every skill through. */
+export const allowed = (name: string, list: readonly string[] | undefined): boolean => list === undefined || listed(name, list);
+
 /** The skill of this name, or the one that has its other name. */
 export const named = (list: readonly SkillInfo[], name: string): SkillInfo | undefined =>
   [name, ...otherNames(name)].map((known) => list.find((skill) => skill.name === known)).find((skill) => skill !== undefined);
@@ -46,6 +51,7 @@ export function createSkills(
   user: string,
   trusted: (cwd: string) => boolean = () => false,
   disabled: () => readonly string[] = () => [],
+  enabled: () => readonly string[] | undefined = () => undefined,
 ): SkillsService {
   function scan(cwd: string) {
     const found = new Map<string, SkillInfo>();
@@ -56,7 +62,8 @@ export function createSkills(
       if (existsSync(path)) {
         try {
           const skill = parseSkill(readPrivateText(path, 256 * 1024));
-          if (source === "bundled" && [skill.name, ...otherNames(skill.name)].some((name) => disabled().includes(name))) return;
+          if (source === "bundled" && listed(skill.name, disabled())) return;
+          if (!allowed(skill.name, enabled())) return;
           // A skill of the user under the old name still takes the place of the built-in one.
           const before = found.get(skill.name) ?? (source === "bundled" ? named([...found.values()], skill.name) : undefined);
           if (!before)
@@ -131,18 +138,21 @@ export const skills: FeatureModule = {
       additionalProperties: false,
       properties: {
         disabled: { type: "array", maxItems: 64, items: { type: "string", minLength: 1, maxLength: 64 }, description: "Built-in skills to leave out, by name. Skills of your own are not affected" },
+        enabled: { type: "array", maxItems: 256, items: { type: "string", minLength: 1, maxLength: 64 }, description: "When set, only these skills are listed, wherever they come from; disabled still leaves a built-in one out" },
         commitFooter: { type: "string", maxLength: 300, description: "Last line of commits made with the git skill. Empty adds none" },
       },
     },
     defaults: { disabled: [], commitFooter: "Made with [numaru](https://www.npmjs.com/package/numaru)" },
   },
   setup(api, shared) {
-    const settings = () => shared.settings<{ disabled: string[]; commitFooter: string }>("skills");
+    const settings = () => shared.settings<{ disabled: string[]; enabled?: string[]; commitFooter: string }>("skills");
+    const userSkills = join(shared.agentDir(), "skills");
     const found = createSkills(
       join(api.layer.dir, "skills"),
-      join(shared.agentDir(), "skills"),
+      userSkills,
       (cwd) => trustedWorkspace(api, cwd),
       () => settings().disabled,
+      () => settings().enabled,
     );
     const service: SkillsService = {
       ...found,
@@ -152,7 +162,18 @@ export const skills: FeatureModule = {
       },
     };
     shared.provide("skills", service);
-    for (const name of [...withRequest, ...alone, ...Object.keys(renamed)]) {
+    // A skill that is off gets no command; one of the user's under that name keeps it.
+    const own = new Set(
+      createSkills(join(api.layer.dir, "skills"), userSkills)
+        .list("")
+        .filter((skill) => skill.source === "user")
+        .map((skill) => skill.name),
+    );
+    const offered = (name: string) => {
+      const skill = renamed[name] ?? name;
+      return allowed(skill, settings().enabled) && (!listed(skill, settings().disabled) || [skill, ...otherNames(skill)].some((known) => own.has(known)));
+    };
+    for (const name of [...withRequest, ...alone, ...Object.keys(renamed)].filter(offered)) {
       api.registerCommand(name, {
         description: renamed[name] ? `Old name of /${renamed[name]}.` : withRequest.includes(name) ? `Work by the ${name} skill: /${name} <request>.` : `Work by the ${name} skill; a request after it is optional.`,
         async run(args, context) {
@@ -194,6 +215,10 @@ export const skills: FeatureModule = {
     api.on("input", (event, context) => {
       if (event.source === "extension") return undefined;
       const typed = /^\/skill:([a-z0-9-]+)(?= |$)/.exec(event.text)?.[1];
+      if (typed && !allowed(typed, settings().enabled)) {
+        context.ui.notify(`The ${typed} skill is not in skills.enabled.`, "error");
+        return { action: "handled" as const };
+      }
       if (!typed || (typed !== "git" && !renamed[typed])) return undefined;
       const skill = named(service.list(context.cwd), typed);
       if (!skill) return undefined;
@@ -220,7 +245,8 @@ export const skills: FeatureModule = {
         service.problems(context.cwd).map((problem) => problem.path),
       );
       const trusted = trustedWorkspace(api, context.cwd);
-      if (!invalid.size && trusted) return;
+      const enabled = settings().enabled;
+      if (!invalid.size && trusted && enabled === undefined) return;
       const systemPrompt = event.systemPrompt.replace(
         / {2}<skill>\n[\s\S]*? {2}<\/skill>\n/g,
         (block) => {
@@ -232,6 +258,8 @@ export const skills: FeatureModule = {
             .replaceAll("&apos;", "'")
             .replaceAll("&amp;", "&");
           if (!location) return block;
+          const name = /<name>(.*?)<\/name>/.exec(block)?.[1];
+          if (name !== undefined && !allowed(name, enabled)) return "";
           const projectPath = relative(
             join(context.cwd, ".numaru", "skills"),
             location,

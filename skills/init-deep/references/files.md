@@ -2,20 +2,20 @@
 
 ## Score
 
-Add up the weights of everything that applies to a folder.
+Each sign gets a level: 0 below half its threshold, 1 from half the threshold up to it, 2 above it. A yes/no sign is 2 for yes and 0 for no. The score is the sum of weight times level, at most 34.
 
-| Sign | Weight | Applies when | How to find out |
+| Sign | Weight | Threshold | How to find out |
 |---|---|---|---|
 | Files | 3 | more than 20 | count |
 | Subfolders | 2 | more than 5 | count |
 | Share of code | 2 | more than 70% of the files | count |
-| Own settings | 1 | it has a configuration of its own | look |
-| Module border | 2 | it has an entry file such as `index.ts` or `__init__.py` | look |
+| Own settings | 1 | yes/no: a configuration of its own | look |
+| Module border | 2 | yes/no: an entry file such as `index.ts` or `__init__.py` | look |
 | Names | 2 | more than 30 functions, classes, types | `code_symbols` |
 | Exports | 2 | more than 10 | `code_symbols`, `code_search` |
 | Used elsewhere | 3 | more than 20 references from outside | `code_references` |
 
-A count that is more than twice its limit adds its weight a second time.
+Example: 12 files (level 1, 3), 2 subfolders (0), 80% code (2, 4), an `index.ts` (2, 4), 40 names (2, 4): score 15.
 
 - The top folder always gets a file.
 - **Above 15**: yes.
