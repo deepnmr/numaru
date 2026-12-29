@@ -92,10 +92,12 @@ export const ulw: FeatureModule = {
       arm(session);
       return `<ultrawork-mode>\n${body}\n</ultrawork-mode>`;
     }
-    function pointer(name: string, session: Session): string {
-      const skill = shared.hasService("skills")
+    const available = (name: string, session: Session) =>
+      shared.hasService("skills")
         ? shared.service<SkillsService>("skills").list(session.cwd()).find((item) => item.name === name)
         : undefined;
+    function pointer(name: string, session: Session): string {
+      const skill = available(name, session);
       return skill
         ? `<numaru-skill-pointer>The message names ${name}. If the user asks to run it, read ${skill.path} first and follow it. If it is only being talked about, ignore this line.</numaru-skill-pointer>`
         : "";
@@ -118,7 +120,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
 - Progress: ${checklist.completed} of ${checklist.total} done${checklist.blocked ? `, ${checklist.blocked} blocked` : ""}. ${checklist.remaining > 0 ? `Next: ${checklist.next}` : "No open checkbox is left."}
 - Ledger: .numaru/ulw-execute/ledger.jsonl${item.worktree ? `\n- Work only inside ${item.worktree}` : ""}
 1. Read the plan and the ledger first. They say what remains, not your memory.
-2. ${checklist.remaining > 0 ? "Take the first open checkbox and every other one that does not depend on open work. Give independent parts to helpers." : "Run the final checks of the plan, then ulw_work {op:\"complete\"}."}
+2. ${checklist.remaining > 0 ? "Take the first open checkbox and every other one that does not depend on open work. Give independent parts to helpers." : `Run the final checks of the plan, then ulw_work {op:"complete"}.${checklist.blocked ? " Rows marked [~] are not met: the plan is delivered in part, so end the goal with goal_update blocked and name each of them." : ""}`}
 3. Verify on the real surface before a checkbox becomes [x]. Mark what cannot be finished [~] and say why with ulw_work {op:"note"}.
 4. Record the proof with ulw_work {op:"note"} and go on. Use ulw_work {op:"pause"} only when nothing is left without the user.
 </numaru-ulw-execute>`,
@@ -192,6 +194,8 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       const extra: string[] = [];
       if (settings().keywords) {
         const request = readRequest(event.text);
+        // With the rules in the message only the note is missing. Without it they would all come again later.
+        if (request.holdsRules && available("ultrawork", session)) arm(session);
         if (request.ultrawork) extra.push(directive(session));
         extra.push(...request.workflows.map((name) => pointer(name, session)));
       }
@@ -331,8 +335,14 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
               if (!note) throw new UlwError("ULW_ARGUMENT_MISSING", "text is required.");
               await works.note(note);
               return works.current();
-            case "complete":
-              return works.set("completed", note);
+            case "complete": {
+              const work = await works.set("completed", note);
+              if (!work.unmet) return work;
+              return {
+                ...work,
+                partial: `Delivered in part: ${work.unmet.length} row(s) marked [~] are not met. Do not report success. End the goal, if one is active, with goal_update {state:"blocked", reason} that names them, and list each one with what is missing in your report.`,
+              };
+            }
             case "pause":
               return works.set("paused", note);
             case "abandon":

@@ -22,24 +22,49 @@ function coverFences(text: string): string {
     .join("\n");
 }
 
+const party = String.raw`[\w.:@#-]+`;
+/**
+ * How a message opens that somebody else wrote: "[REPORT] ...", "[a -> b] ...", "[a via b -> c, PR#1] ..." and
+ * "Name (id), you:". An arrow between longer phrases ("[step 1 -> step 2]") names no sender.
+ */
+const relayed = [
+  new RegExp(String.raw`^\s*\[(?:[A-Z][A-Z0-9_-]{2,}|${party}(?: via ${party})* -> ${party}[^\]\n]{0,160})\]`),
+  /^\s*[A-Z][\w.-]{0,30} \([^()\s]{1,40}\)(?:,| to) [\w.-]{1,40}:/,
+];
+
+// The names somebody may rule out, alone or as a list with a conjunction. A comma without one ends the list:
+// "no ulw-loop, just ulw this" still asks for ultrawork.
+const ruledOut = String.raw`(?:mulw|(?:mass[\s-]?)?(?:ulw|ultrawork))(?:[\s_-]*(?:loop|plan|research|execute|mass))?\b`;
+const without = new RegExp(
+  String.raw`\b(?:no|not|never|do\s+not|don['’]?t|without|avoid(?:ing)?|skip(?:ping)?|instead\s+of)\s+` +
+    String.raw`(?:(?:the|an?|using|use\s+of)\s+)?${ruledOut}(?:(?:\s*,\s*${ruledOut})*\s*(?:,\s*)?(?:or|and|nor|/)\s*${ruledOut})?`,
+  "gi",
+);
+// The same in Korean, where the names come first: "ulw 쓰지 마", "ulw나 ulw-loop 없이", "ulw loop 말고".
+// Every repetition is bounded, because this runs over whole pasted files.
+const koreanName = String.raw`(?:ulw|ultrawork)[^\s.;:!?,]{0,40}(?:\s{1,4}(?:loop|plan|research|execute|mass)[^\s.;:!?,]{0,10})?`;
+const withoutKorean = new RegExp(
+  String.raw`(?:(?:ulw|ultrawork)[\w-]{0,20}(?:이?나|이?랑|와|과|하고)\s{1,4}(?:mass[\s-])?){0,4}${koreanName}\s{0,4}(?:은|는|을|를)?\s{0,4}` +
+    String.raw`(?:(?:쓰지|사용하지|켜지|실행하지|돌리지|하지)\s{0,4}(?:마|말|않)|없이|말고|빼고|대신|금지)`,
+  "gi",
+);
+
 /** The parts of a message that are the user's own words. */
 export function ownWords(text: string): string {
-  // "[REPORT] ...", "[a -> b] ..." and "Name (id), you:" open a message somebody else wrote.
-  if (
-    /^\s*\[(?:[A-Z][A-Z0-9_-]{2,}|[\w.-]+ -> [\w.-]+)\]/.test(text) ||
-    /^\s*[A-Z][\w.-]{0,30} \([^()\s]{1,40}\)(?:,| to) [\w.-]{1,40}:/.test(text)
-  )
-    return cover(text);
+  if (relayed.some((opening) => opening.test(text))) return cover(text);
   return coverFences(text.replace(/<(ultrawork-mode|numaru-[a-z-]+)>[\s\S]*?<\/\1>/gi, cover))
     .replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, cover)
     .replace(/^ {0,3}>.*$/gm, cover)
     .replace(/"[^"\n]*"|“[^”\n]*”/g, cover)
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"'`]+/gi, cover)
+    // An apostrophe inside a word ("don't", "it's") opens nothing.
+    .replace(/(?<![\w'])'[^'\n]{1,200}'(?!\w)|‘[^’\n]{1,200}’/g, cover)
+    .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'`]+/gi, cover)
     .replace(
       /\b(?:do\s+not|don['’]?t|never)\s+(?:load|use|run|invoke|start|trigger|arm|enable)\b[^.;:!?\n]*?(?=[.;:!?\n]|\s(?:but|then|instead|however)\b|\s[—–-]\s|$)/gi,
       cover,
     )
-    .replace(/[^\s.;:!?\n,]*(?:ulw|ultrawork)[^\s.;:!?\n]*\s*(?:은|는|을|를)?\s*(?:쓰지|사용하지|켜지|실행하지|돌리지)\s*(?:마|말)/gi, cover);
+    .replace(without, cover)
+    .replace(withoutKorean, cover);
 }
 
 const before = String.raw`(?<![A-Za-z0-9][-_.]|[/\\]|[A-Za-z0-9_])`;
@@ -58,12 +83,28 @@ const workflows: readonly [string, RegExp][] = [
   ["ulw-research", name(String.raw`(?:ulw|${mass})[\s-]*research`)],
 ];
 
-export function readRequest(text: string): { ultrawork: boolean; workflows: string[] } {
+export interface Request {
+  /** The message asks for ultrawork and does not bring the rules along. */
+  ultrawork: boolean;
+  /** The rules are in the message itself: a /skill: command the engine unfolds, or a pasted block next to a request. */
+  holdsRules: boolean;
+  /** Workflows that are named and not in the message yet. */
+  workflows: string[];
+}
+
+export function readRequest(text: string): Request {
   // The name of a /skill: command is not an argument; only what follows it can ask for more.
   const command = /^\/skill:(\S+)/.exec(text);
   const visible = ownWords(command ? cover(command[0]) + text.slice(command[0].length) : text);
+  const named = command?.[1] === "ultrawork" || command?.[1] === "ulw";
+  const asks = named || trigger.test(visible);
+  // The engine unfolds a command only when a space or the end of the message follows its name.
+  const unfolds = named && /^\/skill:\S+(?: |$)/.test(text);
+  const holdsRules = asks && (unfolds || /<ultrawork-mode>[\s\S]*<\/ultrawork-mode>/.test(text));
+  const present = (skill: string) => skill === command?.[1] || text.includes(`<skill name="${skill}"`);
   return {
-    ultrawork: trigger.test(visible) && command?.[1] !== "ultrawork",
-    workflows: workflows.filter(([skill, pattern]) => skill !== command?.[1] && pattern.test(visible)).map(([skill]) => skill),
+    ultrawork: asks && !holdsRules,
+    holdsRules,
+    workflows: workflows.filter(([skill, pattern]) => !present(skill) && pattern.test(visible)).map(([skill]) => skill),
   };
 }

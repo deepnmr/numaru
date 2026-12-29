@@ -10,6 +10,8 @@ export interface Checklist {
   blocked: number;
   remaining: number;
   next: string | undefined;
+  /** The rows marked `[~]`, as they stand in the plan. */
+  gaps: string[];
 }
 export interface Work {
   id: string;
@@ -21,6 +23,8 @@ export interface Work {
   updatedAt: string;
   staleSince?: string;
   worktree?: string;
+  /** Rows that were still blocked when the plan was closed: it was delivered in part. */
+  unmet?: string[];
 }
 interface Works {
   revision: number;
@@ -71,6 +75,7 @@ export function readChecklist(markdown: string): Checklist {
     blocked: state("~"),
     remaining: state(""),
     next: rows.find((row) => row[0] === "")?.[1],
+    gaps: rows.filter((row) => row[0] === "~").map((row) => row[1]),
   };
 }
 
@@ -110,7 +115,7 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
     return chosen[0]!;
   }
 
-  async function change(run: (state: Works) => { work: Work; kind: string; message?: string }): Promise<Work> {
+  async function change(run: (state: Works) => { work: Work; kind: string; message?: string; unmet?: string[] }): Promise<Work> {
     const dir = projectDir(cwd, "ulw-execute");
     return locked(dir, () => {
       const state = load();
@@ -118,11 +123,11 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
       // A session that died leaves its work active for ever; six quiet hours pause it until somebody takes it up.
       const stale = state.works.filter((item) => item.status === "active" && Date.now() - Date.parse(item.updatedAt) >= staleMs);
       for (const item of stale) Object.assign(item, { status: "paused", staleSince: at });
-      const { work, kind, message } = run(state);
+      const { work, kind, message, unmet } = run(state);
       work.updatedAt = at;
       writeState(dir, "works.json", state, [
         ...stale.filter((item) => item !== work).map((item) => ({ at, kind: "work_stale", work: item.id })),
-        { at, kind, work: work.id, plan: work.plan, session, message },
+        { at, kind, work: work.id, plan: work.plan, session, message, unmet },
       ]);
       return work;
     });
@@ -164,11 +169,13 @@ export function createWorks(cwd: string, sessionId: string | undefined) {
       return change((state) => {
         const work = mine(state);
         if (!work) throw new UlwError("ULW_WORK_MISSING", "This session has no plan in progress.");
-        const left = checklist(work).remaining;
-        if (status === "completed" && left > 0) throw new UlwError("ULW_WORK_OPEN", `${left} checkbox(es) are still open in ${work.plan}.`);
+        const { remaining, gaps } = checklist(work);
+        if (status === "completed" && remaining > 0) throw new UlwError("ULW_WORK_OPEN", `${remaining} checkbox(es) are still open in ${work.plan}.`);
+        const unmet = status === "completed" && gaps.length > 0 ? gaps : undefined;
         work.status = status;
         delete work.staleSince;
-        return { work, kind: `work_${status}`, ...(message ? { message } : {}) };
+        if (unmet) work.unmet = unmet;
+        return { work, kind: `work_${status}`, ...(message ? { message } : {}), ...(unmet ? { unmet } : {}) };
       });
     },
     note(message: string): Promise<Work> {

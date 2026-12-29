@@ -63,7 +63,65 @@ test("plain words ask for ultrawork; mentions, quotes, paths and prohibitions do
     expect([no, readRequest(no).ultrawork]).toEqual([no, false]);
   expect(readRequest("mass ulw-loop this").workflows).toEqual(["mass-ulw", "ulw-loop"]);
   expect(readRequest("mulw research").workflows).toEqual(["mass-ulw", "ulw-research"]);
-  expect(readRequest("/skill:ulw-plan the ulw thing")).toEqual({ ultrawork: true, workflows: [] });
+  expect(readRequest("/skill:ulw-plan the ulw thing")).toEqual({ ultrawork: true, holdsRules: false, workflows: [] });
+});
+
+const nothing = { ultrawork: false, holdsRules: false, workflows: [] };
+test("ruling ultrawork out, naming it in single quotes or passing a report on is no request", () => {
+  for (const no of [
+    "avoid ulw for this", "no ulw please, just answer", "not an ulw task", "instead of ulw, answer briefly", "skip ulw-loop here",
+    "work without using ulw-loop", "don't ulw this", "never ultrawork", "no ulw, ulw-loop or mass-ulw", "skip mulw", "avoid mass ulw / ulw research",
+    "[lead via coordinator -> lane, PR#1] ulw done", "[lane -> coordinator + ledger-lane] mass ulw finished", "[a:1 via b via c -> d] ulw",
+    "run 'ulw' test file", "the ‘mass ulw’ line", "ulw 말고 그냥 답해", "ulw 없이 해줘", "ulw loop 말고", "ulw나 ulw-loop 없이", "ulw 하지 마", "ulw를 쓰지 않고",
+  ])
+    expect([no, readRequest(no)]).toEqual([no, nothing]);
+  for (const [yes, workflows] of [
+    ["No ulw-loop, just ulw this", []],
+    ["avoid regressions, ulw the fix", []],
+    ["No, ulw this", []],
+    ["it's fine, don't wait, ulw it", []],
+    ["[step 1 -> step 2] ulw this", []],
+    ["ulw로 ulw-loop 없이 해줘", []],
+    ["테스트 없이 ulw로 해줘", []],
+    ["ulw로 고쳐줘. 설명은 하지 마", []],
+    ["ulw-loop, not ulw-plan", ["ulw-loop"]],
+  ] as const)
+    expect([yes, readRequest(yes)]).toEqual([yes, { ultrawork: true, holdsRules: false, workflows: [...workflows] }]);
+  expect(readRequest("ulw 대신 mass-ulw로 해줘")).toEqual({ ...nothing, workflows: ["mass-ulw"] });
+  expect(readRequest('<skill name="mass-ulw" location="x">mass ulw</skill> now run it').workflows).toEqual([]);
+});
+
+test("a long pasted text is read at once", () => {
+  for (const unit of ["A", "a.", "ulw", "ulw나 "]) {
+    const long = unit.repeat(Math.ceil(100_000 / unit.length));
+    const before = performance.now();
+    readRequest(long);
+    expect([unit, performance.now() - before < 1000]).toEqual([unit, true]);
+  }
+});
+
+test("rules that came inside the message count: the next request gets the reminder", async () => {
+  const later = async (first: string) => {
+    fake?.dispose();
+    world();
+    await say(first);
+    const atOnce = fake.sent.map((item) => item.text);
+    await say("ulw more");
+    return { atOnce, reminded: !fake.sent.at(-1)!.text.includes("RULES OF") };
+  };
+  for (const first of ["/skill:ultrawork fix it", "/skill:ultrawork", "/skill:ulw fix it", "ulw as before: <ultrawork-mode>\nold\n</ultrawork-mode>"])
+    expect([first, await later(first)]).toEqual([first, { atOnce: [], reminded: true }]);
+  // A pasted record alone asks for nothing, half a tag holds no rules, and these commands are not the ultrawork one.
+  for (const first of ["<ultrawork-mode>\nold\n</ultrawork-mode>", "/skill:mass-ulw go", "/skill:ultrawork-notes go"])
+    expect([first, await later(first)]).toEqual([first, { atOnce: [], reminded: false }]);
+  // The engine leaves a command alone when a line break follows its name, so the rules have to be sent.
+  expect((await later("/skill:ultrawork\nfix it")).atOnce.join()).toContain("RULES OF ultrawork");
+  expect((await later("ulw, what is <ultrawork-mode>?")).atOnce.join()).toContain("RULES OF ultrawork");
+  // Switched off by the user, the command unfolds nothing and must not count as rules.
+  fake.dispose();
+  fake = createFake(waiting, skills, ulw);
+  await say("/skill:ultrawork go");
+  expect(fake.entries).toHaveLength(0);
 });
 
 test("the rules enter once, then a reminder; a compaction brings them back", async () => {
@@ -244,7 +302,12 @@ test("a plan is followed by its checkboxes until none is open", async () => {
   await work("note", { text: "built" });
   await settle();
   expect(fake.sent.at(-1)!.text).toContain("Run the final checks");
-  await work("complete");
+  expect(fake.sent.at(-1)!.text).toContain("delivered in part");
+  // A blocked row lets the plan close, but the answer, the record and the ledger call it unmet.
+  const closed = JSON.parse(text(await work("complete")));
+  expect(closed).toMatchObject({ status: "completed", unmet: ["2. Test"] });
+  expect(closed.partial).toContain("goal_update");
+  expect(readFileSync(join(fake.home, ".numaru/ulw-execute/ledger.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).at(-1)).toMatchObject({ kind: "work_completed", unmet: ["2. Test"] });
   await settle();
   // With the plan closed the loop run is next.
   expect(fake.sent.at(-1)!.text).toContain("numaru-ulw-loop");
@@ -256,14 +319,17 @@ test("a plan is followed by its checkboxes until none is open", async () => {
   writeFileSync(file, JSON.stringify(state));
   put(".numaru/plans/second.md", "- [ ] a\n");
   await work("start", { plan: "second" });
+  put(".numaru/plans/second.md", "- [x] a\n");
+  await settle();
+  expect(fake.sent.at(-1)!.text).not.toContain("delivered in part");
   expect(JSON.parse(readFileSync(file, "utf8")).works.at(-2)).toMatchObject({ status: "paused" });
 });
 
 test("checklists count labelled rows below the known headings, else plain boxes", () => {
   expect(readChecklist("## TODOs\n- [x] T1.2a. a\n- [ ] note\n## Final Verification Wave\n- [ ] F1. b\n## Notes\n- [ ] 9. c\n")).toEqual({
-    total: 2, completed: 1, blocked: 0, remaining: 1, next: "F1. b",
+    total: 2, completed: 1, blocked: 0, remaining: 1, next: "F1. b", gaps: [],
   });
-  expect(readChecklist("```\n- [ ] 1. x\n```\n* [X] a\n- [~] b\n- [] c\n")).toEqual({ total: 3, completed: 1, blocked: 1, remaining: 1, next: "c" });
+  expect(readChecklist("```\n- [ ] 1. x\n```\n* [X] a\n- [~] b\n- [] c\n")).toEqual({ total: 3, completed: 1, blocked: 1, remaining: 1, next: "c", gaps: ["b"] });
   expect(readChecklist("## TODOs\n- [ ] no label\n").total).toBe(1);
 });
 

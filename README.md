@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.29-12: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.29-13: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -49,12 +49,13 @@ means that opencodex is not installed; you can ignore it.
 ## ULW and YOLO
 
 Write `ulw` or `ultrawork` anywhere in a message and numaru works by the ultrawork rules: plan, delegate, prove, report.
-Quoted text, code, file names and "do not use ulw" do not count. The workflows are also commands, each followed by a
+Quoted text, code, file names, reports of other sessions, and "do not use ulw", "no ulw" or "without ulw" do not count. The workflows are also commands, each followed by a
 request: `/ulw`, `/ultrawork`, `/ulw-plan`, `/ulw-execute`, `/ulw-loop`, `/ulw-research` and `/mass-ulw`.
 
 - **ulw-loop** keeps goals, success criteria and proof in `.numaru/ulw-loop/`. A goal closes only with recorded proof, the
   last one only with a complete review form.
-- **ulw-execute** follows the checkboxes of a plan file.
+- **ulw-execute** follows the checkboxes of a plan file. A plan with rows that could not be done (`[~]`) ends as delivered
+  in part, with those rows named.
 - Both **go on by themselves** after a finished turn, at most eight times in a row and only while something changes. Press
   Escape to stop; turn it off with `{"ulw":{"continue":false}}`, and the keyword with `{"ulw":{"keywords":false}}`.
 
