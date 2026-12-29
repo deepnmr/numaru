@@ -26,6 +26,8 @@ test("goal owns one nudge, includes todos, waits, and pauses after idle turns", 
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]?.type).toBe("numaru:goal-continue");
     expect(f.sent[0]?.text).toContain("Check output");
+    expect(f.sent[0]?.text).toContain("not the user");
+    expect(f.sent[0]?.text).toContain("goal_update with state complete");
     for (let n = 0; n < 5; n++) {
       await f.fire("before_agent_start", { systemPrompt: "base" });
       await f.fire("agent_settled", { aborted: false });

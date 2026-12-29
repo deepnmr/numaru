@@ -200,7 +200,7 @@ export const goal: FeatureModule = {
           type: "numaru:goal-continue",
           text: `Continue toward the objective: ${value.goal.objective}\n${open()
             .map((item) => `${item.id}: ${item.text}`)
-            .join("\n")}`,
+            .join("\n")}\n\nnumaru sends this, not the user, because the objective is still open. If the work is done, do not answer it anew: close the open todo items, then call goal_update with state complete. If it cannot go on, call goal_update with state blocked and the reason.`,
         },
         { triggerTurn: true },
       );

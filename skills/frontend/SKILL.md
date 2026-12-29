@@ -17,7 +17,7 @@ Before you touch a file, name the texts you will read and for each one the reaso
 
 | The task has | Read |
 |---|---|
-| A new page or product, no `DESIGN.md` yet | **all of these, in this order:** `DIR/references/design.md`, `design-system.md` (the eight sections that `DESIGN.md` must have), `library.md`, then the one style guide and the one brand design you pick there, `floor.md`, `quality.md` |
+| A new page or product, no `DESIGN.md` yet | **all of these, in this order:** `DIR/references/design.md`, `design-system.md` (the eight sections that `DESIGN.md` must have), `library.md`, then the one style guide and the one brand design you pick there, `floor.md`, `quality.md`; last, before you write its words, `LIB/taste-copywriting/taste-copywriting.md` |
 | A small change to something that exists | the project's `DESIGN.md` or the styled part next to it, `DIR/references/floor.md`, and every line below that also fits |
 | Any other visible work | `DIR/references/design.md` first. It asks for a `DESIGN.md` before the first component and picks the style. Then `DIR/references/floor.md` |
 | Anything that loads, saves, signs in, has steps or comes back after a reload | `DIR/references/states.md` |
@@ -29,6 +29,7 @@ Before you touch a file, name the texts you will read and for each one the reaso
 | Neither of the last two has a pattern; charts; interfaces for AI | `DIR/references/catalogs.md` |
 | A site or address to follow | `DIR/references/from-a-site.md` |
 | PDF, print, pages on paper | `DIR/references/print.md` |
+| Words: headlines, labels, errors, empty places, prices. Alone or with any line above | `LIB/taste-copywriting/taste-copywriting.md`, with the project's own facts beside it |
 | A question about colors, typefaces, chart types, page order | `DIR/references/search.md` |
 
 Work on code always takes design **and** quality. A beautiful page of two megabytes fails, and so does a fast one that looks like a template.
@@ -75,6 +76,8 @@ Before you lay out a new page, give every block a job (catch, explain, prove, co
 |---|---|
 | "Build a landing page" | `library.md`, one brand design, `LIB/taste-skill/taste-skill.md` |
 | "Like Linear", "like Stripe" | `LIB/open-design/linear.app.md` or `stripe.md`, with `taste-skill.md` or for a premium look `soft-skill.md` |
+| "Brutalist", "glass", "retro", a style without a company | `library.md`, "Directions": the sheet and the whole design beside it |
+| "The texts are bad", "write the error messages" | only `LIB/taste-copywriting/taste-copywriting.md` and `floor.md`, section 3. The markup stays |
 | "Make this dashboard better" | `LIB/taste-skill/redesign-skill.md`, `layout.md` |
 | "Animate this" | `interaction.md`; for the hero `ambience.md` |
 | "Build exactly this screenshot" | `LIB/taste-skill/image-to-code-skill.md` |

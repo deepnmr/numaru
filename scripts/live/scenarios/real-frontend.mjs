@@ -24,8 +24,11 @@ export default async function realFrontend(world) {
 	const opened = calls.filter((call) => call.name === "read" || call.name === "bash").map((call) => call.text).join("\n");
 	const read = [...new Set([...opened.matchAll(/(?:references|open-design|taste-skill)\/[\w.-]+\.md/g)].map((match) => match[0]))];
 	console.log(`read: ${read.join(", ")}`);
-	const design = readFileSync(join(world.work, "DESIGN.md"), "utf8");
-	const html = readFileSync(join(world.work, "index.html"), "utf8");
+	const site = readdirSync(world.work, { recursive: true }).find((path) => /(^|\/)index\.html$/.test(path) && !path.includes("node_modules"));
+	check(site, "there is a page");
+	const beside = join(world.work, site, "..");
+	const design = readFileSync(join(beside, "DESIGN.md"), "utf8");
+	const html = readFileSync(join(beside, "index.html"), "utf8");
 	console.log(design.slice(0, 3000));
 	writeFileSync(join(process.env.TMPDIR ?? "/tmp", "numaru-live-frontend.html"), html);
 	check(["design", "quality"].every((name) => new RegExp(`[^\\w-]${name}\\.md`).test(opened)), "design and quality were read");

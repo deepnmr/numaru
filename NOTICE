@@ -42,16 +42,26 @@ frameworks that are part of macOS.
 6. Material of other projects, included unchanged (third-party/<skill>, read by that skill)
 Each folder holds the license of its project. SOURCES.json names the origin and the SHA-256 of every file. The only change
 is the name and place of the files.
-- open-design: 69 descriptions of brand designs. Copyright 2026 Open Design contributors, Apache License 2.0.
-  https://github.com/nexu-io/open-design, commit 6afe7eae156bfa29251a51fd0636649c257f7444
-  Its authors took most of them from awesome-design-md, Copyright (c) 2026 VoltAgent, MIT License (license text in
-  awesome-design-md). https://github.com/VoltAgent/awesome-design-md, commit 990a5dcc995de6690a4af28ad65c2cad0b2eb475
+- open-design: 152 descriptions of designs, of brands and of general directions. Copyright 2026 Open Design contributors,
+  Apache License 2.0. https://github.com/nexu-io/open-design, commit cf58d3857424853f2307c92566c48cdd314c2c12
+  Its authors name these sources, all under the MIT License; the license texts are in folders of these names:
+  awesome-design-md, most brands. Copyright (c) 2026 VoltAgent.
+  https://github.com/VoltAgent/awesome-design-md, commit 990a5dcc995de6690a4af28ad65c2cad0b2eb475
+  awesome-design-skills, the short sheets of directions. Copyright (c) 2026 Bergside.
+  https://github.com/bergside/awesome-design-skills, commit f631a09b4fcc0166f2e2c1a8c81906ef680c57e8
+  kami, for kami.md. Copyright (c) 2026 Tw93. https://github.com/tw93/kami, commit 6cafcbccc200dc0bed295219915a3c8034150501
+  tom-modern, for tom-modern.md. Copyright (c) 2026 Tom-Opencart.
+  https://github.com/Tom-Opencart/tom-modern-html-style-rule, commit d2bcc20ffbf0447227e53bb5605af7d7605c6729
+  kumo, for cloudflare-kumo.md. Copyright (c) 2026 Cloudflare, Inc.
+  https://github.com/cloudflare/kumo, commit 0c5832575c99988917b81cd752002e10f3dc9c7a
 - taste-skill: style and picture guides. Copyright (c) 2026 Leonxlnx, MIT License.
   https://github.com/Leonxlnx/taste-skill, commit b17742737e796305d829b3ad39eda3add0d79060
+- taste-copywriting: a guide to texts of pages, from a later state of the same project.
+  https://github.com/Leonxlnx/taste-skill, commit bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb
 - ui-ux-pro-max: tables about interface design and their search program. Copyright (c) 2024 Next Level Builder, MIT License.
   https://github.com/nextlevelbuilder/ui-ux-pro-max-skill, commit f32d6a61cdf0bfd57404c45854583fd19ff95088
 - designpowers: design methods and roles. Copyright (c) 2026 MC Dean, MIT License.
-  https://github.com/Owl-Listener/designpowers, commit cb00757da9d554591fa78d27aa1854d60a05c4f7
+  https://github.com/Owl-Listener/designpowers, commit 3870170c68db654261d5d0aaafe9f18e1d68c149
 Names and trademarks of the brands described there belong to their owners and are used only to say what is described. numaru
 is not affiliated with, endorsed by or sponsored by any of them, and no right to their names, logos or pictures is given.
 The frontend skill also names public catalogs on the web (among them beui.dev, reactbits.dev, StyleGallery and lazyweb.com) and

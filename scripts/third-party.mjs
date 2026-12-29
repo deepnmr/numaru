@@ -10,11 +10,17 @@ import { repoRoot } from "./lib/run.mjs";
 const library = join(repoRoot, "third-party");
 const words = (text) => text.trim().split(/\s+/);
 
-const brands = words(`airbnb airtable apple binance bmw bugatti cal claude clay clickhouse cohere coinbase composio cursor elevenlabs expo
-	ferrari figma framer hashicorp ibm intercom kraken lamborghini linear.app lovable mastercard meta minimax mintlify miro mistral.ai
-	mongodb nike notion nvidia ollama opencode.ai pinterest playstation posthog raycast renault replicate resend revolut runwayml sanity
-	sentry shopify spacex spotify starbucks stripe supabase superhuman tesla theverge together.ai uber vercel vodafone voltagent warp
-	webflow wired wise x.ai zapier`);
+const looks = words(`agentic airbnb airtable ant apple application arc artistic atelier-zero bento binance bmw bmw-m bold brutalism bugatti cafe
+	cal canva cisco claude clay claymorphism clean clickhouse cloudflare-kumo cohere coinbase colorful composio contemporary
+	corporate cosmic creative cursor dashboard default discord dithered doodle dramatic duolingo editorial elegant elevenlabs
+	energetic enterprise expo expressive fantasy ferrari figma flat framer friendly futuristic github glassmorphism gradient
+	hashicorp hud huggingface ibm intercom kami kraken lamborghini levels linear.app lingo loom lovable luxury mastercard material
+	meta minimal minimax mintlify miro mission-control mistral.ai modern mongodb mono neobrutalism neon neumorphism nike notion
+	nvidia ollama openai opencode.ai pacman paper perplexity perspective pinterest playstation posthog premium professional
+	publication raycast refined renault replicate resend retro revolut runwayml sanity sentry shadcn shopify simple skeumorphism
+	slack sleek spacex spacious spotify starbucks storytelling stripe supabase superhuman tesla tetris theverge together.ai
+	tom-modern totality-festival trading-terminal uber urdu vercel vibrant vintage vodafone voltagent warm-editorial warp webex
+	webflow wechat wired wise x.ai xiaohongshu zapier`);
 const tasteSkills = words(`taste-skill gpt-tasteskill minimalist-skill brutalist-skill soft-skill redesign-skill image-to-code-skill
 	output-skill stitch-skill imagegen-frontend-web imagegen-frontend-mobile`);
 const tables = words("app-interface charts colors icons landing products react-performance styles typography ui-reasoning ux-guidelines");
@@ -27,23 +33,28 @@ const methods = words(`accessible-content adaptive-interfaces cognitive-accessib
 const roles = words(`accessibility-reviewer content-writer design-builder design-critic design-lead design-scout design-strategist
 	heuristic-evaluator inspiration-scout motion-designer`);
 const each = (names, target, source) => names.map((name) => [target(name), source(name)]);
+const licenseOnly = (repository, commit) => ({ repository, commit, license: "MIT", files: [["LICENSE", "LICENSE"]] });
 const database = "src/ui-ux-pro-max";
 
 /** Folder of a skill, then project folder: where it comes from, and [our name, name there] for each file. */
 const frontend = {
 	"open-design": {
 		repository: "nexu-io/open-design",
-		commit: "6afe7eae156bfa29251a51fd0636649c257f7444",
+		commit: "cf58d3857424853f2307c92566c48cdd314c2c12",
 		license: "Apache-2.0",
-		files: [["LICENSE", "LICENSE"], ...each(brands, (name) => `${name}.md`, (name) => `design-systems/${name.replaceAll(".", "-")}/DESIGN.md`)],
+		files: [["LICENSE", "LICENSE"], ...each(looks, (name) => `${name}.md`, (name) => `design-systems/${name.replaceAll(".", "-")}/DESIGN.md`)],
 	},
-	// open-design took its brand files from here.
+	// Where open-design took or adapted its files from, as far as it says so.
 	"awesome-design-md": {
 		repository: "VoltAgent/awesome-design-md",
 		commit: "990a5dcc995de6690a4af28ad65c2cad0b2eb475",
 		license: "MIT",
 		files: [["LICENSE", "LICENSE"]],
 	},
+	"awesome-design-skills": licenseOnly("bergside/awesome-design-skills", "f631a09b4fcc0166f2e2c1a8c81906ef680c57e8"),
+	kami: licenseOnly("tw93/kami", "6cafcbccc200dc0bed295219915a3c8034150501"),
+	"tom-modern": licenseOnly("Tom-Opencart/tom-modern-html-style-rule", "d2bcc20ffbf0447227e53bb5605af7d7605c6729"),
+	kumo: licenseOnly("cloudflare/kumo", "0c5832575c99988917b81cd752002e10f3dc9c7a"),
 	"taste-skill": {
 		repository: "Leonxlnx/taste-skill",
 		commit: "b17742737e796305d829b3ad39eda3add0d79060",
@@ -54,6 +65,13 @@ const frontend = {
 			["imagegen-brandkit.md", "skills/brandkit/SKILL.md"],
 			["stitch-design-example.md", "skills/stitch-skill/DESIGN.md"],
 		],
+	},
+	// From 2.6 on the project has this guide, and no longer most of those above. Its new main guide needs scripts of its own.
+	"taste-copywriting": {
+		repository: "Leonxlnx/taste-skill",
+		commit: "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+		license: "MIT",
+		files: [["LICENSE", "LICENSE"], ["taste-copywriting.md", "skills/taste-copywriting/SKILL.md"]],
 	},
 	"ui-ux-pro-max": {
 		repository: "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -69,7 +87,7 @@ const frontend = {
 	},
 	designpowers: {
 		repository: "Owl-Listener/designpowers",
-		commit: "cb00757da9d554591fa78d27aa1854d60a05c4f7",
+		commit: "3870170c68db654261d5d0aaafe9f18e1d68c149",
 		license: "MIT",
 		files: [
 			["LICENSE", "LICENSE"],

@@ -24,7 +24,7 @@ export default async function scenario(world) {
   check(file, "the command sends the procedure and says where it lies");
   const skill = join(file, "..");
   const library = join(skill, "..", "..", "third-party", "frontend");
-  for (const path of ["SOURCES.json", "open-design/linear.app.md", "open-design/LICENSE", "taste-skill/taste-skill.md", "designpowers/skills/design-debate.md"]) check(existsSync(join(library, path)), `${path} is beside the skill`);
+  for (const path of ["SOURCES.json", "open-design/linear.app.md", "open-design/LICENSE", "open-design/github.md", "open-design/neobrutalism.md", "taste-copywriting/taste-copywriting.md", "kami/LICENSE", "taste-skill/taste-skill.md", "designpowers/skills/design-debate.md"]) check(existsSync(join(library, path)), `${path} is beside the skill`);
   const found = await exec("python3", ["-B", join(library, "ui-ux-pro-max", "scripts", "search.py"), "wellness", "--domain", "color", "-n", "1"], { cwd: world.work, env: world.env(), timeoutMs: 30_000 });
   check(found.stdout.includes("### Result 1"), `the search answers: ${found.stderr}`);
 

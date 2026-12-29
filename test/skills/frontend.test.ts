@@ -33,7 +33,7 @@ test("every file the skill names is there, and every text is reachable from it",
   for (const [name, text] of texts) {
     for (const [, path] of text.matchAll(/LIB\/([a-z-]+\/[\w./-]+\.(?:md|py))/g)) expect([name, path, existsSync(join(library, path!))]).toEqual([name, path, true]);
     for (const [, path] of text.matchAll(/`(?:DIR\/)?(?:references\/)?([a-z-]+\.md)`/g)) {
-      const known = texts.has(path!) || existsSync(join(library, "taste-skill", path!)) || existsSync(join(library, "open-design", path!)) || path === "design-tokens.md";
+      const known = texts.has(path!) || existsSync(join(library, "taste-skill", path!)) || existsSync(join(library, "open-design", path!)) || existsSync(join(library, "taste-copywriting", path!)) || path === "design-tokens.md";
       expect([name, path, known]).toEqual([name, path, true]);
     }
     for (const [, path] of text.matchAll(/<this skill>\/(scripts\/[a-z-]+\.mjs)/g)) expect(existsSync(join(skill, path!))).toBe(true);
@@ -44,15 +44,36 @@ test("every file the skill names is there, and every text is reachable from it",
 
 test("the list of brands and guides names each file once and no other", () => {
   const text = texts.get("library.md")!;
-  const table = text.slice(text.indexOf("| Field |"), text.indexOf("## By mood"));
-  const listed = [...table.matchAll(/`([a-z][a-z.]*)`/g)].map((match) => match[1]!);
+  const between = (from: string, to: string) => [...text.slice(text.indexOf(from), text.indexOf(to)).matchAll(/`([a-z][a-z.-]*)`/g)].map((match) => match[1]!);
+  const whole = between("| Field |", "## Directions");
+  const rows = text.slice(text.indexOf("| Direction |"), text.indexOf("## By mood")).split("\n").slice(2).filter(Boolean).map((row) => row.split("|").slice(2, 4).map((cell) => [...cell.matchAll(/`([a-z][a-z.-]*)`/g)].map((match) => match[1]!)));
+  const listed = [...whole, ...rows.flatMap(([sheets]) => sheets!)];
   expect(listed.toSorted()).toEqual(names("open-design").toSorted());
-  const moods = [...text.slice(text.indexOf("## By mood"), text.indexOf("## Not in the list")).matchAll(/`([a-z][a-z.]*)`/g)].map((match) => match[1]!).filter((name) => name !== "aside.md");
-  for (const name of moods) expect(listed).toContain(name);
+  for (const [sheets, beside] of rows) {
+    for (const name of sheets!) expect([name, readFileSync(join(library, "open-design", `${name}.md`), "utf8").includes("Token from style foundations")]).toEqual([name, true]);
+    expect(beside!.length).toBeGreaterThan(0);
+    for (const name of beside!) expect(whole).toContain(name);
+  }
+  for (const name of whole) expect([name, readFileSync(join(library, "open-design", `${name}.md`), "utf8").includes("Token from style foundations")]).toEqual([name, false]);
+  const moods = between("## By mood", "## Not in the list").filter((name) => name !== "aside.md" && name !== "from-a-site.md");
+  for (const name of moods) expect(whole).toContain(name);
   for (const name of names("taste-skill").filter((item) => item !== "stitch-design-example")) expect(text).toContain(`\`${name}\``);
   const lanes = texts.get("design-lanes.md")!;
   const known = [...names("designpowers/skills"), ...names("designpowers/agents")];
   for (const [, name] of lanes.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) expect(known).toContain(name!);
+});
+
+test("the sheets the library warns about are the ones whose colors cannot be told apart", () => {
+  const light = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index]!, 0);
+  const contrast = (one: string, other: string) => (Math.max(light(one), light(other)) + 0.05) / (Math.min(light(one), light(other)) + 0.05);
+  const sheets = names("open-design").map((name) => ({ name, text: readFileSync(join(library, "open-design", `${name}.md`), "utf8") })).filter(({ text }) => text.includes("Token from style foundations"));
+  const value = (text: string, role: string) => new RegExp(`\\*\\*${role}:\\*\\* \`(#[0-9A-Fa-f]{6})\``).exec(text)![1]!;
+  const lost = sheets.filter(({ text }) => contrast(value(text, "Text"), value(text, "Surface")) < 3 || value(text, "Primary") === value(text, "Surface")).map(({ name }) => name);
+  const written = texts.get("library.md")!;
+  const warned = [...(/In (`bold`[^.]*) text or action/.exec(written)?.[1] ?? "").matchAll(/`([a-z]+)`/g)].map((match) => match[1]!);
+  expect(warned.toSorted()).toEqual(lost.toSorted());
+  expect(sheets.filter(({ text }) => value(text, "Primary") === "#3B82F6")).toHaveLength(17);
+  expect(written).toContain("Seventeen share the same blue");
 });
 
 test("each search the skill promises finds something", () => {

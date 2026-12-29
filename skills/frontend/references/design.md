@@ -40,6 +40,7 @@ With `react` in `package.json`: `react.md`, first section. They are for developm
 Go down the list. The first match decides; the additions at the end apply on top.
 
 1. **A brand or site is named.** `LIB/open-design/<brand>.md` gives colors, type and parts; the style guide comes from the next points, `taste-skill` if nothing else fits. Not in the library: `library.md` says where more are. **None is named and there is no model:** choose one by mood from `library.md`. New work always has a brand design as its source of values; without one you fall back on habit.
+   **A direction is named instead** (brutalism, glass, bento, retro): its sheet *and* the whole design beside it, both from `library.md`, "Directions".
 2. **How ambitious is it?** Decide this before mood words, because a wrong answer here is how an ambitious task ends plain.
    - *Showpiece*, only when the request says so: glossy, glass, premium, luxury, "beautiful", "wow", for a launch, like a well-known product. `soft-skill` or `gpt-tasteskill`, and always a rich brand design with it (`supabase`, `linear.app`, `vercel`, `stripe`). Never `taste-skill`. Quiet restraint is wrong here.
    - *Everything else*, also when nothing is said: `taste-skill`; restraint is right. Glass, blur and clouds of color look dated unless the brand or the model has them.
@@ -61,6 +62,7 @@ Go down the list. The first match decides; the additions at the end apply on top
 |---|---|
 | work came back with gaps, "TODO" or half parts | `LIB/taste-skill/output-skill.md` |
 | Google Stitch, or `DESIGN.md` as a document to hand on | `stitch-skill.md`, finished example in `stitch-design-example.md` |
+| a page gets new or changed words, and that is every new page | `LIB/taste-copywriting/taste-copywriting.md` |
 | fixed bars and scrolling areas | `layout.md` |
 | controls that react | `interaction.md` |
 | atmosphere, headlines, scroll scenes, card light | `ambience.md` |
