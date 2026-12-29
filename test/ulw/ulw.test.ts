@@ -496,6 +496,16 @@ test("checklists count labelled rows below the known headings, else plain boxes"
   expect(readChecklist("## TODOs\n- [ ] no label\n").total).toBe(1);
 });
 
+test("a fence closes only on a line of its own marks, and a backtick line with a backtick after it opens none", () => {
+  const plan = "## TODOs\n- [ ] 1. first\n```\n```js\n- [ ] 2. inside\n```\n- [ ] 3. real\n";
+  expect(readChecklist(plan)).toMatchObject({ total: 2, next: "1. first" });
+  expect(readChecklist(plan.replace("- [ ] 1. first", "- [x] 1. first")).next).toBe("3. real");
+  expect(readChecklist("~~~~\n~~~ \n- [ ] in\n~~~~  \n- [ ] out\n")).toMatchObject({ total: 1, next: "out" });
+  expect(readChecklist("``` a`b\n- [ ] counted\n").next).toBe("counted");
+  // Numaru stays more lenient than the original with the marks of a row.
+  expect(readChecklist("## TODOs\n* [ ] 1.first\n").next).toBe("1.first");
+});
+
 test("only a finished answer is carried on", () => {
   const call = { type: "toolCall" };
   expect(finished([{ role: "assistant", stopReason: "length", content: [] }])).toBe(true);

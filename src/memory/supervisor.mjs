@@ -1,7 +1,7 @@
 // Runs one background job to its end, also when the session that started it is gone.
 // node supervisor.mjs <spec.json>: tries the models in turn, keeps the time limit, and leaves outcome.json behind.
 import { spawn } from "node:child_process";
-import { openSync, closeSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 process.umask(0o077);
@@ -67,6 +67,8 @@ let result;
 let model;
 for (const [index, candidate] of spec.attempts.entries()) {
   model = candidate.model;
+  // What an earlier attempt left does not say that this one has its limits.
+  if (spec.guard) rmSync(spec.guard, { force: true });
   result = await attempt(candidate);
   if (result.code === 0 || timedOut || index === spec.attempts.length - 1) break;
   if (!blocked.test(readFileSync(file("stderr.log"), "utf8"))) break;

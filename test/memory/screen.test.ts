@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { guardFile } from "../../src/memory/confine.ts";
 import { repairDescription } from "../../src/memory/files.ts";
 import { runTidy } from "../../src/memory/jobs.ts";
 import { Schedule } from "../../src/memory/schedule.ts";
@@ -155,6 +157,25 @@ test("a job whose work cannot be taken ends as failed instead of blocking the ne
   expect(new Schedule(repo).state().active).toBeUndefined();
 });
 
+test("nothing is kept of a job that ran without its limits", async () => {
+  const { repo, result } = await reflect((spec) => (put(spec.worktree, { "reference/new.md": file("New", "x") }), rmSync(guardFile(spec.message)), {}));
+  expect(result).toMatchObject({ outcome: "failed", reason: "unlimited", paths: [] });
+  expect(repo.read("reference/new.md")).toBeUndefined();
+});
+
+test("each attempt of a job has to show its limits anew", async () => {
+  const made = world();
+  dispose = () => made.fake.dispose();
+  const guard = join(made.fake.home, "guard");
+  const node = (code: string) => ({ command: process.execPath, args: ["-e", code] });
+  const spec = join(made.fake.home, "supervise.json");
+  const attempts = [node(`require("node:fs").writeFileSync(${JSON.stringify(guard)}, ""); console.error("429"); process.exit(1)`), node("")];
+  writeFileSync(spec, JSON.stringify({ dir: made.fake.home, cwd: made.fake.home, attempts, deadlineAt: Date.now() + 20_000, graceMs: 100, blocked: "429", guard, env: {} }));
+  execFileSync(process.execPath, [join(import.meta.dir, "../../src/memory/supervisor.mjs"), spec]);
+  expect(JSON.parse(readFileSync(join(made.fake.home, "outcome.json"), "utf8"))).toMatchObject({ code: 0 });
+  expect(existsSync(guard)).toBe(false);
+});
+
 test("long texts of a conversation are laid out in lines that can be read in parts", async () => {
   let text: unknown;
   const made = world({ work: (spec) => ((text = JSON.parse(readFileSync(spec.env.TRANSCRIPT_PATH!, "utf8")).conversations[0].rows[0].text), {}) });
@@ -178,7 +199,7 @@ test("the process of a job gets no credentials for repositories and may not writ
   process.argv = [argv[0]!, entry];
   Object.assign(process.env, { GH_TOKEN: "x", GIT_DIR: "/elsewhere", SSH_AUTH_SOCK: "/s", SOME_API_KEY: "model" });
   try {
-    const started = runTidy({ dir, worktree, kind: "reflection", base: "abc", message: join(dir, "tmp", "commit-message.txt"), agentDir: made.fake.home, persona: "p", task: "t", models: [], env: { MEMORY_DIR: worktree }, deadlineAt: Date.now() + 20_000, sandbox: "off", hidden: [] });
+    const started = runTidy({ dir, worktree, kind: "reflection", base: "abc", message: join(dir, "tmp", "commit-message.txt"), inputs: ["/in.json"], agentDir: made.fake.home, persona: "p", task: "t", models: [], env: { MEMORY_DIR: worktree }, deadlineAt: Date.now() + 20_000, sandbox: "off", hidden: [], memories: join(made.fake.home, "memory") });
     await started.ended;
   } finally {
     process.argv = argv;
@@ -189,6 +210,8 @@ test("the process of a job gets no credentials for repositories and may not writ
   }
   const { env, args } = JSON.parse(readFileSync(join(dir, "tmp", "seen.json"), "utf8")) as { env: Record<string, string>; args: string[] };
   expect([env.GH_TOKEN, env.GIT_DIR, env.SSH_AUTH_SOCK]).toEqual([undefined, undefined, undefined] as never);
-  expect(env).toMatchObject({ SOME_API_KEY: "model", NUMARU_MEMORY_BASE: "abc", NUMARU_MEMORY_KIND: "reflection", MEMORY_DIR: worktree });
-  expect(args[args.indexOf("--tools") + 1]).toBe("read,grep,find,ls,edit,write,revert_file,delete_file");
+  expect(env).toMatchObject({ SOME_API_KEY: "model", NUMARU_MEMORY_BASE: "abc", NUMARU_MEMORY_KIND: "reflection", MEMORY_DIR: worktree, NUMARU_MEMORY_INPUTS: '["/in.json"]', NUMARU_MEMORY_GUARD: guardFile(join(dir, "tmp", "commit-message.txt")) });
+  expect(args[args.indexOf("--tools") + 1]).toBe("read,edit,write,list_files,search_files,revert_file,delete_file");
+  // Extensions of the person could replace read; only the layers load.
+  expect(args.slice(args.indexOf("--no-extensions"), args.indexOf("--no-extensions") + 3)).toEqual(["--no-extensions", "--extension", "builtin:layers"]);
 });

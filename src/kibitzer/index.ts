@@ -8,7 +8,7 @@ import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-fi
 import { holdsSecret, maskAssignments, maskEnvironment, redactSecrets } from "../core/secrets.ts";
 import type { GuardService, KibitzerStateService, MemoryService, ModelsService } from "../services.ts";
 import { clip, createEvents } from "./events.ts";
-import { planQueries, rank, type Note } from "./rank.ts";
+import { excerpt, excerptWords, planQueries, rank, type Note } from "../core/rank.ts";
 import { startResident, type Resident, type StartResident, type ToolAnswer } from "./resident.ts";
 import { caps, defaults, effective, schema, type Settings } from "./settings.ts";
 import { acquireSlot } from "./slots.ts";
@@ -337,8 +337,14 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
 
       /** Looks for notes the text brings into play. Nothing new means no model call; the events simply wait. */
       function consider() {
-        for (const note of rank(notes(), planQueries(prompts, toolTexts), candidates))
-          if (!offered.has(note.name) && !surfaced.has(note.name)) waiting.set(note.name, note);
+        const queries = planQueries(prompts, toolTexts);
+        const words = excerptWords(queries);
+        for (const note of rank(notes(), queries, candidates))
+          if (!offered.has(note.name) && !surfaced.has(note.name)) {
+            // The judge sees the passage that matched; it reads the whole note with its memory tool.
+            const part = excerpt(note.body, ...words);
+            waiting.set(note.name, { ...note, body: part.length < note.body.replace(/\s+/g, " ").trim().length ? `${part}…` : part });
+          }
         if (waiting.size === 0) return;
         if (turn && resident && turn.stop === undefined) {
           const batch = [...waiting.values()];

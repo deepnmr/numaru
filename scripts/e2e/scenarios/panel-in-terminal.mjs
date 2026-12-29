@@ -1,6 +1,7 @@
-// The panel in a real terminal of 160 x 50: its sections, a changed file read in the viewer, and nothing without the flag.
+// The panel in a real terminal of 160 x 50: its sections, a changed file read in the viewer, the same with a pathspec
+// switch in the shell, and nothing without the flag.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal, exec, scriptLayer } from "../lib.mjs";
 
@@ -49,10 +50,10 @@ export default async function scenario(world) {
   ]);
   mkdirSync(world.agentDir(), { recursive: true, mode: 0o700 });
   writeFileSync(join(world.root, "driver.py"), driver);
-  const play = async (args, steps) => {
+  const play = async (args, steps, more = {}) => {
     const spec = join(world.root, "spec.json");
     const out = join(world.root, "out.json");
-    const env = world.env({ TERM: "xterm-256color", COLORTERM: "truecolor" });
+    const env = world.env({ TERM: "xterm-256color", COLORTERM: "truecolor", ...more });
     writeFileSync(spec, JSON.stringify({ cwd: world.work, env, steps, argv: [world.nmrPath, "--layer", scriptLayer, "--trust-layer", "--approve", "--offline", "--model", "script/main", ...args] }));
     const run = await exec("python3", [join(world.root, "driver.py"), spec, out], { env, timeoutMs: 120_000 });
     equal(run.code, 0, `driver: ${run.stderr.slice(-500)}`);
@@ -73,6 +74,15 @@ export default async function scenario(world) {
   check(text.includes("?? fresh.txt"), "the changed file");
   check(text.includes("+a new line"), "its change in the viewer");
   check(/SESSION[^\n]*(?:CONTEXT|TOOLS|FILES)/.test(text), "sections stand side by side");
+  rmSync(join(world.work, "fresh.txt"));
+  writeFileSync(join(world.work, "seen.txt"), "after\n");
+  const globbing = await play(["--side-panel"], [
+    ["SESSION", "/side-panel-diff\r"],
+    ["Show the change of", "\r"],
+    ["read-only", "\r"],
+    ["+after", "\u0004"],
+  ], { GIT_GLOB_PATHSPECS: "1" });
+  check(globbing.includes("-before") && globbing.includes("+after"), "a tracked change under GIT_GLOB_PATHSPECS is shown as a change");
   const without = await play([], [["trunk", "write it\r"], ["finished", "\u0004"]]);
   check(!without.includes("SESSION  "), "no panel without the flag");
 }

@@ -142,12 +142,21 @@ export function removeWorktree(cwd: string, worktree: Worktree): void {
   owned.delete(worktree.path);
 }
 
+export interface MergeResult {
+  text: string;
+  /** Submodules whose new commits or edits a patch cannot carry into the parent. */
+  omittedSubmodules?: string[];
+  /** The task folder, which stays: ignored outputs and what was left out are still there. */
+  retainedDir: string;
+}
+
 /** A clean parent is the merge boundary; a conflict restores that exact state. */
 export function mergeWorktree(
   cwd: string,
   worktree: Worktree,
   mode: "patch" | "branch",
-): string {
+): MergeResult {
+  let omitted: string[] = [];
   const expected = verify(cwd, worktree);
   const taskGit = (args: string[]) =>
     git(cwd, [
@@ -162,6 +171,18 @@ export function mergeWorktree(
   try {
     if (mode === "patch") {
       taskGit(["add", "-A"]);
+      // git apply drops a submodule line without a word, so these are named and kept out of the patch.
+      const moved: string[] = [];
+      const raw = taskGit(["diff", "--cached", "--raw", "--no-renames", "-z", base]).split("\0");
+      for (let at = 0; at + 1 < raw.length; at += 2) {
+        const [oldMode, newMode] = (raw[at] ?? "").slice(1).split(" ");
+        if (oldMode === "160000" || newMode === "160000") moved.push(raw[at + 1] ?? "");
+      }
+      const edited = taskGit(["status", "--porcelain=v2", "-z", "--ignore-submodules=none"])
+        .split("\0")
+        .filter((line) => /^[12] \S+ S(?!\.\.\.)/.test(line))
+        .map((line) => line.split(" ").slice(line.startsWith("2") ? 9 : 8).join(" "));
+      omitted = [...new Set([...moved, ...edited].filter(Boolean))].sort();
       const added = taskGit([
         "diff",
         "--cached",
@@ -183,6 +204,7 @@ export function mergeWorktree(
         "--cached",
         "--binary",
         base,
+        ...(omitted.length > 0 ? ["--", ".", ...omitted.map((path) => `:(exclude,literal)${path}`)] : []),
       ]);
       if (diff !== "")
         try {
@@ -226,6 +248,13 @@ export function mergeWorktree(
     }
     throw error;
   }
-  // Keep the task folder available: ignored and untracked outputs may still matter.
-  return `Merged task by ${mode}.`;
+  const left =
+    omitted.length === 0
+      ? ""
+      : ` Not carried back: the work in submodule ${omitted.join(", ")}; take it over from there inside the submodule.`;
+  return {
+    text: `Merged task by ${mode}.${left} The task folder stays at ${worktree.path}.`,
+    ...(omitted.length > 0 ? { omittedSubmodules: omitted } : {}),
+    retainedDir: worktree.path,
+  };
 }

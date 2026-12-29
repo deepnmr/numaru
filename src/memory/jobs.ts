@@ -7,7 +7,7 @@ import type { Api, FeatureModule, ModelRef } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { launchInvocation, memoryRole } from "../core/launch.ts";
 import { writePrivateFile } from "../core/private-files.ts";
-import { baseVariable, confine, jobTools, kindVariable, messageVariable, withoutCredentials } from "./confine.ts";
+import { baseVariable, confine, guardFile, guardVariable, inputsVariable, jobTools, kindVariable, messageVariable, withoutCredentials } from "./confine.ts";
 import { MemoryError } from "./files.ts";
 import { parseFact } from "./facts.ts";
 import { factsPersona } from "./prompts.ts";
@@ -28,7 +28,7 @@ export interface JobResult {
 }
 export type RunFacts = (spec: { dir: string; input: string; output: string; model: ModelRef | undefined; deadlineMs: number; signal: AbortSignal }) => Promise<JobResult>;
 
-const common = ["--print", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve"];
+const common = ["--print", "--no-extensions", "--extension", "builtin:layers", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve"];
 const modelFlag = (model: ModelRef | undefined) => (model ? ["--model", `${model.provider}/${model.id}`] : []);
 
 /** Picks facts. This job belongs to the session: it ends with it, and the queue keeps the work. */
@@ -86,38 +86,47 @@ function real(path: string): string {
 const findProgram = (name: string) => ["/usr/bin", "/bin", "/usr/local/bin", ...(process.env.PATH ?? "").split(":")].map((dir) => join(dir, name)).find((path) => path.startsWith("/") && existsSync(path));
 let bubblewrap: string | undefined;
 
+const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
 /**
  * Lets a job write only where it has to, and keeps the memories of other projects out of its sight. `fixed` names what
- * stays read-only although it lies inside a writable folder.
+ * stays read-only although it lies inside a writable folder; a writable folder inside a fixed one stays writable.
  */
 export function sandboxed(
   policy: Sandbox,
   inner: { command: string; args: readonly string[]; cwd: string },
   { writable, hidden, fixed = [] }: { writable: readonly string[]; hidden: readonly string[]; fixed?: readonly string[] },
   platform: NodeJS.Platform = process.platform,
+  find = findProgram,
 ): Wrapped {
   const plain = { command: inner.command, args: [...inner.args] };
   if (policy === "off") return plain;
+  const unseen = hidden.map(real);
+  const shut = fixed.map(real);
+  // The agent folder may hold the memory itself, so the order of the rules decides which one wins.
+  const open = [...new Set(writable.map(real))].filter((path) => !unseen.some((folder) => within(path, folder))).sort((a, b) => a.length - b.length);
+  const reopened = open.filter((path) => shut.some((folder) => within(path, folder) && path !== folder));
   const without = (missing: string): Wrapped => {
     if (policy === "required") throw new MemoryError(`No sandbox for the memory job: ${missing}.`);
     return { ...plain, missing };
   };
   if (platform === "darwin") {
-    const program = findProgram("sandbox-exec");
+    const program = find("sandbox-exec");
     if (!program) return without("sandbox-exec was not found");
     const folder = (path: string) => `(subpath ${JSON.stringify(real(path))})`;
     const profile = [
       "(version 1)",
       "(allow default)",
       "(deny file-write*)",
-      `(allow file-write* ${writable.map(folder).join(" ")} (literal "/dev/null") (literal "/dev/tty"))`,
-      ...(fixed.length ? [`(deny file-write* ${fixed.map(folder).join(" ")})`] : []),
-      ...(hidden.length ? [`(deny file-read* ${hidden.map(folder).join(" ")})`] : []),
+      `(allow file-write* ${open.map(folder).join(" ")} (literal "/dev/null") (literal "/dev/tty"))`,
+      ...(shut.length ? [`(deny file-write* ${shut.map(folder).join(" ")})`] : []),
+      ...(reopened.length ? [`(allow file-write* ${reopened.map(folder).join(" ")})`] : []),
+      ...(unseen.length ? [`(deny file-read* file-write* ${unseen.map(folder).join(" ")})`] : []),
     ].join("\n");
     return { command: program, args: ["-p", profile, "--", inner.command, ...inner.args] };
   }
   if (platform === "linux") {
-    const program = findProgram("bwrap");
+    const program = find("bwrap");
     if (!program) return without("bwrap was not found");
     if (bubblewrap === undefined)
       try {
@@ -131,9 +140,10 @@ export function sandboxed(
       command: program,
       args: [
         ...["--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev"],
-        ...hidden.flatMap((path) => ["--tmpfs", real(path)]),
-        ...writable.flatMap((path) => ["--bind", real(path), real(path)]),
-        ...fixed.filter((path) => existsSync(path)).flatMap((path) => ["--ro-bind", real(path), real(path)]),
+        ...open.flatMap((path) => ["--bind", path, path]),
+        ...shut.filter((path) => existsSync(path)).flatMap((path) => ["--ro-bind", path, path]),
+        ...unseen.flatMap((path) => ["--tmpfs", path]),
+        ...reopened.flatMap((path) => ["--bind", path, path]),
         ...["--chdir", real(inner.cwd), "--", inner.command, ...inner.args],
       ],
     };
@@ -149,6 +159,8 @@ export interface TidySpec {
   base: string;
   /** Where the job leaves the message for the commit that is made for it. */
   message: string;
+  /** The files outside the worktree that the job may read. */
+  inputs: readonly string[];
   agentDir: string;
   persona: string;
   task: string;
@@ -157,6 +169,8 @@ export interface TidySpec {
   deadlineAt: number;
   sandbox: Sandbox;
   hidden: readonly string[];
+  /** The folder of all memories: read-only for the job but for its own folders. */
+  memories: string;
 }
 export interface Started {
   pid: number | undefined;
@@ -184,15 +198,17 @@ export const runTidy: RunTidy = (spec) => {
     const wrapped = sandboxed(
       spec.sandbox,
       { command, args: [...args, ...common, "--session-dir", session, "--tools", jobTools.join(","), "--system-prompt", persona, ...modelFlag(model), `@${task}`], cwd: spec.worktree },
-      { writable: [spec.worktree, dirname(spec.message), spec.agentDir, session, temporary], hidden: spec.hidden, fixed: own.map((name) => join(spec.agentDir, name)) },
+      { writable: [spec.worktree, dirname(spec.message), spec.agentDir, session, temporary], hidden: spec.hidden, fixed: [...own.map((name) => join(spec.agentDir, name)), spec.memories] },
     );
     warning = wrapped.missing;
     return { command: wrapped.command, args: wrapped.args, model: model && `${model.provider}/${model.id}` };
   });
   const file = join(spec.dir, "supervise.json");
+  const guard = guardFile(spec.message);
+  const variables = { [messageVariable]: spec.message, [baseVariable]: spec.base, [kindVariable]: spec.kind, [inputsVariable]: JSON.stringify(spec.inputs), [guardVariable]: guard, TMPDIR: temporary };
   writePrivateFile(
     file,
-    JSON.stringify({ dir: spec.dir, cwd: spec.worktree, attempts, deadlineAt: spec.deadlineAt, graceMs, blocked: blockedPattern, env: { ...spec.env, [messageVariable]: spec.message, [baseVariable]: spec.base, [kindVariable]: spec.kind, TMPDIR: temporary } }),
+    JSON.stringify({ dir: spec.dir, cwd: spec.worktree, attempts, deadlineAt: spec.deadlineAt, graceMs, blocked: blockedPattern, guard, env: { ...spec.env, ...variables } }),
   );
   // Keys of the providers stay in the environment, because the job calls a model; they are never written down.
   const child = spawn(process.execPath, [fileURLToPath(new URL("./supervisor.mjs", import.meta.url)), file], {

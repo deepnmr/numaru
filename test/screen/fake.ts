@@ -10,6 +10,7 @@ import type {
   Reply,
   Intent,
   NodeInfo,
+  Failure,
 } from "../../src/screen/wire.ts";
 export const app = { key: "mac:apple:example", name: "Notes" };
 export const box = { x: -800, y: 0, w: 400, h: 300 };
@@ -65,6 +66,7 @@ export class Backend implements ScreenBackend {
   blocked = false;
   elapsed = 0;
   hook: ((op: Op) => Promise<void>) | undefined;
+  commitFails: Failure | undefined;
   async request<K extends Op>(
     op: K,
     a: Input[K],
@@ -121,6 +123,7 @@ export class Backend implements ScreenBackend {
         };
         break;
       case "commit":
+        if (this.commitFails) return { ok: false, error: this.commitFails } as Reply[K];
         if (this.seen === "none") this.elapsed += 500;
         data = {
           released: this.release,

@@ -36,7 +36,7 @@
 | `session_list` * | List the runs started with session_open and their states. The sessions the user has open are in thread_list (tool_search). |
 | `session_open` * | Run one request in a separate process inside upper.sessionRoots and be told its result. It ends with its answer and cannot be talked to; for a session to talk with, find thread_create with tool_search. |
 | `session_result` * | Read the result of a run started with session_open. |
-| `task` | Delegate independent tasks; results follow request order. Read-only helpers run together; workers wait until they finish, and parent write/edit/bash calls are blocked until you wait or cancel the helpers with task_cancel. |
+| `task` | Delegate independent tasks; results follow request order. Read-only helpers run together and workers wait until they finish. While a read-only helper runs, these are blocked until you wait or cancel it with task_cancel: write, edit, bash commands that do more than read, bg_run, bg_input, monitor commands, task_merge, memory changes, workflow start/retry/amend/send, team_create, session_open, thread_create, thread_handoff, image and html_render output, browser actions other than snapshot and status, and tools of other extensions or MCP servers. Reading, todo, ask, evidence, goals, threads and tool_search go on. |
 | `task_cancel` | task cancel by id or name. |
 | `task_create` | Add a piece of work to the shared list of a team, open for a member to take. This starts nobody; helpers are started with task or team_create. |
 | `task_get` | Show one entry of a team's shared list with its description. |

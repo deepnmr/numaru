@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { writePrivateFile } from "../../src/core/private-files.ts";
 import { databaseFile, openStore } from "../../src/thread/db.ts";
 import { answer, LockWait } from "../../src/thread/errors.ts";
 import { admitted, claim, enqueue, fateOf, findMessage, handBack, keepWaiting, once, reconcile, refuse, sweep } from "../../src/thread/messages.ts";
@@ -166,6 +169,23 @@ test("old rows go, and what somebody may still ask for stays", async () => {
   expect(left).toEqual([0, 0, 0, 0]);
 });
 
+test("the text of an old message is removed only when its row is", async () => {
+  const sent = ok(await send(w.store, agent("a"), "b"));
+  await refuse(w.store, sent.delivery_id, "turn_conflict");
+  const body = join(w.store.dir, "bodies", `${sent.delivery_id}.txt`);
+  writePrivateFile(body, "long text");
+  w.tick(31 * 24 * 3600_000);
+  await expect(
+    w.store.write((tx) => {
+      sweep(w.store, tx);
+      throw new Error("undone");
+    }),
+  ).rejects.toThrow("undone");
+  expect([await state(sent.delivery_id), existsSync(body)]).toEqual(["refused", true]);
+  await w.store.write((tx) => sweep(w.store, tx));
+  expect([await state(sent.delivery_id), existsSync(body)]).toEqual([undefined, false]);
+});
+
 test("messages nobody took in time make room for new ones, though the session never opens again", async () => {
   for (let at = 0; at < 128; at++) ok(await send(w.store, agent(`s${at}`), "closed"));
   w.tick(24 * 3600_000 - 1);
@@ -223,6 +243,10 @@ test("only the sender learns what became of a message", async () => {
   await take("b");
   expect(await fateOf(w.store, delivery_id, "session:a")).toEqual({ target: "b", fate: { delivery_id, state: "admitted", turn_id: "7" } });
   expect(await fateOf(w.store, delivery_id, "session:c")).toBeUndefined();
+});
+
+test("a change is on the disk before the call that made it returns", async () => {
+  expect(await w.store.read((tx) => tx.one("PRAGMA synchronous"))).toEqual({ synchronous: 2 });
 });
 
 test("a store of a newer numaru is used only when it says so", async () => {

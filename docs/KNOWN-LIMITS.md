@@ -30,7 +30,7 @@ Permissions and settings
 Text the model may trust too much
 
 6. A goal set by the model stays in later turns. Text from a file or page that got into it can keep steering the work.
-7. The same holds for descriptions of saved notes, also in later sessions and other projects. Automatic memory picks what it keeps from the conversation by itself, so text of others that got into it may stay; look with `/memory`. Reflections and dreams have no shell; their tools read any file you can read and write only in their copy of the memory. The sandbox around them limits writing to that copy and parts of the engine's `agent` folder, not reading or the network. Linux without `bwrap` and Windows have no sandbox; set `memory.reflection.sandbox` to `required` to run none of these jobs there.
+7. The same holds for descriptions of saved notes, also in later sessions and other projects. Automatic memory picks what it keeps from the conversation by itself, so text of others that got into it may stay; look with `/memory`. Reflections and dreams have no shell; their tools read and write only in their copy of the memory, and read the input files of the job. What they changed is kept only when these limits were in force. These jobs load no extension you installed, so they cannot use a model provider that an extension registers. The sandbox around the jobs limits writing to that copy and parts of the engine's `agent` folder, not reading or the network. Linux without `bwrap` and Windows have no sandbox; set `memory.reflection.sandbox` to `required` to run none of these jobs there.
 
 Browser
 

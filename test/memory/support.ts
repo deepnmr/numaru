@@ -1,6 +1,7 @@
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { guardFile } from "../../src/memory/confine.ts";
 import { createMemoryFeature } from "../../src/memory/index.ts";
 import type { JobResult, RunFacts, TidySpec } from "../../src/memory/jobs.ts";
 import { Repo } from "../../src/memory/repo.ts";
@@ -26,6 +27,8 @@ export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unk
       tidy(spec) {
         seen.jobs.push(spec);
         const git = (...args: string[]) => execFileSync("git", args, { cwd: spec.worktree, encoding: "utf8", stdio: "pipe" });
+        mkdirSync(dirname(spec.message), { recursive: true });
+        writeFileSync(guardFile(spec.message), "");
         const result = options.work?.(spec, git) ?? {};
         const { promise, resolve } = Promise.withResolvers<void>();
         ends.push(() => {

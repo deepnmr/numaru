@@ -112,12 +112,22 @@ const seconds = (started) => Math.round((Date.now() - started) / 1000 * 1000) / 
  * known, so an interstitial or a redirect stub is refused instead of reported as content. A proxy never gets credentials.
  * `get(url, headers)` resolves to `{ status, text, headers, cookies, url }`.
  */
+/** Whether everybody can reach this host. Nobody has a copy of any other, and its name is nobody's business. */
+function isPublic(address) {
+	const host = new URL(address).hostname.toLowerCase().replace(/^\[|\]$|\.$/g, "");
+	if (host.includes(":")) return !/^(?:::1?$|::ffff:|f[cd]|fe[89ab])/.test(host);
+	if (/^\d+(?:\.\d+){3}$/.test(host)) return !/^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host);
+	return host.includes(".") && !/\.(?:localhost|local|internal|intranet|lan|home|corp|test|example|invalid|home\.arpa)$/.test(host);
+}
+const serviceOf = (entry) => (entry.discovery?.url ?? entry.fetch ?? "").replace("{host}", (entry.host_rotation ?? ["host.invalid"])[0]).replace("{target}", "");
+
 export async function runSurrogates(target, { registry = loadSurrogates(), allowProxy = false, selectors, get, env = process.env } = {}) {
 	const ordered = Object.entries(registry).sort(([, a], [, b]) => Number(isStale(a)) - Number(isStale(b)));
 	const attempts = [];
 	for (const [name, entry] of ordered) {
 		const kind = entry.kind ?? "archive";
-		const reason = skipReason(entry, allowProxy, env);
+		const service = serviceOf(entry);
+		const reason = skipReason(entry, allowProxy, env) ?? (service && !isPublic(target) && isPublic(service) ? "address_not_public" : undefined);
 		if (reason) {
 			attempts.push(attempt(name, target, { error: `skipped:${reason}` }));
 			continue;
@@ -159,6 +169,11 @@ export async function runSurrogates(target, { registry = loadSurrogates(), allow
 		attempts.push(tried);
 		if (response.status >= 400 || body.length < Number(entry.min_body_bytes ?? 3072)) {
 			tried.error = `surrogate_unusable:status=${response.status},size=${body.length}`;
+			continue;
+		}
+		// A service that has no copy, or asks for a CAPTCHA, answers under the address it was asked at.
+		if (entry.snapshot_url && !new RegExp(entry.snapshot_url).test(String(response.url ?? address))) {
+			tried.error = "no snapshot available";
 			continue;
 		}
 		const checked = validate(response, { selectors, targetUrl: target });

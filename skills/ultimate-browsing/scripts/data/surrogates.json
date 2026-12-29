@@ -27,6 +27,7 @@
    "archive.is"
   ],
   "fetch": "https://{host}/newest/{target}",
+  "snapshot_url": "^https?://archive\\.[a-z]+/(?:[A-Za-z0-9]{4,6}|\\d{4,14}/.+)$",
   "min_body_bytes": 3072
  },
  "jina_reader": {

@@ -15,6 +15,8 @@ export interface Tx {
   one(sql: string, ...values: Value[]): Row | undefined;
   /** Runs a change and returns how many rows it touched. */
   run(sql: string, ...values: Value[]): number;
+  /** Does something outside the database once the change is committed, and never when it is undone. */
+  after(effect: () => void): void;
 }
 export interface Store {
   dir: string;
@@ -99,6 +101,7 @@ export function openStore(agentDir: string, now: () => number = Date.now): Store
   let db: DatabaseSync | undefined;
   let tx: Tx | undefined;
   let closed = false;
+  let effects: (() => void)[] | undefined;
 
   async function patiently<T>(work: () => T, waitMs: number): Promise<T> {
     const until = Date.now() + waitMs;
@@ -122,11 +125,16 @@ export function openStore(agentDir: string, now: () => number = Date.now): Store
       chmodSync(file, 0o600);
       fresh.exec("PRAGMA busy_timeout = 0");
       fresh.exec("PRAGMA journal_mode = WAL");
-      fresh.exec("PRAGMA synchronous = NORMAL");
+      // A sender that was told its message is stored must find it there after a power cut too.
+      fresh.exec("PRAGMA synchronous = FULL");
       const made: Tx = {
         all: (sql, ...values) => fresh.prepare(sql).all(...values) as Row[],
         one: (sql, ...values) => (fresh.prepare(sql).get(...values) as Row | null | undefined) ?? undefined,
         run: (sql, ...values) => Number(fresh.prepare(sql).run(...values).changes),
+        after(effect) {
+          if (!effects) throw new Error("Only a change can be followed by an effect.");
+          effects.push(effect);
+        },
       };
       migrate(fresh, made);
       db = fresh;
@@ -173,7 +181,15 @@ export function openStore(agentDir: string, now: () => number = Date.now): Store
     write: (change, waitMs = lockWaitMs) =>
       patiently(() => {
         const open = connect();
-        return transact(open.db, () => change(open.tx));
+        const done: (() => void)[] = [];
+        effects = done;
+        try {
+          const value = transact(open.db, () => change(open.tx));
+          for (const effect of done) effect();
+          return value;
+        } finally {
+          effects = undefined;
+        }
       }, waitMs),
     read: (look) => patiently(() => look(connect().tx), lockWaitMs),
     version: () => patiently(() => Number(connect().tx.one("PRAGMA data_version")?.data_version ?? 0), lockWaitMs),

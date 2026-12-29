@@ -3,6 +3,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord, readJsonFile, readPrivateText, writePrivateFile } from "../core/private-files.ts";
+import { excerpt } from "../core/rank.ts";
 import { holdsSecret } from "../core/secrets.ts";
 import type { MemoryNote, MemoryService } from "../services.ts";
 import { globalId, identityOf, MemoryError, parseFile, plainFolder, projectKey, renderFile, repoPath, secretLike } from "./files.ts";
@@ -185,10 +186,7 @@ export function createMemory(configRoot: string, cwd: () => string, options: { a
         .map(({ note, body }) => {
           const fields = [note.name, note.description, body].map((field) => new Set(words(field)));
           const score = terms.reduce((sum, word) => sum + (fields[0]!.has(word) ? 3 : 0) + (fields[1]!.has(word) ? 2 : 0) + (fields[2]!.has(word) ? 1 : 0), 0);
-          const source = `${note.name} - ${note.description}\n${body}`.replace(/\s+/g, " ");
-          const hits = terms.map((word) => source.toLowerCase().indexOf(word)).filter((index) => index >= 0);
-          const start = Math.max(0, Math.min(...hits) - 40);
-          return { note, score, excerpt: source.slice(start, start + 180) };
+          return { note, score, excerpt: excerpt(`${note.name} - ${note.description}\n${body}`, terms) };
         })
         .filter((hit) => hit.score > 0)
         .sort((a, b) => b.score - a.score || b.note.updatedAt.localeCompare(a.note.updatedAt))

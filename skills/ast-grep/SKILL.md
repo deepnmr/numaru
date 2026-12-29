@@ -49,7 +49,7 @@ In this order, and say what each step showed instead of trying variants blindly:
 
 ## Inline pattern or YAML rule
 
-Inline (`-p`, `code_search`) for one question, a simple shape, exploring. A YAML rule under `rules/`, run with `sg.mjs scan`, when the rule is kept or runs in CI, needs `constraints`, `transform`, `inside`/`has` or combined logic, an automatic `fix:`, or tests with `sg.mjs test`. Schema: `LIB/ast-grep-skill/yaml-rules.md`; project setup with `ruleDirs`, `utilDirs` and custom languages: `LIB/ast-grep-skill/sgconfig.md`.
+Inline (`-p`, `code_search`) for one question, a simple shape, exploring. A YAML rule under `rules/`, run with `sg.mjs scan`, when the rule is kept or runs in CI, needs `constraints`, `transform`, `inside`/`has` or combined logic, an automatic `fix:`, or tests with `sg.mjs test`. In a GitHub workflow `sg.mjs scan --format github` turns findings into annotations on the pull request; `--report-style short` only shortens the text. Schema: `LIB/ast-grep-skill/yaml-rules.md`; project setup with `ruleDirs`, `utilDirs` and custom languages: `LIB/ast-grep-skill/sgconfig.md`.
 
 A one-off rule needs no file:
 

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planEdit, separateArguments } from "../../src/memory/edit.ts";
+import { planEdit, separateArguments, Unchanged } from "../../src/memory/edit.ts";
 import { headerProblem, maskSecrets, parseFile, renderFile, repoPath, secretLike } from "../../src/memory/files.ts";
 import { DirtyMemory, dropAbandoned, git, GitLocked, Repo } from "../../src/memory/repo.ts";
 import { seeds } from "../../src/memory/prompts.ts";
@@ -40,6 +40,32 @@ test("every edit is one commit; read_only files and repeated names are refused",
   edit("delete", { file_path: "reference/make.md" });
   expect(repo.log(`${start}..HEAD`)).toHaveLength(7);
   expect(repo.status()).toEqual([]);
+});
+
+test("the same lines inserted twice are kept once, and the second insert commits nothing", () => {
+  const { repo, edit } = fresh();
+  const start = repo.head();
+  edit("insert", { file_path: "system/human.md", insert_line: 1, insert_text: "- likes tea" });
+  expect(() => edit("insert", { file_path: "system/human.md", insert_line: 5, insert_text: "- likes tea" })).toThrow(Unchanged);
+  expect(repo.log(`${start}..HEAD`)).toHaveLength(1);
+  expect(repo.read("system/human.md")!.split("\n").filter((line) => line === "- likes tea")).toHaveLength(1);
+  // Part of a line is not the same block.
+  edit("insert", { file_path: "system/human.md", insert_line: 1, insert_text: "- likes" });
+  expect(repo.log(`${start}..HEAD`)).toHaveLength(2);
+});
+
+test("a file without front matter gets one from update_description; the other edits say so", () => {
+  const { repo, edit } = fresh();
+  repo.write(() => new Map([["reference/plain.md", "by hand\nsecond line"], ["reference/buried.md", "\n\n---\ndescription: Below\n---\ntext"], ["reference/gone.md", "no header"]]), "by hand");
+  expect(() => edit("str_replace", { file_path: "reference/plain.md", old_string: "by", new_string: "with" })).toThrow("update_description");
+  expect(() => edit("insert", { file_path: "reference/plain.md", insert_line: 1, insert_text: "x" })).toThrow("update_description");
+  edit("update_description", { file_path: "reference/plain.md", description: "Written by hand" });
+  expect(repo.read("reference/plain.md")).toBe("---\ndescription: Written by hand\n---\nby hand\nsecond line");
+  edit("str_replace", { file_path: "reference/plain.md", old_string: "by", new_string: "with" });
+  expect(parseFile(repo.read("reference/plain.md")!).body).toBe("with hand\nsecond line");
+  expect(() => edit("update_description", { file_path: "reference/buried.md", description: "x" })).toThrow("blank lines");
+  edit("delete", { file_path: "reference/gone.md" });
+  expect(repo.read("reference/gone.md")).toBeUndefined();
 });
 
 test("a patch adds, changes, moves and deletes files together, or does nothing", () => {
@@ -110,6 +136,14 @@ test("the hook for commits by hand checks headers, skills and keys", () => {
   expect(attempt("skills/flat.md", "x")).toContain("a skill is a folder");
   expect(attempt("notes/k.md", ["AK", "IA", "A".repeat(16)].join(""))).toContain("looks like a key");
   expect(attempt("reference/a.md", '---\ndescription: "a: b"\n---\nfine')).toBe("ok");
+  expect(attempt('system/a"b.md', "no header")).toContain("cannot hold quotes, backslashes or control characters");
+  expect(attempt("notes/a\\b.md", "x")).toContain("cannot hold quotes");
+  expect(attempt("system/dup.md", "---\ndescription: one\ndescription: two\n---\nx")).toContain("the key description more than once");
+  expect(attempt("notes/dup.md", "---\ndescription: one\nkind: a\nkind: b\n---\nx")).toContain("the key kind more than once");
+  mkdirSync(join(repo.dir, "notes"), { recursive: true });
+  symlinkSync("../reference/a.md", join(repo.dir, "notes/link.md"));
+  expect(attempt("notes/plain.md", "x")).toContain("notes/link.md: a memory file must be a plain file");
+  expect(attempt("notes/plain.md", "x")).toBe("ok");
 });
 
 test("headers keep unknown keys and survive a strict reader", () => {

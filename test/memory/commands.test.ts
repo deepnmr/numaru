@@ -262,6 +262,8 @@ test("the tool edits files with a reason, says when the self changed, and closes
   expect(await call({ op: "create", file_path: "reference/x.md", description: "X", file_text: "lunar", reason: "why" })).toMatch(/^Committed [0-9a-f]{7}: reference\/x\.md\.$/);
   expect(repo.log("HEAD", ["-1"])[0]).toMatchObject({ subject: "why", trailers: { "Numaru-Writer": "memory-tool", "Numaru-Session": "session-1" } });
   expect(await call({ op: "insert", file_path: "system/persona.md", insert_line: 1, insert_text: "Calm.", reason: "why" })).toContain("Tell the user");
+  const again = await fake.call("memory", { op: "insert", file_path: "system/persona.md", insert_line: 3, insert_text: "Calm.", reason: "why" });
+  expect([text(again), again.isError]).toEqual(["system/persona.md holds these lines already; nothing was committed.", undefined]);
   expect(await call({ op: "read", name: "reference/x" })).toContain("lunar");
   expect(await call({ op: "search", query: "lunar" })).toContain('"name":"reference/x"');
   const other = join(fake.shared.configRoot(), "memory", "agents", "other", "repo", "system", "human.md");

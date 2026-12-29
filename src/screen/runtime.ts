@@ -60,6 +60,8 @@ export class Runtime {
       focused?: string | undefined;
     }
   >();
+  // Windows whose last input had an effect nobody saw; no input goes there until the window is read again.
+  private latched = new Set<string>();
   private idle: NodeJS.Timeout | undefined;
   private busy = false;
   private closing: Promise<void> | undefined;
@@ -160,7 +162,8 @@ export class Runtime {
       released = true,
       result = "OK",
       lease = false,
-      logged = false;
+      logged = false,
+      committing: string | undefined;
     const record = (phase: "attempt" | "end") =>
       audit(c, action, route, phase, result, approved, effect, released);
     const abort = () => {
@@ -468,6 +471,7 @@ export class Runtime {
             nodes,
             r.focused,
           );
+          this.latched.delete(win);
           if (action === "tree") return out({ ...r, nodes, truncated });
           if (this.now() >= end) throw Error("Timeout");
           const found = nodes.find(
@@ -493,6 +497,10 @@ export class Runtime {
         if (!old.refs.has(r.ref)) throw Error("StaleRef");
         return out(r);
       }
+      if (this.latched.has(win))
+        throw Error(
+          "ObserveRequired: the last input in this window was not confirmed; read it again with tree first",
+        );
       if (
         action === "capture" ||
         !mutations.includes(action) ||
@@ -579,6 +587,8 @@ export class Runtime {
       if (remaining() <= 0) throw Error("ConsentRequired");
       effect = "unknown";
       released = false;
+      committing = win;
+      this.latched.add(win);
       const receipt = await request("commit", {
         ticket,
         permit: permit(remaining()),
@@ -602,11 +612,13 @@ export class Runtime {
       }
       if (receipt.observed !== inspected.proof) throw Error("Unconfirmed");
       effect = "confirmed";
+      this.latched.delete(win);
       return out(receipt);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Screen unavailable";
       result = /^[A-Za-z]{1,32}(?=:|$)/.exec(message)?.[0] ?? "Refused";
+      if (committing && effect === "none") this.latched.delete(committing);
       if (this.stopped && !(await this.stop("fault"))) {
         released = false;
         result = "ReleaseUnknown";

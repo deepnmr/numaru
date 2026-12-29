@@ -148,6 +148,18 @@ test("a reader can wait for the end of the turn, and is told how the wait ended"
   expect(ok(await last).wait).toMatchObject({ outcome: "ended", status: "closed" });
 }, 20_000);
 
+test("a wait does not end while the user writes or the caller's message still waits for its turn", async () => {
+  fake.mode = "tui";
+  fake.draft = "half a sen";
+  expect(ok(await outside.send({ thread: id, text: "one" })).delivery.kind).toBe("queued");
+  expect(ok(await outside.read({ thread: id, wait_ms: 4000 })).wait).toMatchObject({ outcome: "timeout", status: "user_is_writing" });
+  // Another process holds the session now, so the message stays where it is although nobody writes.
+  await store.write((tx) => tx.run("UPDATE sessions SET holder = 'other', socket = socket, pid = ?, started = NULL", process.ppid));
+  fake.draft = "";
+  expect(ok(await outside.read({ thread: id, wait_ms: 4000 })).wait).toMatchObject({ outcome: "timeout", status: "message_waiting" });
+  expect(deliveries()).toHaveLength(0);
+}, 20_000);
+
 test("a waiting tool call stops with its turn, and nobody waits for himself", async () => {
   expect(await call("thread_read", { thread: "self", wait_ms: 5000 })).toMatchObject({ error: { code: "invalid_arguments" } });
   const stop = new AbortController();

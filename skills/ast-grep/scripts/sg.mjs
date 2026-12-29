@@ -222,7 +222,11 @@ function pass(command, extra) {
 	return done.status ?? 4;
 }
 const scan = (o) =>
-	pass("scan", [...(o.config ? ["-c", o.config] : []), ...(o.rule ? ["-r", o.rule] : []), ...(o.inlineRules ? ["--inline-rules", o.inlineRules] : []), ...(o.reportStyle ? ["--report-style", o.reportStyle] : []), ...(o.apply ? ["-U"] : []), ...o.positional]);
+	pass("scan", [...(o.config ? ["-c", o.config] : []), ...(o.rule ? ["-r", o.rule] : []), ...(o.inlineRules ? ["--inline-rules", o.inlineRules] : []), ...(o.reportStyle ? ["--report-style", o.reportStyle] : []), ...(o.format ? ["--format", format(o.format)] : []), ...(o.apply ? ["-U"] : []), ...o.positional]);
+function format(name) {
+	if (!["github", "sarif"].includes(name)) throw new Exit(1, "--format takes github or sarif");
+	return name;
+}
 const test = (o) => pass("test", [...(o.config ? ["-c", o.config] : []), ...(o.testDir ? ["-t", o.testDir] : []), ...(o.apply ? ["-U"] : [])]);
 function scaffold(o) {
 	const [what, name] = o.positional;
@@ -372,13 +376,13 @@ async function install(o) {
 const usage = `usage: node sg.mjs [-q] [--timeout <seconds>] <command> ...
   search <pattern> [path...] [--lang L] [--globs G]... [-C N] [--json-out] [--force]
   replace <pattern> <rewrite> [path...] [--lang L] [--globs G]... [--apply] [--force]
-  scan [path...] [-c sgconfig.yml] [-r rule.yml] [--inline-rules YAML] [--report-style rich|medium|short] [-U]
+  scan [path...] [-c sgconfig.yml] [-r rule.yml] [--inline-rules YAML] [--report-style rich|medium|short] [--format github|sarif] [-U]
   test [-c sgconfig.yml] [-t dir] [-U]
   new project|rule|test|util [name] [--lang L] [-y]
   validate <pattern> [--lang L]          offline, never calls ast-grep
   langs | doctor | install [--method=npm|github|project] [--version=X] [--no-fallback]
 exit: 0 done, 1 wrong call, 2 pattern refused or install failed, 3 no ast-grep, 4 ast-grep failed, 5 timeout`;
-const valued = { "--lang": "lang", "-l": "lang", "--globs": "globs", "-C": "context", "--context": "context", "-c": "config", "--config": "config", "-r": "rule", "--rule": "rule", "--inline-rules": "inlineRules", "--report-style": "reportStyle", "-t": "testDir", "--test-dir": "testDir", "--timeout": "timeout" };
+const valued = { "--lang": "lang", "-l": "lang", "--globs": "globs", "-C": "context", "--context": "context", "-c": "config", "--config": "config", "-r": "rule", "--rule": "rule", "--inline-rules": "inlineRules", "--report-style": "reportStyle", "--format": "format", "-t": "testDir", "--test-dir": "testDir", "--timeout": "timeout" };
 const flags = { "--json-out": "jsonOut", "--force": "force", "--apply": "apply", "-U": "apply", "--update": "apply", "-y": "yes", "--yes": "yes", "-q": "quiet", "--quiet": "quiet", "--no-fallback": "noFallback" };
 export function parse(argv) {
 	const o = { positional: [], globs: [], fallback: true };

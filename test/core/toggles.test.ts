@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { FeatureModule } from "../../src/contract.ts";
 import { waiting } from "../../src/core/waiting.ts";
+import { memoryJobFeatures } from "../../src/features.ts";
 import type { FeaturesService } from "../../src/services.ts";
 import { applyDisabled, composeSettings } from "../../src/shared.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
@@ -59,6 +60,11 @@ test("unknown names and features that cannot be turned off are reported, not obe
     '"nope" is not a feature that can be turned off',
     '"waiting" is not a feature that can be turned off',
   ]);
+});
+
+test("the limits of a background job over the memory cannot be turned off", () => {
+  const off = memoryJobFeatures.map((module) => module.name);
+  expect(applyDisabled(memoryJobFeatures, off).active.map((module) => module.name)).toContain("memory-job");
 });
 
 test("the settings schema has the disabled list and a non-list value turns nothing off", () => {

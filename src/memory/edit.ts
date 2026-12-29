@@ -1,8 +1,10 @@
 // The editing operations of the memory tool. Each one only plans: it returns the new text of the files it touches.
-import { descriptionProblem, MemoryError, parseFile, renderFile, repoPath, type MemoryFile } from "./files.ts";
+import { descriptionProblem, MemoryError, NoFrontMatter, parseFile, renderFile, repoPath, type MemoryFile } from "./files.ts";
 import type { Changes, Repo } from "./repo.ts";
 
 export const editOps = ["create", "str_replace", "insert", "rename", "update_description", "apply_patch"] as const;
+/** The edit asks for what is there already: an answer, not a failure. */
+export class Unchanged extends MemoryError {}
 const textArguments = ["file_path", "old_path", "new_path", "old_string", "new_string", "insert_text", "description", "file_text", "input", "reason"];
 
 /**
@@ -59,6 +61,14 @@ class Draft {
     if (file.header.read_only === "true") throw new MemoryError(`${path} is read_only and cannot be changed.`);
     return file;
   }
+  /** For a move or a deletion, which keep the text as it is: a file without front matter has no read_only to keep. */
+  movable(path: string): void {
+    try {
+      this.open(path);
+    } catch (error) {
+      if (!(error instanceof NoFrontMatter)) throw error;
+    }
+  }
   fresh(path: string): void {
     if (this.text(path) !== undefined) throw new MemoryError(`${path} already exists.`);
   }
@@ -90,6 +100,7 @@ export function planEdit(repo: Repo, op: string, args: Readonly<Record<string, u
       const file = draft.open(target);
       const text = need(args, "insert_text");
       if (typeof args.insert_line !== "number" || Number.isNaN(args.insert_line)) throw new MemoryError("insert_line must be a line number.");
+      if (`\n${file.body}\n`.includes(`\n${text}\n`)) throw new Unchanged(`${target} holds these lines already; nothing was committed.`);
       const lines = file.body === "" ? [] : file.body.split("\n");
       lines.splice(Math.min(Math.max(1, Math.floor(args.insert_line)) - 1, lines.length), 0, ...text.split("\n"));
       draft.changes.set(target, renderFile({ ...file, body: lines.join("\n") }));
@@ -99,14 +110,14 @@ export function planEdit(repo: Repo, op: string, args: Readonly<Record<string, u
       const folder = repoPath(repo.dir, args.file_path, "file_path", "any");
       const inside = [...(repo.head() ? repo.tree(repo.head()!) : new Map<string, string>()).keys()].filter((name) => name.startsWith(`${folder}/`));
       for (const target of inside.length > 0 ? inside : [path("file_path")]) {
-        if (target.endsWith(".md")) draft.open(target);
+        if (target.endsWith(".md")) draft.movable(target);
         draft.changes.set(target, null);
       }
       break;
     }
     case "rename": {
       const [from, to] = [path("old_path"), path("new_path")];
-      draft.open(from);
+      draft.movable(from);
       draft.fresh(to);
       draft.changes.set(to, draft.text(from)!);
       draft.changes.set(from, null);
@@ -114,8 +125,18 @@ export function planEdit(repo: Repo, op: string, args: Readonly<Record<string, u
     }
     case "update_description": {
       const target = path("file_path");
-      const file = draft.open(target);
-      draft.changes.set(target, renderFile({ ...file, header: { ...file.header, description: oneLine(need(args, "description")) } }));
+      const description = oneLine(need(args, "description"));
+      let file: MemoryFile;
+      try {
+        file = draft.open(target);
+      } catch (error) {
+        const text = draft.text(target) ?? "";
+        if (!(error instanceof NoFrontMatter)) throw error;
+        // A header below blank lines would end up as text under the new one.
+        if (/^\s+---(?:\r?\n|$)/.test(text)) throw new MemoryError(`${target} has blank lines before its first --- line, so that header is not at the top. Remove the blank lines, then try again.`);
+        file = { header: { description, extra: {} }, body: text };
+      }
+      draft.changes.set(target, renderFile({ ...file, header: { ...file.header, description } }));
       break;
     }
     case "apply_patch":

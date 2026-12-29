@@ -1,12 +1,13 @@
 // Carries out a reflection or a dream: the job works in a worktree of its own, and only what passes every check is
 // merged into the memory. Whoever finds a finished job may complete it, so a closed session loses nothing.
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ModelRef } from "../contract.ts";
 import { LockTimeout, withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { softPressure, systemFiles, systemSize, writerTrailer } from "./compile.ts";
+import { guardFile } from "./confine.ts";
 import { audit, readUsage } from "./dream.ts";
 import { colors, failureCause, maskSecrets } from "./files.ts";
 import { Journal } from "./journal.ts";
@@ -161,6 +162,7 @@ export class Tidy {
         )}\n`,
       );
       const env: Record<string, string> = { MEMORY_DIR: worktree, TRANSCRIPT_PATH: transcript, AGENT_ID: repo.id };
+      const inputFiles = [transcript];
       const message = this.messageFile(run.id);
       const refused = this.schedule.state().park.last;
       if (dream) {
@@ -176,6 +178,7 @@ export class Tidy {
         for (const [name, [file, value]] of Object.entries(inputs)) {
           env[name] = join(dir, `${file}.json`);
           writePrivateFile(env[name], `${JSON.stringify(value, null, 1)}\n`);
+          inputFiles.push(env[name]);
         }
         Object.assign(env, { SYSTEM_TOKEN_BUDGET: String(budget), SYSTEM_TOKEN_TARGET: String(target) });
       }
@@ -185,6 +188,7 @@ export class Tidy {
         kind: kindOf(request),
         base,
         message,
+        inputs: inputFiles,
         agentDir: this.o.agentDir,
         persona: dream ? dreamPersona : reflectionPersona,
         task: [
@@ -201,6 +205,7 @@ export class Tidy {
         deadlineAt,
         sandbox: settings.sandbox,
         hidden: this.others(),
+        memories: dirname(this.o.identities),
       });
       if (started.warning) this.o.warn(`The memory job runs without a sandbox: ${started.warning}.`);
       if (started.pid === undefined) throw new Error("the job process did not start");
@@ -265,6 +270,7 @@ export class Tidy {
     if (!existsSync(worktree)) return refuse("The working folder of the job is gone.");
     if (readFileSync(join(worktree, ".git"), "utf8") !== ledger.pointer || gitConfig(repo) !== ledger.config)
       return refuse("The job changed the administration of git.");
+    if (!existsSync(guardFile(this.messageFile(id)))) return refuse("The limits of the job were not in force, so nothing it changed was kept.", "unlimited");
     const request = isRecord(ledger.request) ? ledger.request : {};
     const kind = kindOf(request);
     commitEdits(worktree, kind, this.messageFile(id));

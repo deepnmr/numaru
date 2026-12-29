@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { forTerminal, lineForTerminal } from "../../src/core/terminal-text.ts";
-import { byStart, closest, isIdStart, resolve, type Place } from "../../src/thread/address.ts";
+import { byStart, closest, isIdStart, resolve, workspaceOf, type Place } from "../../src/thread/address.ts";
 import { findSaved, findSavedByStart, heldMessages, readFacts, readTranscript } from "../../src/thread/sessions.ts";
 import { errorOf, ok, saveSession, world } from "./support.ts";
 
@@ -30,6 +31,38 @@ test("a workspace is one checkout with its folders; others need all_scope", () =
   expect(ok(resolve(places, "in", { cwd: repo, all: false })).place.thread_id).toBe("in");
   expect(errorOf(resolve(places, "out", { cwd: repo, all: false }))).toMatchObject({ code: "scope_denied" });
   expect(ok(resolve(places, "out", { cwd: repo, all: true })).place.thread_id).toBe("out");
+});
+
+test("a worktree whose repository is gone is no workspace, and what is known of a folder is kept a minute", () => {
+  const repo = join(w.dir, "repo");
+  const live = join(w.dir, "live");
+  const pruned = join(repo, "pruned");
+  for (const dir of [join(repo, ".git", "worktrees", "live"), join(live, "src"), join(pruned, "src")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(live, ".git"), `gitdir: ${join(repo, ".git", "worktrees", "live")}\n`);
+  writeFileSync(join(pruned, ".git"), `gitdir: ${join(repo, ".git", "worktrees", "pruned")}\n`);
+  expect(workspaceOf(join(live, "src"))).toBe(live);
+  expect(workspaceOf(join(pruned, "src"))).toBe(join(pruned, "src"));
+  expect(workspaceOf(pruned)).toBe(pruned);
+  const timed = join(w.dir, "timed", "sub");
+  const crowded = join(w.dir, "crowded", "sub");
+  for (const dir of [timed, crowded]) mkdirSync(dir, { recursive: true });
+  const now = Date.now();
+  try {
+    setSystemTime(now);
+    expect([workspaceOf(crowded), workspaceOf(timed)]).toEqual([crowded, timed]);
+    for (const dir of [timed, crowded]) mkdirSync(join(dir, "..", ".git"));
+    const others = Array.from({ length: 1023 }, (_, at) => join(w.dir, "many", String(at)));
+    for (const dir of others) mkdirSync(dir, { recursive: true });
+    expect(workspaceOf(timed)).toBe(timed);
+    for (const dir of others) workspaceOf(dir);
+    setSystemTime(now + 59_000);
+    expect(workspaceOf(timed)).toBe(timed);
+    expect(workspaceOf(crowded)).toBe(join(w.dir, "crowded"));
+    setSystemTime(now + 61_000);
+    expect(workspaceOf(timed)).toBe(join(w.dir, "timed"));
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a close name is accepted only with a clear lead, a folder name never alone", () => {
@@ -134,6 +167,48 @@ test("the end of a large conversation is read without the rest of it", async () 
   expect(part.items.at(-1)!.content).toBe("40\n[image]");
   expect(part.truncated).toBe(true);
   expect(ok(await readTranscript(file, { cursor: part.older_cursor })).items.at(-1)!.content).toBe(`${40 - part.items.length}\n[image]`);
+});
+
+test("reading forward looks at one MiB at a time and keeps to the present branch", async () => {
+  const picture = { type: "image", data: "A".repeat(1_500_000) };
+  const entries = [
+    message("m1", null, "user", "1"),
+    message("m2", "m1", "assistant", "2"),
+    message("b1", "m1", "assistant", "abandoned"),
+    message("m3", "m2", "user", "3".padEnd(200_000, "x")),
+    { ...message("big", "m3", "user", "picture"), message: { role: "user", content: [picture] } },
+    ...Array.from({ length: 20 }, (_, at) => message(`n${at}`, at === 0 ? "big" : `n${at - 1}`, "assistant", `${at + 4}`.padEnd(200_000, "y"))),
+    message("b2", "n19", "assistant", "abandoned too"),
+    message("last", "n19", "user", "end"),
+  ];
+  const file = saveSession(w.dir, "abc", { cwd: "/w", entries });
+  const handle = await open(file);
+  const proto = Object.getPrototypeOf(handle) as { read: (...args: unknown[]) => Promise<{ bytesRead: number }> };
+  await handle.close();
+  const { read } = proto;
+  let bytes = 0;
+  proto.read = async function (this: unknown, ...args: unknown[]) {
+    const done = await read.apply(this, args);
+    bytes += done.bytesRead;
+    return done;
+  };
+  try {
+    const seen: string[] = [];
+    let part = ok(await readTranscript(file, { from_start: true }));
+    for (let calls = 1; ; calls++) {
+      expect(bytes).toBeLessThanOrEqual(1024 * 1024 + 1);
+      bytes = 0;
+      seen.push(...contents(part).map((content) => content.slice(0, 20).replace(/[xy]+$/, "")));
+      if (!part.truncated) break;
+      expect(calls).toBeLessThan(100);
+      part = ok(await readTranscript(file, { cursor: part.next_cursor }));
+    }
+    expect(seen).toEqual(["1", "2", "3", "[an entry of more th", ...Array.from({ length: 20 }, (_, at) => String(at + 4)), "end"]);
+    appendFileSync(file, `${JSON.stringify(message("late", "m2", "user", "another way"))}\n`);
+    expect(errorOf(await readTranscript(file, { cursor: part.next_cursor }))).toMatchObject({ code: "cursor_stale" });
+  } finally {
+    proto.read = read;
+  }
 });
 
 test("the error that ended an answer is shown, but not all of it", async () => {

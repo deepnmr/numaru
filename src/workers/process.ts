@@ -1,5 +1,5 @@
 // One worker: a second nmr in RPC mode with a saved session, so that its conversation survives the process.
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ModelRef } from "../contract.ts";
 import type { ChainModel } from "../services.ts";
 import { inheritedFlags, launchInvocation, workerRole } from "../core/launch.ts";
@@ -62,6 +62,18 @@ export const startWorker: StartWorker = (options) => {
     ],
     { cwd: options.cwd, env: { ...env, ...options.env, [workerRole]: "1" }, stdio: ["pipe", "pipe", "pipe"], shell: false },
   );
+  return drive(child, options);
+};
+
+/**
+ * What the worker reads as text. The engine runs a message that begins with a slash as a command or template of the
+ * worker's own session; only /skill: is meant that way. Its RPC prompt has no switch for it, and the leading space
+ * keeps its command lookup from matching.
+ */
+export const asText = (message: string): string => (message.startsWith("/") && !message.startsWith("/skill:") ? ` ${message}` : message);
+
+/** Speaks the RPC protocol of the engine with a started worker process. */
+export function drive(child: ChildProcessWithoutNullStreams, options: WorkerProcessOptions): WorkerProcess {
   // A worker must not keep a finished session alive. It ends by itself when its input closes.
   child.unref();
   for (const stream of [child.stdin, child.stdout, child.stderr]) (stream as unknown as { unref?(): void }).unref?.();
@@ -69,12 +81,28 @@ export const startWorker: StartWorker = (options) => {
   let ended = false;
   let running = false;
   let unanswered = 0;
+  let said = 0;
+  const pending = new Map<string, { message: string; again: boolean }>();
+  /** Refused while a turn was at work, as during a compaction: they go again when it has ended. */
+  const refused: string[] = [];
+  let turned = false;
   let stderr = "";
   let answer: { text: string; error: string | undefined; model: ModelRef | undefined } = { text: "", error: undefined, model: undefined };
   const send = (record: Record<string, unknown>) => {
     if (!ended && child.stdin.writable) child.stdin.write(`${JSON.stringify(record)}\n`);
   };
+  const say = (message: string, again = false) => {
+    const id = `say-${++said}`;
+    pending.set(id, { message, again });
+    unanswered++;
+    send({ id, type: "prompt", message: asText(message), streamingBehavior: "steer" });
+  };
   const settle = () => {
+    if (refused.length > 0) {
+      for (const message of refused.splice(0)) say(message, true);
+      return;
+    }
+    turned = false;
     options.on({ kind: "settled", ...answer });
     answer = { text: "", error: undefined, model: undefined };
   };
@@ -113,8 +141,13 @@ export const startWorker: StartWorker = (options) => {
           });
         } else if (record.command === "prompt") {
           unanswered--;
-          if (record.success === false) answer.error = String(record.error ?? "The message was refused.");
-          else if (isRecord(record.data) && record.data.disposition === "started") running = true;
+          const asked = pending.get(String(record.id));
+          pending.delete(String(record.id));
+          if (record.success === false) {
+            // A turn is not failed by a message it could not take in.
+            if ((running || turned) && asked && !asked.again) refused.push(asked.message);
+            else answer.error = String(record.error ?? "The message was refused.");
+          } else if (isRecord(record.data) && record.data.disposition === "started") running = true;
           if (!running && unanswered === 0) settle();
         }
         break;
@@ -129,6 +162,7 @@ export const startWorker: StartWorker = (options) => {
         const { message } = record;
         if (!isRecord(message) || message.role !== "assistant") break;
         const text = textOf(message.content);
+        turned = true;
         answer = {
           text: text || answer.text,
           error:
@@ -159,10 +193,7 @@ export const startWorker: StartWorker = (options) => {
   send({ type: "get_state" });
 
   return {
-    say(message) {
-      unanswered++;
-      send({ type: "prompt", message, streamingBehavior: "steer" });
-    },
+    say: (message) => say(message),
     close() {
       if (ended) return;
       ended = true;
@@ -173,4 +204,4 @@ export const startWorker: StartWorker = (options) => {
       }, 2000).unref();
     },
   };
-};
+}

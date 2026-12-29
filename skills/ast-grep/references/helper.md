@@ -8,7 +8,7 @@
 |---|---|
 | `search <pattern> [path...]` | Checks the pattern, then `ast-grep run -p ... --json=compact`. Prints matches by file as `file:line:column  text` (lines and columns from 1) and a last line with matches and files |
 | `replace <pattern> <rewrite> [path...]` | Checks pattern and rewrite. Without `--apply` a preview: every place with `-> new text`, nothing written. With `--apply` the preview run, then a second run with `--update-all` |
-| `scan [path...]` | Runs YAML rules. `-c sgconfig.yml`, `-r rule.yml`, `--inline-rules '<yaml>'`, `--report-style rich\|medium\|short` (short suits CI annotations), `-U` writes the fixes |
+| `scan [path...]` | Runs YAML rules. `-c sgconfig.yml`, `-r rule.yml`, `--inline-rules '<yaml>'`, `--report-style rich\|medium\|short` (how much text each finding gets; short is one line each), `--format github\|sarif` (machine output: `github` prints workflow commands that GitHub Actions turns into annotations on the pull request, `sarif` a SARIF report for code scanning), `-U` writes the fixes |
 | `test` | Snapshot tests of rules. `-c sgconfig.yml`, `-t <dir>`, `-U` updates the snapshots |
 | `new project\|rule\|test\|util [name]` | Scaffolds with `ast-grep new`; `--lang`, `-y` takes the defaults |
 | `validate <pattern> [--lang L]` | Offline check, never starts ast-grep. Prints `hint:` lines and ends with 2, or ends with 0 |

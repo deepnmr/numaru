@@ -411,6 +411,11 @@ export const fateOf = (store: Store, id: string, sender: string): Promise<{ targ
     const state = message.state === "queued" || message.state === "admitting" ? "pending" : message.state;
     return { target: message.target, fate: { delivery_id: id, state, ...(message.reason === null ? {} : { reason: message.reason }), ...(message.turn === null ? {} : { turn_id: String(message.turn) }) } };
   });
+/** Whether a message of this sender to the session has yet to reach its conversation. */
+export const undelivered = (store: Store, target: string, sender: string): Promise<boolean> =>
+  store.read(
+    (tx) => tx.one("SELECT 1 AS yes FROM messages WHERE target = ? AND sender = ? AND (state = 'admitting' OR (state = 'queued' AND expires_at > ?)) LIMIT 1", target, sender, store.now()) !== undefined,
+  );
 export const admitted = (store: Store, id: string, self: Holder, outcome: "started" | "steered" | "queued", turn: number): Promise<number> =>
   store.write((tx) => tx.run("UPDATE messages SET state = 'admitted', outcome = ?, turn = ?, changed_at = ? WHERE id = ? AND state = 'admitting' AND claimed_by = ?", outcome, turn, store.now(), id, JSON.stringify(self)));
 export const refuse = (store: Store, id: string, reason: Reason): Promise<number> =>
@@ -429,7 +434,7 @@ export function sweep(store: Store, tx: Tx): void {
     ...tx
       .all("SELECT id FROM messages m WHERE state IN ('applied','refused') AND changed_at <= ? AND NOT EXISTS (SELECT 1 FROM receipts WHERE message = m.id) LIMIT ?", old, batch)
       .map(({ id }) => {
-        rmSync(join(store.dir, "bodies", `${id}.txt`), { force: true });
+        tx.after(() => rmSync(join(store.dir, "bodies", `${id}.txt`), { force: true }));
         return tx.run("DELETE FROM messages WHERE id = ?", id!);
       })
       .reduce<number[]>(([sum = 0], count) => [sum + count], [0]),
@@ -453,5 +458,6 @@ export function sweep(store: Store, tx: Tx): void {
       batch,
     ),
   ];
-  nextSweep.set(store, removed.some((count) => count >= batch) ? now : now + limits.sweepEveryMs);
+  const due = removed.some((count) => count >= batch) ? now : now + limits.sweepEveryMs;
+  tx.after(() => nextSweep.set(store, due));
 }

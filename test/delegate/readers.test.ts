@@ -162,6 +162,52 @@ test("explore gets the web and code tools that are on, and reading tools stay op
     for (const op of ["save", "delete", "apply_patch"])
       expect([op, await blocked("memory", { op })]).toEqual([op, true]);
     expect(await blocked("browser", { op: "open" })).toBe(true);
+    expect(await blocked("browser", { op: "snapshot" })).toBe(false);
+  } finally {
+    done.resolve("");
+    fake.dispose();
+  }
+});
+
+test("while a reader runs, tools that only keep state go through and whatever can change files is blocked", async () => {
+  const fake = fixture(),
+    done = gate<string>(),
+    started = gate<void>();
+  try {
+    fake.childScript = () => {
+      started.resolve();
+      return done.promise;
+    };
+    fake.shared.service<DelegateService>("delegate").start({ prompt: "reader", agent: "explore" });
+    await started.promise;
+    const blocked = async (toolName: string, input = {}) =>
+      (await fake.fire("tool_call", { toolName, toolCallId: toolName, input }))[0] !== undefined;
+    const open: [string, object][] = [
+      ["todo", { op: "view" }],
+      ["ask", { questions: [] }],
+      ["evidence", { plan: "p", criterion: 1, kind: "note" }],
+      ["goal_status", {}],
+      ["thread_read", { thread: "x" }],
+      ["tool_search", { query: "thread" }],
+      ["workflow", { action: "snapshot", run_id: "r" }],
+      ["bg_output", { id: "1" }],
+      ["monitor", { op: "list" }],
+      ["code_rename", { path: "a.ts" }],
+    ];
+    for (const [name, input] of open) expect([name, await blocked(name, input)]).toEqual([name, false]);
+    const shut: [string, object][] = [
+      ["write", {}],
+      ["edit", {}],
+      ["bash", { command: "touch x" }],
+      ["bg_run", { command: "ls" }],
+      ["monitor", { op: "command", command: "make" }],
+      ["workflow", { action: "start" }],
+      ["team_create", {}],
+      ["task_merge", { id: "x", mode: "patch" }],
+      ["image_generate", { prompt: "x" }],
+      ["some_mcp_write", {}],
+    ];
+    for (const [name, input] of shut) expect([name, await blocked(name, input)]).toEqual([name, true]);
   } finally {
     done.resolve("");
     fake.dispose();

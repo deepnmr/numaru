@@ -132,8 +132,8 @@ export function trustedWorkspace(api: Api, cwd: string): boolean {
   return false;
 }
 
-/** Features the user may not turn off: the others rely on them. */
-const alwaysOn: readonly string[] = ["waiting"];
+/** Features the user may not turn off: the others rely on them, or a background job has its limits from them. */
+const alwaysOn: readonly string[] = ["waiting", "memory-job"];
 
 /** Splits the modules by the `disabled` list of the settings and names the entries that match no feature. */
 export function applyDisabled(

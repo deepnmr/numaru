@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -224,6 +224,25 @@ test("behind a WAF the grid runs, then copies: fresh first, stubs refused, the s
   expect(relayed).toMatchObject({ ok: true, provenance: "proxy", trust: "untrusted", snapshot_timestamp: null });
   const relay = seen.filter((item) => item.path === "/relay").at(-1)!.headers;
   expect([relay.get("authorization"), relay.get("cookie")]).toEqual([null, null]);
+});
+
+test("a page that is no copy is not taken for one, and a host that is not public is named to nobody", async () => {
+  const archive = (snapshot_url: string) => registry({ today: { kind: "archive", last_verified: fresh, fetch: `${origin}/snap?u={target}`, min_body_bytes: 100, snapshot_url } });
+  const run = async (file: string) => json(await chain([`${origin}/cf`, "--transport", "node", "--json", "--no-playwright", "--max-attempts", "1", "--surrogates", file]));
+  expect((await run(archive("/[A-Za-z0-9]{4,6}$"))).trace.at(-1)).toMatchObject({ executor: "surrogate_today", status: 200, error: "no snapshot available" });
+  expect(await run(archive("/snap\\?u="))).toMatchObject({ ok: true, provenance: "snapshot" });
+  const asked = join(scripts, "data", "surrogates.json");
+  const local = (await run(asked)).trace.filter((step) => step.phase === "surrogate");
+  expect(local.map((step) => step.error)).toEqual(["skipped:address_not_public", "skipped:address_not_public", "skipped:missing_env:JINA_API_KEY", "skipped:proxy_requires_allow_proxy_flag"]);
+  const { snapshot_url } = JSON.parse(readFileSync(asked, "utf8")).archive_today as { snapshot_url: string };
+  const matches = ["https://archive.ph/AbC12", "https://archive.is/20260503120000/https://example.com/", "https://archive.ph/newest/https://example.com/", "https://archive.li/newest/http://127.0.0.1/x"].map((address) => new RegExp(snapshot_url).test(address));
+  expect(matches).toEqual([true, true, false, false]);
+});
+
+test("hosts that are not public are told from public ones", async () => {
+  const hosts = ["localhost", "10.1.2.3", "172.20.0.1", "192.168.0.9", "169.254.1.1", "100.100.1.1", "[::1]", "[fd00::1]", "[::ffff:10.0.0.1]", "wiki", "wiki.corp", "printer.local", "box.lan.", "example.com", "8.8.8.8", "172.32.0.1", "[2001:db8::1]"];
+  const code = `import { runSurrogates } from ${JSON.stringify(join(scripts, "routes.mjs"))}; const out = []; for (const host of ${JSON.stringify(hosts)}) { let asked = false; await runSurrogates("http://" + host + "/x", { registry: { a: { kind: "archive", last_verified: "2026-01-01", fetch: "https://archive.org/{target}" } }, get: async () => { asked = true; return { status: 404, text: "" }; } }); if (asked) out.push(host); } console.log(JSON.stringify(out));`;
+  expect(JSON.parse(execFileSync("node", ["--input-type=module", "-e", code], { encoding: "utf8" }))).toEqual(["example.com", "8.8.8.8", "172.32.0.1", "[2001:db8::1]"]);
 });
 
 test("a reader gets its key; with nothing left the run fails with the R7 hint after at most the limit", async () => {

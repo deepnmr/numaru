@@ -4,6 +4,7 @@ import type { FeatureModule } from "../contract.ts";
 import { trustedWorkspace } from "../shared.ts";
 import { workerRole } from "../core/launch.ts";
 import { readPrivateText } from "../core/private-files.ts";
+import { warn } from "../core/notice.ts";
 
 export const baseInstructions = `You are working with numaru; its command is nmr.
 Before large work, write a plan with steps and verification.
@@ -33,6 +34,15 @@ export const instructions: FeatureModule = {
     defaults: { rulesBudget: 8000 },
   },
   setup(api, shared) {
+    // Definitions that were left out or that a project replaced: the person should know which helpers they get.
+    let told = "";
+    api.on("session_start", (_event, context) => {
+      if (process.env[workerRole] || !shared.hasService("delegate")) return;
+      const { problems } = shared.service<{ problems(): { path: string; message: string }[] }>("delegate");
+      const text = problems().map(({ path, message }) => `${path}: ${message}`).join("; ");
+      if (text !== "" && text !== told) warn(context, `Agent definitions: ${text}`);
+      told = text;
+    });
     shared.promptSection("Working with numaru", () => (process.env[workerRole] ? workerInstructions : baseInstructions));
     shared.promptSection("Project rules", (context) => {
       if (!trustedWorkspace(api, context.cwd)) return "";

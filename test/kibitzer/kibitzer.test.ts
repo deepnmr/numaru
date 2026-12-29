@@ -230,3 +230,13 @@ test("turned off, it does nothing; a compaction drops what was not delivered yet
   await prompt("go on");
   expect(fake.sent).toHaveLength(0);
 });
+
+test("the judge sees the passage of a long note that matched, not its beginning", async () => {
+  const { seen, prompt } = world(() => {});
+  fake.shared.service<MemoryService>("memory").save({ name: "deploy-window", description: "Deploys", body: `${"😀 history ".repeat(80)}Deploys stop on Fridays because the on-call team is away. ${"later ".repeat(60)}` });
+  await prompt("plan the fridays deploys");
+  const shown = /<note name="deploy-window">Deploys\n([^<]*)<\/note>/.exec(seen.turns[0] ?? "")?.[1] ?? "";
+  expect(shown).toContain("Deploys stop on Fridays");
+  expect(shown.length).toBeLessThanOrEqual(201);
+  expect(shown).toEndWith("…");
+});

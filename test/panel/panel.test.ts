@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import type { FeatureModule } from "../../src/contract.ts";
@@ -116,6 +116,42 @@ test("a real repository: counts, renames, new files and folders, and no commit y
   expect(await readDiff(dir, await file("made/"))).toContainEqual({ text: "+new", color: "success" });
   rmSync(join(dir, "b.txt"));
   expect((await readDiff(dir, await file("b.txt"))).length).toBeGreaterThan(1);
+});
+
+test("pathspec switches of the shell neither break the diff nor make a name a pattern", async () => {
+  fake = createFake();
+  const git = repository(fake.home);
+  writeFileSync(join(fake.home, "a*"), "1\n");
+  writeFileSync(join(fake.home, "ab"), "x\n");
+  // Where the file system takes both for one name there is no second file to mix up.
+  const cased = !existsSync(join(fake.home, "Ab"));
+  if (cased) writeFileSync(join(fake.home, "Ab"), "y\n");
+  git("add", ".");
+  git("commit", "-qm", "first");
+  writeFileSync(join(fake.home, "a*"), "2\n");
+  writeFileSync(join(fake.home, "ab"), "changed\n");
+  if (cased) writeFileSync(join(fake.home, "Ab"), "too\n");
+  for (const name of ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"]) {
+    process.env[name] = "1";
+    try {
+      const state = (await readState(fake.home))!;
+      expect(state.files.map(({ path }) => path).sort()).toEqual([...(cased ? ["Ab"] : []), "a*", "ab"]);
+      const rows = await readDiff(fake.home, state.files.find(({ path }) => path === "a*")!);
+      expect(rows.filter(({ color }) => color === "success" || color === "error").map(({ text }) => text)).toEqual(["-1", "+2"]);
+      const lower = await readDiff(fake.home, state.files.find(({ path }) => path === "ab")!);
+      expect(lower.filter(({ color }) => color === "success").map(({ text }) => text)).toEqual(["+changed"]);
+    } finally {
+      delete process.env[name];
+    }
+  }
+});
+
+test("before the first commit only a file in the index is shown as new", async () => {
+  fake = createFake();
+  repository(fake.home);
+  writeFileSync(join(fake.home, "a"), "1\n");
+  expect(await readDiff(fake.home, { state: " M", path: "a", from: undefined })).toEqual([{ text: "git could not show this change", color: "error" }]);
+  expect(await readDiff(fake.home, { state: "A ", path: "a", from: undefined })).toContainEqual({ text: "+1", color: "success" });
 });
 
 test("programs named in the settings of a repository are not started", async () => {

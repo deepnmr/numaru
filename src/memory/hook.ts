@@ -6,10 +6,28 @@ export const preCommit = `#!/bin/sh
 # Written by numaru; restored by "/memfs repair".
 bad=$(mktemp "\${TMPDIR:-/tmp}/numaru.XXXXXX") || exit 1
 trap 'rm -f "$bad"' EXIT
-git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r path; do
+# Git puts quotes around a name with a quote, a backslash or a control character, so every list below would be wrong.
+git diff --cached --name-only | grep '^"' | while IFS= read -r path; do
+  echo "  $path: memory file names cannot hold quotes, backslashes or control characters; rename it" >> "$bad"
+done
+git diff --cached --raw --no-renames --diff-filter=ACMT | while read -r _ mode _ _ _ path; do
+  case "$mode" in
+    100644|100755) ;;
+    *) echo "  $path: a memory file must be a plain file, not a link or a submodule" >> "$bad" ;;
+  esac
+done
+git diff --cached --name-only --diff-filter=ACMR | grep -v '^"' | while IFS= read -r path; do
   case "$path" in
     skills/*/*) ;;
     skills/*.md) echo "  $path: a skill is a folder, use skills/<name>/SKILL.md" >> "$bad" ;;
+  esac
+  case "$path" in
+    *.md)
+      if [ "$(git show ":$path" | sed -n '1p')" = "---" ]; then
+        git show ":$path" | sed -n '2,/^---$/p' | sed -n 's/^\\([A-Za-z0-9_-]*\\):.*/\\1/p' | sort | uniq -d | while IFS= read -r key; do
+          echo "  $path: the front matter has the key $key more than once; keep one" >> "$bad"
+        done
+      fi ;;
   esac
   case "$path" in
     system/*.md|reference/*.md|people/*.md|skills/*/SKILL.md) ;;

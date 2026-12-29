@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -46,3 +46,35 @@ for (const mode of ["patch", "branch"] as const)
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+test("a patch merge names the submodule changes it cannot carry and the folder that keeps them", () => {
+  const root = mkdtempSync(join(tmpdir(), "numaru-merge-"));
+  const state = mkdtempSync(join(tmpdir(), "numaru-state-"));
+  const local = ["-c", "protocol.file.allow=always"];
+  try {
+    const sub = join(root, "sub-origin");
+    const main = join(root, "main");
+    for (const path of [sub, main]) {
+      mkdirSync(path);
+      initRepo(path);
+    }
+    git(main, [...local, "submodule", "add", "-q", sub, "lib"]);
+    git(main, ["commit", "-qm", "lib"]);
+    const worktree = createWorktree(main, state, "submodule");
+    git(worktree.path, [...local, "submodule", "update", "-q", "--init"]);
+    writeFileSync(join(worktree.path, "lib", "file.txt"), "inside\n");
+    git(join(worktree.path, "lib"), ["-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qam", "inside"]);
+    writeFileSync(join(worktree.path, "file.txt"), "child\n");
+    const result = mergeWorktree(main, worktree, "patch");
+    expect(readFileSync(join(main, "file.txt"), "utf8")).toBe("child\n");
+    expect(git(main, ["status", "--porcelain"])).toBe(" M file.txt\n");
+    expect(result.omittedSubmodules).toEqual(["lib"]);
+    expect(result.retainedDir).toBe(worktree.path);
+    expect(result.text).toContain("lib");
+    expect(result.text).toContain(worktree.path);
+    expect(readFileSync(join(worktree.path, "lib", "file.txt"), "utf8")).toBe("inside\n");
+  } finally {
+    rmSync(state, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});

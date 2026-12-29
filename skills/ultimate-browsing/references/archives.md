@@ -21,12 +21,15 @@ How to report each:
 - `snapshot`: always with its date, for example "as archived on 2026-05-03"; never as the page as it is now.
 - `proxy`: never as the only source.
 
+Hosts that are not public (this computer, private networks, names without a dot) are never named to a service.
+
 Safety of the entries: a `proxy` runs only with `--allow-proxy` and never receives cookies or an `Authorization` header.
 `enabled_env` keeps an entry off until that environment variable exists; `auth_env` sends the variable's value as a bearer
 token, to archives and readers only.
 
 Every copy is checked against the target before it counts. It fails when it is shorter than `min_body_bytes`, has status
-400 or higher, is a search page posing as a cache, or is a short page that only forwards the reader to the blocked origin.
+400 or higher, was answered under another address than `snapshot_url` allows (archive.today sends a copy only after a
+redirect; without one the page is a CAPTCHA or "no results"), is a search page posing as a cache, or is a short page that only forwards the reader to the blocked origin.
 
 ## The services, best first
 

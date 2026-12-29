@@ -1,6 +1,6 @@
 // Finds the session somebody means: by its id, by its exact name, or for a handoff by a name that is only close.
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { fail, type Failure } from "./errors.ts";
 
 export interface Place {
@@ -31,13 +31,44 @@ const real = (path: string): string => {
     return path;
   }
 };
-/** The checkout a folder belongs to, or the folder itself. Every linked worktree counts as a workspace of its own. */
-export function workspaceOf(cwd: string): string {
+/** A `.git` folder, or the `.git` file of a linked worktree. One whose folder is gone, as a pruned worktree leaves it, is dead. */
+function gitEntry(dir: string): "live" | "dead" | undefined {
+  const entry = join(dir, ".git");
+  try {
+    if (statSync(entry).isDirectory()) return "live";
+    const target = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(entry, "utf8"))?.[1];
+    return target !== undefined && existsSync(resolvePath(dir, target)) ? "live" : "dead";
+  } catch {
+    return existsSync(entry) ? "dead" : undefined;
+  }
+}
+function checkoutOf(cwd: string): string {
   const start = real(cwd);
   for (let dir = start; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return start;
+    const entry = gitEntry(dir);
+    if (entry === "live") return dir;
+    // git stops there too and knows no checkout for anything below.
+    if (entry === "dead" || dirname(dir) === dir) return start;
   }
+}
+// A list of sessions asks this for every folder they work in.
+const rootLifeMs = 60_000;
+const mostRoots = 1024;
+const roots = new Map<string, { root: string; at: number }>();
+/** The checkout a folder belongs to, or the folder itself. Every linked worktree counts as a workspace of its own. */
+export function workspaceOf(cwd: string): string {
+  const now = Date.now();
+  const known = roots.get(cwd);
+  roots.delete(cwd);
+  if (!existsSync(cwd)) return checkoutOf(cwd);
+  if (known && now - known.at < rootLifeMs) {
+    roots.set(cwd, known);
+    return known.root;
+  }
+  const root = checkoutOf(cwd);
+  roots.set(cwd, { root, at: now });
+  if (roots.size > mostRoots) roots.delete(roots.keys().next().value!);
+  return root;
 }
 /** The spellings under which the engine may have filed sessions of this workspace. */
 export const workspaceFolders = (cwd: string): string[] => [...new Set([cwd, real(cwd), workspaceOf(cwd)])];

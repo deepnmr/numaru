@@ -93,3 +93,19 @@ test("the repository is left as it was, and without one there is no mark", async
   made.push(plain);
   expect(await projectMark(plain)).toBeUndefined();
 });
+
+test("pathspec switches of the shell change neither whether there is a mark nor what it is", async () => {
+  const { dir, put } = repository();
+  put("a.txt", "one");
+  put(".numaru/state.json", "{}");
+  const plain = await projectMark(dir);
+  expect(plain).toMatch(/^[0-9a-f]{40,64}$/);
+  for (const name of ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"]) {
+    process.env[name] = "1";
+    try {
+      expect(await projectMark(dir)).toBe(plain);
+    } finally {
+      delete process.env[name];
+    }
+  }
+});

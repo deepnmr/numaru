@@ -216,3 +216,88 @@ export function planQueries(prompts: readonly string[], toolTexts: readonly stri
   }
   return [...new Set([...singles, ...fromTools, ...phrases])].slice(0, toolTexts.length > 0 ? 6 : 4);
 }
+
+const excerptChars = 200;
+/** Lower case with the same UTF-16 length, so that a place found in it is the same place in the text. */
+function foldCase(text: string): string {
+  const lower = text.toLowerCase();
+  if (lower.length === text.length) return lower;
+  let folded = "";
+  for (const char of text) {
+    const one = char.toLowerCase();
+    folded += one.length === char.length ? one : char;
+  }
+  return folded;
+}
+const surrogate = (code: number, low: boolean) => code >= (low ? 0xdc00 : 0xd800) && code <= (low ? 0xdfff : 0xdbff);
+/** Never cuts a character made of two UTF-16 units in half. */
+function cut(text: string, start: number, end: number): string {
+  let from = start;
+  let to = Math.min(end, text.length);
+  if (from > 0 && from < to && surrogate(text.charCodeAt(from), true) && surrogate(text.charCodeAt(from - 1), false)) from++;
+  if (to > from && to < text.length && surrogate(text.charCodeAt(to - 1), false) && surrogate(text.charCodeAt(to), true)) to--;
+  return text.slice(from, to).trim();
+}
+
+/**
+ * At most 200 characters of a body around the words that found it. The window starts around the first match, unless
+ * a later one holds more of the words whole; then it begins at the first word of the tightest such passage. A list of
+ * fallback words counts only when no word of the lists before it occurs.
+ */
+export function excerpt(body: string, ...lists: readonly (readonly string[])[]): string {
+  const text = body.replace(/\s+/g, " ").trim();
+  const low = foldCase(text);
+  let words: { needle: string; first: number }[] = [];
+  for (const list of lists) {
+    words = [...new Set(list.map((word) => foldCase(word.replace(/\s+/g, " ").trim())).filter(Boolean))]
+      .map((needle) => ({ needle, first: low.indexOf(needle) }))
+      .filter(({ first }) => first >= 0);
+    if (words.length > 0) break;
+  }
+  if (words.length === 0) return cut(text, 0, excerptChars);
+  const lead = words.reduce((a, b) => (b.first < a.first ? b : a));
+  const end = Math.min(text.length, Math.max(0, lead.first - Math.floor((excerptChars - lead.needle.length) / 2)) + excerptChars);
+  const start = Math.max(0, end - excerptChars);
+  /** How many words lie whole in the window that starts at `from`, given where each occurs next, and where they lie. */
+  const held = (from: number, places: readonly number[]) => {
+    let count = 0;
+    let first = Infinity;
+    let last = -1;
+    words.forEach(({ needle }, i) => {
+      const at = places[i]!;
+      if (at < from || at + needle.length > from + excerptChars) return;
+      count++;
+      first = Math.min(first, at);
+      last = Math.max(last, at + needle.length);
+    });
+    return { count, first, span: last - first };
+  };
+  const base = held(start, words.map(({ needle }) => low.indexOf(needle, start)));
+  if (base.count === words.length) return cut(text, start, end);
+  let best: ReturnType<typeof held> | undefined;
+  const better = (found: ReturnType<typeof held>) =>
+    found.count > base.count && (!best || found.count > best.count || (found.count === best.count && (found.span < best.span || (found.span === best.span && found.first < best.first))));
+  // One place per word, moved forward together: the cost stays the length of the body times the number of words.
+  const next = words.map(({ first }) => first);
+  const lastStart = Math.max(0, text.length - excerptChars);
+  for (;;) {
+    const at = Math.min(...next.filter((place) => place >= 0));
+    if (!Number.isFinite(at) || at > lastStart) break;
+    const found = held(at, next);
+    if (better(found)) best = found;
+    words.forEach(({ needle }, i) => {
+      if (next[i] === at) next[i] = low.indexOf(needle, at + 1);
+    });
+  }
+  if (lastStart > 0) {
+    const tail = held(lastStart, words.map(({ needle }) => low.indexOf(needle, lastStart)));
+    if (better(tail)) best = tail;
+  }
+  return best ? cut(text, best.first, best.first + excerptChars) : cut(text, start, end);
+}
+
+/** The words an excerpt looks for: those of the queries as written, else their pieces, else single Chinese characters. */
+export function excerptWords(queries: readonly string[]): string[][] {
+  const pieces = queries.map((query) => split(query));
+  return [queries.flatMap(parse), [...new Set(pieces.flatMap(({ units }) => units.filter((unit) => [...unit].length > 1)))], [...new Set(pieces.flatMap(({ extra }) => extra))]];
+}

@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { audit, dreamRefusal, pack, rankConversations, readUsage, UsageCounter } from "../../src/memory/dream.ts";
 import { sandboxed } from "../../src/memory/jobs.ts";
@@ -242,6 +244,7 @@ test("a dream needs time, material and permission; asked for, it always runs", a
   expect(job!.task).toContain("Change only this file: reference/plan.md");
   expect(job!.task).toContain("about tests");
   for (const name of ["SYSTEM_TOKENS_PATH", "MEMORY_USAGE_PATH", "SKILLS_USAGE_PATH", "DREAM_STATE_PATH", "DREAM_POLICY_PATH", "AUDIT_PATH"]) expect(JSON.parse(readFileSync(job!.env[name]!, "utf8"))).toBeDefined();
+  expect([...job!.inputs].sort()).toEqual(Object.entries(job!.env).filter(([name]) => name.endsWith("_PATH")).map(([, path]) => path).sort());
   expect([job!.env.SYSTEM_TOKEN_BUDGET, job!.env.SYSTEM_TOKEN_TARGET]).toEqual(["30000", "24000"]);
 });
 
@@ -322,6 +325,53 @@ test("the sandbox names what may be written, and is refused or left out when it 
   expect(sandboxed("off", inner, { writable: [], hidden: [] })).toEqual({ command: "/bin/echo", args: ["a"] });
   expect(sandboxed("auto", inner, { writable: [], hidden: [] }, "win32").missing).toContain("win32");
   expect(() => sandboxed("required", inner, { writable: [], hidden: [] }, "win32")).toThrow("No sandbox");
+});
+
+/** A moved agent folder holds the memory: the job's own folders lie inside it, beside the parent repository and another project. */
+function movedAgentFolder() {
+  const agent = mkdtempSync(join(realpathSync(tmpdir()), "agent-"));
+  const agents = join(agent, "memory", "agents");
+  const run = join(agents, "mine", "runtime", "reflection", "runs", "run-1");
+  const paths = {
+    agent,
+    worktree: join(agents, "mine", "runtime", "worktrees", "w"),
+    tmp: join(run, "tmp"),
+    session: join(run, "session"),
+    parent: join(agents, "mine", "repo", ".git"),
+    other: join(agents, "other", "repo"),
+  };
+  for (const dir of [paths.worktree, paths.tmp, paths.session, paths.parent, paths.other]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(paths.other, "x.md"), "of another project");
+  const limits = { writable: [paths.worktree, paths.tmp, agent, paths.session], hidden: [join(agents, "other")], fixed: [join(agent, "engine.json"), join(agent, "memory")] };
+  return { paths, limits };
+}
+
+test("with the memory inside the agent folder, the sandbox still hides other projects and keeps the parent repository read-only", () => {
+  if (process.platform !== "linux") return;
+  const { paths, limits } = movedAgentFolder();
+  const tries = [`cat ${paths.other}/x.md`, `: > ${paths.parent}/probe`, `: > ${paths.worktree}/a`, `: > ${paths.tmp}/m`, `: > ${paths.session}/s`, `: > ${paths.agent}/auth.json`];
+  const script = tries.map((line, i) => `(${line}) 2>/dev/null && echo ${i}`).join("; ");
+  const wrapped = sandboxed("required", { command: "/bin/sh", args: ["-c", script], cwd: paths.worktree }, limits);
+  const done = spawnSync(wrapped.command, wrapped.args, { encoding: "utf8" });
+  expect(done.stdout.trim().split("\n")).toEqual(["2", "3", "4", "5"]);
+});
+
+test("the macOS profile lets the last rule for a path decide the same way", () => {
+  const { paths, limits } = movedAgentFolder();
+  const profile = sandboxed("required", { command: "/bin/echo", args: [], cwd: paths.worktree }, limits, "darwin", () => "/usr/bin/sandbox-exec").args[1]!;
+  const rules = profile.split("\n").flatMap((line) => {
+    const [, verdict = "", ops = ""] = /^\((allow|deny) ((?:[a-z*-]+ ?)+)/.exec(line) ?? [];
+    return verdict ? [{ allow: verdict === "allow", ops: ops.trim().split(" "), folders: [...line.matchAll(/\(subpath ("[^"]+")\)/g)].map((match) => JSON.parse(match[1]!) as string) }] : [];
+  });
+  // Seatbelt takes the last rule that matches.
+  const allowed = (op: string, path: string) =>
+    rules.findLast((rule) => (rule.ops.includes(op) || rule.ops.includes("default")) && (rule.folders.length === 0 || rule.folders.some((folder) => path.startsWith(`${folder}/`))))!.allow;
+  expect(allowed("file-read*", `${paths.other}/x.md`)).toBe(false);
+  expect(allowed("file-write*", `${paths.other}/x.md`)).toBe(false);
+  expect(allowed("file-write*", `${paths.parent}/probe`)).toBe(false);
+  expect(allowed("file-write*", `${paths.agent}/engine.json/x`)).toBe(false);
+  for (const path of [paths.worktree, paths.tmp, paths.session, paths.agent]) expect(allowed("file-write*", `${path}/a`)).toBe(true);
+  expect(allowed("file-read*", `${paths.parent}/HEAD`)).toBe(true);
 });
 
 test("the headline is the first sentence of the summary", () => {

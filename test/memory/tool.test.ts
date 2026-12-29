@@ -129,3 +129,10 @@ test("tool bounds and unknown operations return errors", async () => {
   const schema = fake.tools.get("memory")!.parameters;
   expect(schema.additionalProperties).toBe(false);
 });
+
+test("a search shows the place of the match also after letters that grow in lower case", async () => {
+  fake = createFake(memory);
+  const service = fake.shared.service<MemoryService>("memory");
+  service.save({ name: "dotted", description: "Dotted", body: `${"İ".repeat(100)} zebra here` });
+  expect(service.search("zebra")[0]!.excerpt).toContain("zebra here");
+});

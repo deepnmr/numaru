@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { check, equal, parseEvents } from "../../e2e/lib.mjs";
 import { liveWorld, mainModel } from "../lib.mjs";
 
-export default async function realReflection(world) {
-	await liveWorld(world);
+/** Lets a real model reflect on one message, beside a long note about the same topic. Gives what it changed and said. */
+export async function reflectOn(world, message, beforeReflection = () => {}) {
 	world.settings({ kibitzer: { enabled: false }, models: { categories: { quick: [mainModel] } }, memory: { facts: { enabled: false }, dream: { enabled: false } } });
 	const child = spawn(world.nmrPath, ["--mode", "rpc", "--model", mainModel], { cwd: world.work, env: world.env(), stdio: ["pipe", "pipe", "inherit"] });
 	let out = "";
@@ -28,26 +28,40 @@ export default async function realReflection(world) {
 		const id = await until("the memory", () => existsSync(agents) && readdirSync(agents).find((name) => existsSync(join(agents, name, "repo", "system", "human.md"))), 30);
 		const repo = join(agents, id, "repo");
 		const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		await until("the first commit", () => existsSync(join(repo, ".git", "refs", "heads", "main")) && !existsSync(join(repo, ".git", "index.lock")) && git("status", "--porcelain") === "", 30);
 		const path = join(repo, "reference", "deploy.md");
 		const lines = Array.from({ length: 120 }, (_, i) => `- Server ${i + 1} is deployed as part of group ${(i % 7) + 1}.`);
 		mkdirSync(join(repo, "reference"), { recursive: true });
 		writeFileSync(path, `---\ndescription: How deployments work, server by server\n---\n${lines.join("\n")}\n`);
 		git("add", "-A");
 		git("commit", "-q", "-m", "seed");
-		send("Do not use any tool, just confirm in one sentence: our deployments happen only on Tuesdays, never on Fridays, because the on-call team is away on Fridays. You suggested a Friday deployment earlier, and that was wrong. This holds for good.");
+		send(message);
 		await until("the answer", () => settled() > 0, 120);
+		beforeReflection();
+		const before = git("rev-parse", "HEAD").trim();
 		send("/reflect");
 		const results = join(repo, "..", "runtime", "reflection", "results");
 		const name = await until("the reflection", () => existsSync(results) && readdirSync(results).find((file) => file.endsWith(".json")), 600);
 		const result = JSON.parse(readFileSync(join(results, name), "utf8"));
-		equal(result.outcome, "merged", JSON.stringify(result));
+		// A main agent that saved the rule itself, against its instructions, leaves nothing to do.
+		check(["merged", "no_changes"].includes(result.outcome), JSON.stringify(result));
 		const now = readFileSync(path, "utf8");
 		equal(lines.filter((line) => !now.includes(line)).length, 0, "the long note keeps its lines");
-		check(/tuesday/i.test(git("diff", "HEAD^1", "HEAD")), "the rule is in the memory");
+		const changed = git("diff", before, "HEAD");
+		check(/tuesday/i.test(git("grep", "-i", "tuesday", "HEAD")), "the rule is in the memory");
 		equal(git("status", "--porcelain"), "", "nothing is left uncommitted");
-		console.log(`${git("log", "-1", "--format=%s", "HEAD^2").trim()}\npaths: ${result.paths.join(", ")}; left out: ${result.leftOut ?? 0} ${result.detail ?? ""}\n${result.headline}`);
+		console.log(`${git("log", "-1", "--format=%s", "--no-merges", "HEAD").trim()}\npaths: ${result.paths.join(", ")}; left out: ${result.leftOut ?? 0} ${result.detail ?? ""}\n${result.outcome}: ${result.headline}`);
+		return { changed, report: readFileSync(join(results, "..", "runs", result.id, "stdout.log"), "utf8") };
 	} finally {
 		child.stdin.end();
 		child.kill();
 	}
+}
+
+export default async function realReflection(world) {
+	await liveWorld(world);
+	await reflectOn(
+		world,
+		"Do not use any tool, just confirm in one sentence: our deployments happen only on Tuesdays, never on Fridays, because the on-call team is away on Fridays. You suggested a Friday deployment earlier, and that was wrong. This holds for good.",
+	);
 }

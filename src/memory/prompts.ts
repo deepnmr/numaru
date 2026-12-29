@@ -131,9 +131,9 @@ const jobFrame = `You work alone in the background, after the fact. Nobody can a
 # Working area
 
 - The names in capitals below ($MEMORY_DIR and so on) stand for paths; the request says which. Give the tools the full path.
-- $MEMORY_DIR is your copy of the memory. Change files only there. There is no shell and no git: you have read, grep, find, ls, edit, write, revert_file and delete_file.
+- $MEMORY_DIR is your copy of the memory. Change files only there. Besides it you can read the input files the request names, and nothing else on this computer. When the conversations give a path of the memory in another folder, open the same file under $MEMORY_DIR. When they point to any other file, keep where it is and what was said about it, not what it may contain. There is no shell and no git: you have list_files, search_files, read, edit, write, revert_file and delete_file.
 - write only makes new files. Change a file that exists with edit, take your changes to it back with revert_file, and remove it with delete_file. To move a file, write it at its new place and delete the old one.
-- $TRANSCRIPT_PATH is the input: JSON with the conversations. It may be large. Read it in parts with offset and limit, or find a place with grep; a long text stands there as a list of pieces. When it says backlog_remaining, the rest comes in a later run.
+- $TRANSCRIPT_PATH is the input: JSON with the conversations. It may be large. Read it in parts with offset and limit, or find a place with search_files; a long text stands there as a list of pieces. When it says backlog_remaining, the rest comes in a later run.
 - Leave no temporary files: everything you change under $MEMORY_DIR is kept.
 
 # How the memory is built

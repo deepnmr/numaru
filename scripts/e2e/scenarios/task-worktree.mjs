@@ -63,7 +63,7 @@ export default async function (world) {
     args: ["--session", world.sessionFiles()[0], "--approve-task-merge=true"],
   });
   check(
-    merged.code === 0 && merged.answer.includes("Merged task by patch"),
+    merged.code === 0 && merged.answer.includes("Merged task by patch") && merged.answer.includes(`The task folder stays at ${outcome.worktree.path}`),
     `${merged.code}: ${merged.stderr}; ${merged.stdout.slice(-1000)}`,
   );
   equal(

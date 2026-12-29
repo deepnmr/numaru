@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
-import { parseSkill } from "../../src/skills/index.ts";
+import { parseSkill, skills } from "../../src/skills/index.ts";
 import { ask, checkRequest, createXSearch, readAnswer, requestBody, xaiCredential, xEndpoint } from "../../src/web/x.ts";
 import { createFake, text, type Fake } from "../support/fake-api.ts";
 
@@ -98,6 +98,15 @@ test("without xAI there is no tool and no skill", async () => {
   world(() => Response.json(answer), {});
   expect(fake!.tools.size).toBe(0);
   expect(await fake!.fire("resources_discover", { cwd: "/", reason: "startup" })).toEqual([]);
+});
+
+test("a skill turned off in the settings is not offered, under its name", async () => {
+  fake = createFake(skills, createXSearch({ XAI_API_KEY: "key-1" }, async () => Response.json(answer)));
+  const offered = async () => (await fake!.fire("resources_discover", { cwd: fake!.home, reason: "startup" })).flatMap((found) => found?.skillPaths ?? []);
+  expect(await offered()).toEqual([expect.stringMatching(/x-search[/\\]SKILL\.md$/)]);
+  fake.setSettings("skills", { disabled: ["x-search"] });
+  expect(await offered()).toEqual([]);
+  expect(fake.tools.has("x_search")).toBe(true);
 });
 
 test("the stored login comes before the variable, and one that cannot be used says what to do", () => {

@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { planQueries, rank, strategyFor, type Note } from "../../src/kibitzer/rank.ts";
-import { effective, defaults } from "../../src/kibitzer/settings.ts";
-import { searchFiles } from "../../src/kibitzer/workspace.ts";
+import { excerpt, excerptWords, planQueries, rank, strategyFor, type Note } from "../../src/core/rank.ts";
 
 const note = (name: string, description: string): Note => ({ name, description, body: "" });
 const names = (notes: Note[]) => notes.map((item) => item.name);
@@ -36,26 +31,14 @@ test("queries come from telling words, tool paths before command names, and neig
   expect(planQueries(["이제 퍼블리시할 차례야"])[0]).toBe("퍼블리시할");
 });
 
-test("the project search takes patterns, honours gitignore and has a time limit", async () => {
-  const root = mkdtempSync(join(tmpdir(), "numaru-scan-"));
-  try {
-    mkdirSync(join(root, "src"));
-    writeFileSync(join(root, "src/a.ts"), "const Port = 8080;\nport");
-    writeFileSync(join(root, "ignored.txt"), "port");
-    writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
-    expect(await searchFiles(root, "port\\b", ".", true)).toContain("ignored.txt:1");
-    Bun.spawnSync(["git", "init", "-q"], { cwd: root });
-    expect(await searchFiles(root, "^const \\w+ = \\d{4}")).toBe("src/a.ts:1: const Port = 8080;");
-    expect(await searchFiles(root, "port", ".", true)).not.toContain("ignored");
-    expect(() => searchFiles(root, "(")).toThrow();
-    expect(await searchFiles(root, "port", ".", false, 0)).toContain("took too long");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a project can have its own values", () => {
-  const settings = { ...defaults, projects: { "/p": { maxItems: 1, eventCaps: { prompt: 10 } } } };
-  expect(effective(settings, "/p")).toMatchObject({ maxItems: 1, toolBudget: 8, eventCaps: { prompt: 10, assistant: 1500 } });
-  expect(effective(settings, "/q").maxItems).toBe(2);
+test("an excerpt keeps its place where lower case is longer, never splits a character, and prefers the passage with most words", () => {
+  expect(excerpt(`${"İ".repeat(100)} zebra here`, ["zebra"])).toContain("zebra here");
+  const faces = excerpt(`a${"😀".repeat(150)}`, ["a"]);
+  expect(faces.length).toBeLessThanOrEqual(200);
+  expect(faces).toBe(`a${"😀".repeat(99)}`);
+  const body = `Orchard history: ${"filler ".repeat(60)}The orchard release needs approval from the lead. ${"more ".repeat(40)}`;
+  expect(excerpt(body, ["orchard", "release", "approval"])).toStartWith("orchard release needs approval");
+  expect(excerpt("short text with zebra", ["zebra"])).toBe("short text with zebra");
+  expect(excerpt("메모리 정리 규칙: 오래된 노트", ...excerptWords(["메모리를"]))).toBe("메모리 정리 규칙: 오래된 노트");
+  expect(excerpt("x".repeat(300), ["absent"])).toHaveLength(200);
 });

@@ -125,6 +125,9 @@ else if (process.env.MODE === "cut") { console.log('[\\n{"file":"a.ts","text":"x
 test("scan, test and new pass their options to ast-grep", () => {
   fake();
   expect(run(["-q", "scan", "src", "-r", "rules/x.yml", "--report-style", "short", "-U"]).out).toBe("plain scan -r rules/x.yml --report-style short -U src\n");
+  expect(run(["-q", "scan", "--format", "github", "src"]).out).toBe("plain scan --format github src\n");
+  expect(run(["-q", "scan", "--format", "json"])).toMatchObject({ code: 1, err: expect.stringContaining("github or sarif") });
+  expect(readFileSync(join(skill, "references", "helper.md"), "utf8")).toMatch(/`--format github\\\|sarif` \(machine output: `github` prints workflow commands that GitHub Actions turns into annotations/);
   expect(run(["-q", "test", "-c", "sgconfig.yml", "-t", "tests", "--update"]).out).toBe("plain test -c sgconfig.yml -t tests -U\n");
   expect(run(["-q", "new", "rule", "no-log", "--lang", "ts", "-y"]).out).toBe("plain new rule no-log --lang ts --yes\n");
   expect(run(["new", "thing"]).code).toBe(1);

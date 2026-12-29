@@ -25,7 +25,7 @@ import type {
 } from "../services.ts";
 import { fallback } from "../models/fallback.ts";
 import { discoverAgents, readOnlyTools, renderDelegation } from "./agents.ts";
-import { onlyReads } from "./reading.ts";
+import { blockedWhileReading, changesFiles } from "./blocking.ts";
 import {
   createWorktree,
   mergeWorktree,
@@ -455,6 +455,8 @@ export function setupDelegate(api: Api, shared: Shared): void {
     send: (id, text) => {
       const task = lookup(id);
       if (!task || !live(task) || !task.child) return false;
+      // The engine drops what reaches a child that has ended, and the news of its end may still be on the way here.
+      if (!["queued", "running"].includes(task.child.state())) return false;
       task.child.steer(text);
       return true;
     },
@@ -513,21 +515,9 @@ export function setupDelegate(api: Api, shared: Shared): void {
   shared.provide("delegate", service);
   api.on("tool_call", (event) => {
     calls++;
-    if (
-      readOnlyTools.has(event.toolName) ||
-      (event.toolName === "memory" &&
-        ["read", "list", "search"].includes(String(event.input.op))) ||
-      ["task", "task_cancel", "task_send"].includes(event.toolName)
-    )
-      return;
     if (![...active].some((task) => task.readOnly)) return;
     // This hook also sees the calls of the helper itself. It is what keeps a read-only helper from changing files.
-    if (
-      event.toolName === "bash" &&
-      typeof event.input.command === "string" &&
-      onlyReads(event.input.command)
-    )
-      return;
+    if (!changesFiles(event.toolName, event.input)) return;
     return {
       block: true,
       reason: `A read-only helper is running. If you are that helper, go on with reading commands. If you started it: Wait for it to finish or cancel it with task_cancel before changing files or running other commands. ${readingRules}`,
@@ -566,7 +556,7 @@ export function setupDelegate(api: Api, shared: Shared): void {
   api.registerTool({
     name: "task",
     description:
-      "Delegate independent tasks; results follow request order. Read-only helpers run together; workers wait until they finish, and parent write/edit/bash calls are blocked until you wait or cancel the helpers with task_cancel.",
+      `Delegate independent tasks; results follow request order. Read-only helpers run together and workers wait until they finish. While a read-only helper runs, these are blocked until you wait or cancel it with task_cancel: ${blockedWhileReading}. Reading, todo, ask, evidence, goals, threads and tool_search go on.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -726,7 +716,11 @@ export function setupDelegate(api: Api, shared: Shared): void {
           const task = lookup(id);
           if (task) task.record.worktree = undefined;
           persist(record);
-          return textResult(result);
+          return textResult(result.text, {
+            mode: args.mode,
+            retained_dir: result.retainedDir,
+            ...(result.omittedSubmodules ? { omitted_submodules: result.omittedSubmodules } : {}),
+          });
         } catch (error) {
           return textResult(
             error instanceof Error ? error.message : String(error),

@@ -8,13 +8,18 @@ const timeoutMs = 10_000;
 /** State and proof of the runs themselves lie in the project and change all the time. */
 const ownFolders = ["**/.numaru/**", "**/.omo/**"];
 
-function git(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
+/** Switches of the shell that would read the patterns below another way, or turn them off. */
+const pathspecSwitches = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
+
+function git(cwd: string, args: readonly string[], more: Record<string, string> = {}): Promise<string> {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...more };
+  for (const name of pathspecSwitches) delete env[name];
   return new Promise((done, fail) => {
     execFile(
       "git",
       // Settings of a repository can name programs; none of them is started for a look at its state.
       ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.compression=0", ...args],
-      { cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env } },
+      { cwd, timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: "utf8", env },
       (error, stdout) => (error ? fail(error) : done(stdout.trimEnd())),
     );
   });

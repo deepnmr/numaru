@@ -48,13 +48,15 @@ export function readChecklist(markdown: string): Checklist {
   let structured = false;
   let fence: string | undefined;
   for (const line of markdown.split(/\r?\n/)) {
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence !== undefined) {
+      // A closing fence carries nothing after its marks; "```js" inside a fence is text.
+      const mark = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
       if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = undefined;
       continue;
     }
-    if (mark) {
-      fence = mark;
+    const opening = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (opening && !(opening[1]![0] === "`" && opening[2]!.includes("`"))) {
+      fence = opening[1];
       continue;
     }
     if (/^#{1,2}(?:\s|$)/.test(line)) {

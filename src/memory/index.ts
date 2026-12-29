@@ -4,12 +4,13 @@ import { existsSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { textResult, type Context, type FeatureModule, type ModelRef } from "../contract.ts";
 import { workerRole } from "../core/launch.ts";
+import { planQueries, rank } from "../core/rank.ts";
 import { isRecord } from "../core/private-files.ts";
 import type { MemoryHealthService, MemoryStateService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
 import { registerCommands } from "./commands.ts";
 import { changeLine, changesSince, compile, isNote, sessionTrailer, softPressure, soulEdit, soulPaths, touchesSoul, type Limits } from "./compile.ts";
 import { dreamRefusal, pack, rankConversations, UsageCounter } from "./dream.ts";
-import { editOps, planEdit, separateArguments } from "./edit.ts";
+import { editOps, planEdit, separateArguments, Unchanged } from "./edit.ts";
 import { extractFacts, FactsQueue } from "./facts.ts";
 import { MemoryError, shortSha } from "./files.ts";
 import { runFacts, runTidy, type RunFacts, type RunTidy } from "./jobs.ts";
@@ -184,8 +185,8 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         }
         if (moved) save();
         if (recall && prompt?.trim()) {
-          const found = service.search(prompt.slice(0, 1000), 3);
-          if (found.length > 0) lines.push("Possibly relevant to this request:", ...found.map(({ note }) => nameLine(note)));
+          const found = rank(service.documents(), planQueries([prompt.slice(0, 8000)]), 3);
+          if (found.length > 0) lines.push("Possibly relevant to this request:", ...found.map(nameLine));
         }
         return lines.length === 0 ? "" : ["<memory_notice>", ...lines, "</memory_notice>"].join("\n");
       }
@@ -568,7 +569,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
               }
               return textResult(JSON.stringify(result), result);
             } catch (error) {
-              return textResult(error instanceof Error ? error.message : String(error), undefined, true);
+              return textResult(error instanceof Error ? error.message : String(error), undefined, !(error instanceof Unchanged));
             }
           },
         });

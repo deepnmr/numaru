@@ -244,6 +244,7 @@ export function createXSearch(env: Env = process.env, fetcher: Fetch = (url, ini
       });
       // Offered only here, so that nobody without xAI pays for its line in the list of skills.
       api.on("resources_discover", (event) => {
+        if (shared.settings<{ disabled?: string[] }>("skills").disabled?.includes("x-search")) return undefined;
         const taken = shared.hasService("skills") && shared.service<SkillsService>("skills").list(event.cwd).some((skill) => skill.name === "x-search");
         return taken ? undefined : { skillPaths: [join(api.layer.dir, "src", "web", "x-search", "SKILL.md")] };
       });

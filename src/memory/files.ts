@@ -7,6 +7,8 @@ import { holdsAssignment, holdsSecret, maskAssignments, redactSecrets } from "..
 
 /** A refusal the model or the user can act on. */
 export class MemoryError extends Error {}
+/** A file without any front matter; update_description gives it one. */
+export class NoFrontMatter extends MemoryError {}
 
 export const globalId = "global";
 const hash = (text: string, length: number) => createHash("sha256").update(text).digest("hex").slice(0, length);
@@ -132,7 +134,7 @@ const names = (source: string): string[] | undefined => {
 
 export function parseFile(text: string): MemoryFile {
   const match = headerPattern.exec(text);
-  if (!match) throw new MemoryError("The file has no front matter with a description.");
+  if (!match) throw new NoFrontMatter("The file has no front matter. Give it one with update_description, then change it.");
   const header: Header = { description: "", extra: {} };
   for (const line of match[1]!.split(/\r?\n/)) {
     const field = linePattern.exec(line);
@@ -147,7 +149,7 @@ export function parseFile(text: string): MemoryFile {
       header.aliases = list;
     } else if (key !== "limit") header.extra[key] = raw;
   }
-  if (!header.description.trim()) throw new MemoryError("The front matter has no description.");
+  if (!header.description.trim()) throw new MemoryError("The front matter has no description. If the file has none and its text begins with a --- line, that line was read as a header: move it below one.");
   return { header, body: match[2] ?? "" };
 }
 

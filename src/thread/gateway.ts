@@ -9,7 +9,7 @@ import { Refused, request, type Address, type Info } from "./endpoint.ts";
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
-import { enqueue, fateOf, once, settleSend, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
+import { enqueue, fateOf, once, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
 import { createRelay, type HandOver } from "./relay.ts";
 import { findSaved, findSavedByStart, readFacts, readTranscript, type Part, type ReadOptions, type Saved } from "./sessions.ts";
 
@@ -92,6 +92,7 @@ export interface ReadInput extends Target, ReadOptions {
 export interface Waited {
   /** settled: it has nothing more to do, or asks its user something. ended: it was closed. */
   outcome: "settled" | "timeout" | "cancelled" | "ended" | "not_waited";
+  /** A state of the session, or why an idle one does not count as done: user_is_writing, message_waiting. */
   status: string;
   waited_ms: number;
   /** The turn that ended. Absent when none was seen. */
@@ -205,12 +206,15 @@ export function createGateway({ agentDir, store, caller }: { agentDir: string; s
         resting = undefined;
       } else {
         status = info.phase;
+        // What the caller sent is not taken while the user writes, or before the session gets to it.
+        if (status === "idle" && info.user_is_writing) status = "user_is_writing";
+        else if (status === "idle" && (await undelivered(store, entry.thread_id, caller().principal))) status = "message_waiting";
         if (status === "idle" || status === "waiting_question") {
           resting ??= now;
           if (now - resting >= (turn === undefined && status === "idle" ? limits.waitQuietMs : limits.waitLookMs)) return ending("settled");
         } else {
           resting = undefined;
-          turn = info.turn_id;
+          if (info.phase !== "idle") turn = info.turn_id;
         }
       }
       if (now - from >= ms) return ending("timeout");

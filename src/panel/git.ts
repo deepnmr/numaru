@@ -21,13 +21,24 @@ export interface GitState {
   files: ChangedFile[];
 }
 
+/**
+ * Git refuses `--literal-pathspecs` beside any of these switches of the shell. The panel names only paths that git
+ * itself reported, so it drops them and matches every path literally.
+ */
+const pathspecSwitches = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
+function environment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+  for (const name of pathspecSwitches) delete env[name];
+  return env;
+}
+
 function git(cwd: string, args: readonly string[]): Promise<{ code: number; text: string } | undefined> {
   return new Promise((done) => {
     execFile(
       "git",
       // Settings of a repository can name programs; none of them is started for a look at its state.
       ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", ...args],
-      { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } },
+      { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8", env: environment() },
       (error, stdout) => {
         const code = error ? error.code : 0;
         done(typeof code === "number" ? { code, text: stdout } : undefined);
@@ -114,8 +125,8 @@ export async function readDiff(root: string, file: ChangedFile): Promise<Row[]> 
         ? await added(file.path)
         : // Without the old path a rename would look like a new file.
           await git(root, ["diff", ...plain, "HEAD", "-M", "--", ...(file.from ? [file.from] : []), file.path]);
-    // There is no HEAD before the first commit.
-    if (result?.code === 128 && result.text === "") result = await added(file.path);
+    // There is no HEAD before the first commit; only a file in the index can be new then.
+    if (result?.code === 128 && result.text === "" && file.state[0] !== " ") result = await added(file.path);
     if (result === undefined || result.code > 1) return [{ text: "git could not show this change", color: "error" }];
     rows = rowsOf(result.text);
   }

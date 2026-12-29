@@ -25,12 +25,19 @@
 // working folder and never from this script's folder, so the script works from any skill install.
 // TypeScript 7 is used through its API (`typescript/unstable/async` + `/unstable/ast`, or the stable
 // `typescript/async` + `/ast` subpaths of later 7.x); TypeScript 5 and 6 through `ts.createSourceFile`.
+// With TypeScript 7 the script starts the compiler itself, on a socket and with pipes of its own, so a compiler
+// that stays alive after the run cannot keep the caller waiting; without the helpers for that (or with a TMPDIR
+// too long for a socket) the API client starts it as before.
 //
 // Exit status: 0 clean, 1 findings, 2 for usage problems (no arguments, a missing path, no TypeScript
 // file found, or no `typescript` package in the caller project).
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { extname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { sizeProblem } from "./file-size.mjs";
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts"]);
@@ -57,33 +64,99 @@ function loadCompiler() {
 	for (const prefix of ["typescript/unstable/", "typescript/"]) {
 		const api = attempt(() => fromCaller(`${prefix}async`));
 		const ast = attempt(() => fromCaller(`${prefix}ast`));
-		if (typeof api?.API === "function" && typeof ast?.isAsExpression === "function") return { ts: ast, parse: (files) => parseWithApi(api, files) };
+		if (typeof api?.API === "function" && typeof ast?.isAsExpression === "function") return { ts: ast, parse: (files) => parseWithApi(api, files, fromCaller) };
 	}
 	const classic = attempt(() => fromCaller("typescript"));
 	if (typeof classic?.createSourceFile === "function") return { ts: classic, parse: async (files) => parseClassic(classic, files) };
 	return fail(`error: the "typescript" package cannot be loaded from the caller project (${process.cwd()}). Add it to that project (for example \`bun add -d typescript\`) and run again.`);
 }
 
-async function parseWithApi(api, files) {
-	const compiler = new api.API({ cwd: process.cwd() });
+/** How the caller's TypeScript starts its compiler, read from its own helpers; undefined for a version without them. */
+async function launchOf(fromCaller) {
 	try {
-		// 7.0 opens files through updateSnapshot(params); later 7.x through createSnapshot(params).
-		const snapshot = typeof compiler.createSnapshot === "function" ? await compiler.createSnapshot({ openFiles: [...files] }) : await compiler.updateSnapshot({ openFiles: [...files] });
-		try {
-			const pairs = await Promise.all(
-				files.map(async (file) => {
-					const project = await snapshot.getDefaultProjectForFile(file);
-					const tree = await project?.program.getSourceFile(file);
-					if (tree === undefined) throw new Error(`TypeScript returned no syntax tree for ${file}`);
-					return [file, tree];
-				}),
-			);
-			return new Map(pairs);
-		} finally {
-			await snapshot.dispose();
+		const home = dirname(fromCaller.resolve("typescript/package.json"));
+		const load = (file) => import(pathToFileURL(join(home, "dist", "api", file)).href);
+		const [{ getDefaultExePath }, { getAPIProcessArgs }] = await Promise.all([load("nodeProcess.js"), load("options.js")]);
+		const executable = getDefaultExePath();
+		const args = getAPIProcessArgs({ cwd: process.cwd() }, true);
+		if (typeof executable === "string" && Array.isArray(args) && args.every((arg) => typeof arg === "string")) return { executable, args };
+		return undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+// macOS allows 104 bytes for a socket path, the closing NUL included.
+const SOCKET_LIMIT = 103;
+function pipeFor() {
+	if (process.platform === "win32") {
+		const name = `\\\\.\\pipe\\numaru-ts-${process.pid}-${randomBytes(6).toString("hex")}`;
+		return { argument: name, path: name, cleanup: () => {} };
+	}
+	const folder = join(tmpdir(), `nts-${randomBytes(4).toString("hex")}`);
+	// The compiler makes the folder it is given and its socket inside.
+	if (Buffer.byteLength(join(folder, "s", "socket")) > SOCKET_LIMIT) return undefined;
+	mkdirSync(folder, { mode: 0o700 });
+	return { argument: join(folder, "s"), path: join(folder, "s", "socket"), cleanup: () => rmSync(folder, { recursive: true, force: true }) };
+}
+
+async function startCompiler({ executable, args }, pipe) {
+	// Pipes of its own: a compiler that outlives this script must not hold the caller's stdout or stderr open,
+	// or whoever reads them to the end waits for it.
+	const child = spawn(executable, [...args, "--pipe", pipe.argument], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+	child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+	await new Promise((done, failed) => {
+		child.once("spawn", done);
+		child.once("error", (error) => failed(new Error(`cannot start the TypeScript compiler: ${error.message}`)));
+	});
+	child.unref();
+	child.stderr.unref();
+	return child;
+}
+
+async function parseWithApi(api, files, fromCaller) {
+	const launch = await launchOf(fromCaller);
+	const pipe = launch && pipeFor();
+	if (!pipe) return readTrees(new api.API({ cwd: process.cwd() }), files, () => false);
+	try {
+		const child = await startCompiler(launch, pipe);
+		return await readTrees(new api.API({ pipe: pipe.path }), files, () => child.exitCode === null && child.signalCode === null);
+	} finally {
+		pipe.cleanup();
+	}
+}
+
+/** Parses through a compiler API; `starting()` says whether a refused socket may only mean the compiler has not opened it yet. */
+async function readTrees(compiler, files, starting) {
+	try {
+		for (;;) {
+			try {
+				return await treesOf(compiler, files);
+			} catch (error) {
+				if (!(error instanceof Error && error.message.startsWith("Socket error: connect ") && starting())) throw error;
+				await new Promise((done) => setTimeout(done, 10));
+			}
 		}
 	} finally {
 		await compiler.close();
+	}
+}
+
+async function treesOf(compiler, files) {
+	// 7.0 opens files through updateSnapshot(params); later 7.x through createSnapshot(params).
+	const snapshot = typeof compiler.createSnapshot === "function" ? await compiler.createSnapshot({ openFiles: [...files] }) : await compiler.updateSnapshot({ openFiles: [...files] });
+	try {
+		const pairs = await Promise.all(
+			files.map(async (file) => {
+				const project = await snapshot.getDefaultProjectForFile(file);
+				const tree = await project?.program.getSourceFile(file);
+				if (tree === undefined) throw new Error(`TypeScript returned no syntax tree for ${file}`);
+				return [file, tree];
+			}),
+		);
+		return new Map(pairs);
+	} finally {
+		await snapshot.dispose();
 	}
 }
 

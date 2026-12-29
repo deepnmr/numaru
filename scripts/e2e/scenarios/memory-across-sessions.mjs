@@ -10,7 +10,8 @@ export default async function memoryAcrossSessions(world) {
 	const firstSessions = world.sessionFiles();
 	check(firstSessions.length === 1, "first process created one session");
 	const offset = world.modelLog().length;
-	world.script([{ match: "recall", toolCalls: [{ name: "memory", arguments: { op: "search", query: marker } }] }]);
+	// The request ends with the hidden notice of the memory, which names the note that matches "decision".
+	world.script([{ match: "Possibly relevant to this request:\norbit-note - Orbit decisions", toolCalls: [{ name: "memory", arguments: { op: "search", query: marker } }] }]);
 	const second = await world.ask("recall the decision");
 	check(second.code === 0, second.stderr);
 	check(second.pid !== first.pid, "new process");

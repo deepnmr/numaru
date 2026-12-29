@@ -1,6 +1,6 @@
 // The words exchanged with the resident, and the rule for a hint it may pass on.
 import { escape } from "./events.ts";
-import type { Note } from "./rank.ts";
+import type { Note } from "../core/rank.ts";
 
 export interface Nudge {
   name: string;
@@ -45,7 +45,7 @@ export function envelope(input: {
     input.events,
     ...input.notes.map(
       (note) =>
-        `<note name="${escape(note.name)}">${escape(note.description)}\n${escape(note.body.slice(0, 600))}${note.body.length > 600 ? "…" : ""}</note>`,
+        `<note name="${escape(note.name)}">${escape(note.description)}\n${escape(note.body)}</note>`,
     ),
     "</envelope>",
   ].join("\n");
