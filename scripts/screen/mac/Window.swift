@@ -22,8 +22,11 @@ func send(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").u
 final class Board: NSView {
   let status = NSTextField(labelWithString: "Idle")
   override func scrollWheel(with event: NSEvent) {
-    status.stringValue = "Scrolled " + String(Double(event.scrollingDeltaY))
-    send("scrolled")
+    // The system's own signs: a view moves down for a negative y and right for a negative x.
+    let turn = [event.scrollingDeltaX, event.scrollingDeltaY].map { String(Int($0)) }
+    let spot = convert(event.locationInWindow, from: nil)
+    status.stringValue = "Scrolled " + turn.joined(separator: " ")
+    send("scrolled " + (turn + [spot.x, spot.y].map { String(Int($0)) }).joined(separator: " "))
   }
   override func mouseDown(with event: NSEvent) { send("down") }
   override func mouseDragged(with event: NSEvent) { status.stringValue = "Dragging" }

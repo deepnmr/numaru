@@ -16,7 +16,8 @@ description: "Works in a real browser: ego lite where the user is signed in, or 
 | A host that answers with 403 or a WAF page, a platform with its own reader, an archived copy | neither of them | the `ultimate-browsing` skill |
 
 Prefer the attached engine: only it has the user's sessions, and only there can the user step in at once. Do not quietly
-switch engines. When the attached one is unavailable, run the doctor and pass the user the one step that is theirs.
+switch engines. When the attached one is unavailable, run the doctor, do the
+steps that are yours, and pass the user the one that is theirs.
 
 ## What the session allows
 
@@ -40,7 +41,7 @@ security wall, so do not probe them.
 |---|---|
 | `ready` | ego lite answers; work |
 | `no-ego` | ego lite is missing; installing it is the user's step |
-| `ego-broken` | installed but silent; ask the user to open it |
+| `ego-broken` | installed but silent; open it yourself and run the doctor again, and only if it stays silent ask the user |
 | `attached-off` | numaru's setting allows the owned engine only |
 
 `userBrowser` names the browser where the user's logins live and how certain that is; `remedy` is the next step. Before

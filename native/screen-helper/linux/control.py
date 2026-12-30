@@ -658,14 +658,16 @@ class Control:
             if sent and error.effect == "none":
                 # A stop in mid-action leaves a part done; anything else is not known.
                 error.effect = "partial" if error.code == "Stopped" else "unknown"
-            if origin and not plan.keep_front and not self.stop.is_set():
-                self.restore(origin, window)
+            if origin and not plan.keep_front:
+                self.undo(origin, window, error)
             raise
         except at.GLib.Error:
             released = self.let_go()
             failure = Refusal("AccessibilityFailed", "The application stopped answering.",
                               "unknown" if sent else "none")
             failure.released = released
+            if origin and not plan.keep_front:
+                self.undo(origin, window, failure)
             raise failure from None
         finally:
             result["released"] = self.let_go()
@@ -697,13 +699,29 @@ class Control:
             raise failure
         return result
 
+    def left(self, window):
+        """Whether someone else took the front after this helper had brought `window` there."""
+        x = self.session.x
+        now = x.active()
+        return now != window.xid and (not now or x.pid(now) != window.app["pid"])
+
+    def undo(self, origin, window, failure):
+        """Gives the front back after a failed input. `failure` says so when that did not work."""
+        try:
+            if self.stop.is_set() or self.left(window):
+                return
+            good = self.restore(origin, window)
+        except Refusal:
+            good = False
+        if not good and not self.stop.is_set():
+            failure.reason += " (RestoreFailed: the window that was in front did not come back)"
+
     def restore(self, origin, window):
         """Puts the earlier front window and pointer back unless someone else moved on."""
         x = self.session.x
         active, pointer = origin
-        now = x.active()
-        if now != window.xid and (not now or x.pid(now) != window.app["pid"]):
-            # Someone else took the front in the meantime: their choice is left alone.
+        if self.left(window):
+            # Their choice is left alone.
             return False
         if x.pointer()[:2] != pointer:
             x.move(pointer[0], pointer[1], self.stop)

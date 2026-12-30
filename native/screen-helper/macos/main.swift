@@ -30,7 +30,7 @@ func emit(_ r: Object, data: Object? = nil, error: Denial? = nil) {
     "v": 1, "sid": text(r, "sid"), "id": r["id"] as? Int ?? 0, "ok": error == nil,
   ]
   if let error {
-    var failure: Object = ["code": error.code, "reason": error.code, "effect": error.effect]
+    var failure: Object = ["code": error.code, "reason": error.reason, "effect": error.effect]
     if text(r, "op") == "commit" && error.effect != "none" {
       failure["released"] = control.release()["released"]
     }

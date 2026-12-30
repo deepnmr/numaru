@@ -706,6 +706,25 @@ public static class DesktopChannel {
     static void SameScene(string[] before,string[] after) {
         Require(before.SequenceEqual(after),"StaleFrame");
     }
+    const int PngLimit=4194304;
+    // The part of the image as PNG, made smaller until it fits the limit.
+    static byte[] Fitted(Bitmap image,Rectangle crop,double scale,int limit,out Size size) {
+        for (;;scale*=0.75) {
+            size=new Size(Math.Max(1,(int)(crop.Width*scale)),Math.Max(1,(int)(crop.Height*scale)));
+            using (var result=new Bitmap(size.Width,size.Height))
+            using (var data=new MemoryStream()) {
+                using (var g=Graphics.FromImage(result)) g.DrawImage(image,new Rectangle(Point.Empty,size),crop,GraphicsUnit.Pixel);
+                int pixel=result.GetPixel(0,0).ToArgb();
+                bool varied=false;
+                for (int y=0;!varied && y<size.Height;y+=Math.Max(1,size.Height/100))
+                    for (int x=0;x<size.Width;x+=Math.Max(1,size.Width/100))
+                        if (result.GetPixel(x,y).ToArgb()!=pixel) { varied=true; break; }
+                Require(varied,"CaptureUnavailable");
+                result.Save(data,System.Drawing.Imaging.ImageFormat.Png);
+                if (data.Length<=limit) return data.ToArray();
+            }
+        }
+    }
     static object Capture(Map args) {
         Shape(args,"target maxPx permit","crop windows");
         string[] allowed=null;
@@ -747,15 +766,9 @@ public static class DesktopChannel {
         }
         f.area=new Rectangle(area.X+crop.X,area.Y+crop.Y,crop.Width,crop.Height);
         double scale=Math.Min(1,max/(double)Math.Max(crop.Width,crop.Height));
-        f.width=Math.Max(1,(int)(crop.Width*scale));
-        f.height=Math.Max(1,(int)(crop.Height*scale));
-        f.sx=f.width/(double)crop.Width;
-        f.sy=f.height/(double)crop.Height;
         string png;
         Ready();
-        using (var image=new Bitmap(area.Width,area.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
-        using (var result=new Bitmap(f.width,f.height))
-        using (var data=new MemoryStream()) {
+        using (var image=new Bitmap(area.Width,area.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
             using (var g=Graphics.FromImage(image)) {
                 if (f.w!=null) {
                     var dc=g.GetHdc();
@@ -769,16 +782,13 @@ public static class DesktopChannel {
                     Require(f.layout==Layout(),"StaleFrame");
                 }
             }
-            using (var g=Graphics.FromImage(result)) g.DrawImage(image,new Rectangle(0,0,f.width,f.height),crop,GraphicsUnit.Pixel);
-            int pixel=result.GetPixel(0,0).ToArgb();
-            bool varied=false;
-            for (int y=0;!varied && y<f.height;y+=Math.Max(1,f.height/100))
-                for (int x=0;x<f.width;x+=Math.Max(1,f.width/100))
-                    if (result.GetPixel(x,y).ToArgb()!=pixel) { varied=true; break; }
-            Require(varied,"CaptureUnavailable");
-            result.Save(data,System.Drawing.Imaging.ImageFormat.Png);
-            Require(data.Length<=4194304,"CaptureUnavailable");
-            png=Convert.ToBase64String(data.ToArray());
+            Size size;
+            png=Convert.ToBase64String(Fitted(image,crop,scale,PngLimit,out size));
+            // Positions in the picture count from the size it was sent in.
+            f.width=size.Width;
+            f.height=size.Height;
+            f.sx=f.width/(double)crop.Width;
+            f.sy=f.height/(double)crop.Height;
         }
         Ready();
         if (f.w!=null) f.Verify();
@@ -1160,6 +1170,38 @@ public static class DesktopChannel {
             Require(SetCursorPos(p.X,p.Y),"InputDenied");
         }
     }
+    [DllImport(User)] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
+    // Every visible top-level window, the uppermost first.
+    static List<IntPtr> Stack() {
+        var list=new List<IntPtr>();
+        EnumWindows(delegate(IntPtr h,IntPtr arg) { if (IsWindowVisible(h)) list.Add(h); return true; },Zero);
+        return list;
+    }
+    // Where the window belongs now: the last window beneath it that used to sit above it, or zero.
+    // The walk stops once it meets a window that already sat deeper earlier, so anything the person
+    // has lowered in the meantime keeps the place they gave it.
+    static IntPtr Covered(List<IntPtr> before,List<IntPtr> now,IntPtr window) {
+        int formerRank=before.IndexOf(window);
+        int nowRank=now.IndexOf(window);
+        if (formerRank<0 || nowRank<0) return Zero;
+        IntPtr under=Zero;
+        foreach (var other in now.Skip(nowRank+1)) {
+            int otherFormer=before.IndexOf(other);
+            if (otherFormer>formerRank) break;
+            if (otherFormer>=0) under=other;
+        }
+        return under;
+    }
+    // Bringing a window forward lifts it over all others, and the return leaves it right behind the
+    // front one. An order that does not come back is no failure of the input.
+    static void PutUnder(List<IntPtr> before,IntPtr window) {
+        if (GetForegroundWindow()==window) return;
+        IntPtr above=Covered(before,Stack(),window);
+        if (above==Zero) return;
+        // No size, no move, no activation, and no waiting for a window that hangs.
+        SetWindowPos(window,above,0,0,0,0,0x4000|0x10|0x2|0x1);
+        SpinWait.SpinUntil(()=>Covered(before,Stack(),window)==Zero,100);
+    }
     static void Execute(Plan plan,Watch watch) {
         var w=plan.tree.w;
         var e=plan.node.element;
@@ -1168,10 +1210,12 @@ public static class DesktopChannel {
         bool pointer=plan.action=="drag" || plan.action=="click";
         Point last=watch.cursor;
         bool brought=false;
+        List<IntPtr> before=null;
         try {
             if (!bg) Require(!IsIconic(w.handle),"ForegroundDenied");
             if (!bg && watch.front!=w.handle) {
                 Check();
+                before=Stack();
                 Require(SetForegroundWindow(w.handle) && SpinWait.SpinUntil(()=>GetForegroundWindow()==w.handle,250),"ForegroundDenied");
                 changed=brought=true;
             }
@@ -1249,9 +1293,10 @@ public static class DesktopChannel {
                     Require(GetForegroundWindow()==w.handle && GetCursorPos(out pos) && pos==last &&
                         SetCursorPos(watch.cursor.X,watch.cursor.Y) && GetCursorPos(out pos) && pos==watch.cursor,"RestoreFailed");
                 }
-                if (brought && plan.action!="raise" && plan.action!="focus") {
-                    Require(GetForegroundWindow()==w.handle && SetForegroundWindow(watch.front) &&
+                if (before!=null && plan.action!="raise" && plan.action!="focus") {
+                    if (brought) Require(GetForegroundWindow()==w.handle && SetForegroundWindow(watch.front) &&
                         SpinWait.SpinUntil(()=>GetForegroundWindow()==watch.front,250),"RestoreFailed");
+                    PutUnder(before,w.handle);
                 }
             }
         }

@@ -85,6 +85,8 @@ export function chrome(url, { executor, selectors, headless, timeout = 90, limit
 			const checked = validate({ status: 200, text: out, cookies: {} }, { selectors });
 			resolve(done({ status: 200, body_size: out.length, verdict: checked.verdict, reasons: checked.reasons }, out));
 		});
+		// A step that ends before it has read this breaks the pipe; "close" then tells why.
+		child.stdin.on("error", () => {});
 		child.stdin.end(JSON.stringify(input));
 	});
 }

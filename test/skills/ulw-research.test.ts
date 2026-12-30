@@ -533,3 +533,15 @@ test("a report goes out only after its numbers and quotations were filled from t
   expect(run("handover", "task", "report.md").code).toBe(0);
   expect(json("task/handover.json").fidelity).toMatchObject({ filled: 2, blocker: 0, major: 0 });
 });
+
+test("an archived copy is cited with its capture date, in a form the check takes, and relays and blocked pages have their way", () => {
+  const text = readFileSync(join(skill, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  for (const rule of [/`provenance: snapshot`/, /capture date/, /relay[^.]*independent/, /`ultimate-browsing` skill/]) expect([rule, rule.test(text)]).toEqual([rule, true]);
+  const example = /`(\{"value"[^`]*"counted"[^`]*\})`/.exec(text)?.[1];
+  const figure = JSON.parse(example ?? "{}") as { value: string };
+  write("page.md", "# Shop\n\nThe filter costs 104 euros in the shop.\n");
+  expect(run("keep", "task", "page.md").code).toBe(0);
+  const report = `The filter cost 104 euros on the page archived on ${figure.value} (provenance: snapshot) [S1].\n`;
+  expect(check(report).out).toContain("is in no source");
+  expect(check(report, [figure]).code).toBe(0);
+});

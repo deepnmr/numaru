@@ -23,6 +23,23 @@ PORTAL = ("No approved Wayland portal session. `nmr screen prepare` explains the
 LOCK_HELP = ("Cannot verify that the session is active and unlocked. This needs logind and "
              "a desktop lock service (org.freedesktop.ScreenSaver or org.gnome.ScreenSaver).")
 
+FOLDER_HELP = ("Input needs XDG_RUNTIME_DIR to name a folder that belongs to you and has mode 0700. "
+               "Trees and pictures work without it.")
+
+
+def runtime_folder():
+    """The private folder that holds the seat lock, or None when there is none that is safe."""
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    if not folder:
+        return None
+    try:
+        info = os.lstat(folder)
+    except OSError:
+        return None
+    private = (stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+               and not info.st_mode & 0o077)
+    return Path(folder) if private else None
+
 
 def remote():
     """True when this process runs under an SSH login."""
@@ -172,6 +189,7 @@ class Session:
                   "Foreground input needs libXtst and the XTEST extension of the X server.")
             right("recording", bool(self.x and self.x.randr),
                   "Pictures need libXrandr and the RandR extension of the X server.")
+        right("runtime folder", runtime_folder() is not None, FOLDER_HELP)
         result = dict(local=local, display=shown, lock=lock, holder="Linux " + self.kind,
                       rights=rights, stopReady=True)
         if code:
@@ -181,14 +199,10 @@ class Session:
     @contextmanager
     def exclusive(self):
         """One input at a time per seat, across processes."""
-        folder = os.environ.get("XDG_RUNTIME_DIR")
-        require(folder and self.seat and re.fullmatch(r"[\w-]{1,64}", self.seat),
-                "SeatUnavailable", "No private runtime folder to hold the seat lock.")
-        root = Path(folder)
+        root = runtime_folder()
+        require(root and self.seat and re.fullmatch(r"[\w-]{1,64}", self.seat),
+                "SeatUnavailable", "No private runtime folder to hold the seat lock. " + FOLDER_HELP)
         try:
-            info = root.lstat()
-            require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
-                    and not info.st_mode & 0o077, "SeatUnavailable")
             fd = os.open(root / f"numaru-screen-{self.seat}.lock",
                          os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
         except OSError:

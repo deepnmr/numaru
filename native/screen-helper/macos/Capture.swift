@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CryptoKit
 import ScreenCaptureKit
 
@@ -64,6 +65,42 @@ func permit(_ a: Object, _ need: String) throws -> [String] {
   else { throw Denial("ConsentRequired") }
   control.deadline = min(control.deadline, now() + Double(ttl))
   return list
+}
+let pictureLimit = 4_194_304
+/// The picture as PNG, made smaller until it fits `limit`. Positions refer to the picture returned.
+func fitted(_ picture: CGImage, limit: Int = pictureLimit) throws -> (image: CGImage, png: Data) {
+  var image = picture
+  while true {
+    guard
+      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { throw Denial("CaptureUnavailable") }
+    if png.count <= limit { return (image, png) }
+    let width = image.width * 3 / 4
+    let height = image.height * 3 / 4
+    guard width > 0, height > 0,
+      let canvas = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw Denial("CaptureUnavailable") }
+    canvas.interpolationQuality = .high
+    // Always from the first picture, so that it is blurred only once.
+    canvas.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+    guard let smaller = canvas.makeImage() else { throw Denial("CaptureUnavailable") }
+    image = smaller
+  }
+}
+/// Takes a picture only while no app is reading a password, looked at before and after.
+func withoutSecrets<T>(
+  _ entering: () -> Bool = { IsSecureEventInputEnabled() }, _ take: () throws -> T
+) throws -> T {
+  let refused = Denial(
+    "SecureInput",
+    reason: "An app is taking protected keyboard input, such as a password. No picture is given.")
+  if entering() { throw refused }
+  let picture = try take()
+  if entering() { throw refused }
+  return picture
 }
 @available(macOS 14.0, *)
 func grab(
@@ -179,7 +216,7 @@ extension Desktop {
     guard !box.isEmpty, box.width.isFinite, box.height.isFinite else { throw Denial("StaleFrame") }
     let layout = geometry()
     var logical = box
-    let image: CGImage
+    let taken: CGImage
     if let c = a["crop"] as? Object {
       try exact(c, "x y w h")
       guard let last = frames[id], last.box == box, last.layout == layout, last.windows == selected,
@@ -196,20 +233,21 @@ extension Desktop {
       logical = CGRect(
         x: last.logical.minX + crop.minX * dx, y: last.logical.minY + crop.minY * dy,
         width: crop.width * dx, height: crop.height * dy)
-      image = part
+      taken = part
       anchors = last.anchors
       recorded = last.at
     } else {
-      image = try grab(w, d, box, maxPx, approved)
+      taken = try grab(w, d, box, maxPx, approved)
     }
     try control.check()
-    let rep = NSBitmapImageRep(cgImage: image)
+    let rep = NSBitmapImageRep(cgImage: taken)
     let (size, overflow) = rep.bytesPerRow.multipliedReportingOverflow(by: rep.pixelsHigh)
     guard !overflow, size > 0, layout == geometry(), w?.box ?? box == box,
-      let bytes = rep.representation(using: .png, properties: [:]), bytes.count <= 4_194_304,
       let pixels = rep.bitmapData,
       (0..<size).contains(where: { pixels[$0] != 0 })
     else { throw Denial("CaptureUnavailable") }
+    let (image, bytes) = try fitted(taken)
+    try control.check()
     let frame = Frame(
       anchors: anchors, windows: selected, id: key(), box: box, logical: logical, layout: layout,
       at: recorded, image: image)

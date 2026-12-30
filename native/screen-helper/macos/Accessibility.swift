@@ -301,7 +301,11 @@ final class Desktop {
     guard responsible != "unknown" else { throw Denial("HolderUnknown") }
     if op == "capture" {
       guard CGPreflightScreenCaptureAccess() else { throw Denial("RecordingDenied") }
-      return try capture(a)
+      do { return try withoutSecrets { try capture(a) } } catch {
+        // A crop is cut from the kept picture, so a refused one must not stay.
+        frames.removeAll()
+        throw error
+      }
     }
     if op == "list", text(a, "kind") == "displays" { return try list(a) }
     guard AXIsProcessTrusted() else { throw Denial("AccessibilityDenied") }
@@ -323,7 +327,7 @@ final class Desktop {
       }
       return ["ref": ref]
     case "inspect": return try inspect(a)
-    case "commit": return try commit(a)
+    case "commit": return try accounted { try commit(a) }
     case "find": return try find(a)
     case "launch": return try launch(a)
     default: throw Denial("Protocol")

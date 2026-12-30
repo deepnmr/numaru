@@ -1,38 +1,16 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import { writePrivateFile } from "../../src/core/private-files.ts";
-import { sources } from "../../src/screen/platform/macos.ts";
 import { checkTarget, Permissions } from "../../src/screen/policy.ts";
 import { authorizeCapture } from "../../src/screen/platform/launchd.ts";
 import { rig } from "./fake.ts";
+import { compileHelper } from "./swift.ts";
 
 test("HIGH native AX policy denies sensitive identities before AX access", () => {
   if (process.platform !== "darwin") return;
   const a = rig();
-  const binary = join(a.fake.home, "policy");
-  const files = readdirSync(sources)
-    .filter((f) => f.endsWith(".swift") && f !== "main.swift")
-    .map((f) => join(sources, f));
-  const main = readFileSync(join(sources, "main.swift"), "utf8");
-  const validators = join(a.fake.home, "Validators.swift");
-  writePrivateFile(
-    validators,
-    "import Foundation\n" +
-      main.slice(main.indexOf("func exact("), main.indexOf("func process(")),
-  );
-  execFileSync(
-    "/usr/bin/swiftc",
-    [
-      ...files,
-      validators,
-      join(import.meta.dirname, "mac-policy/main.swift"),
-      "-o",
-      binary,
-    ],
-    { timeout: 100000 },
-  );
+  const binary = compileHelper(a.fake.home, "mac-policy/main.swift");
   const proof = authorizeCapture(
     {
       target: { kind: "window", key: "test" },

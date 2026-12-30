@@ -163,7 +163,7 @@ async function main() {
 				? `Attached engine ready. If a site is not signed in inside ego lite, the logins live in ${user.label}; ask the user before running: ${importStep}`
 				: "Attached engine ready: the browser tool works in the user's ego lite.",
 		"no-ego": "ego lite is not installed. Tell the user that this one step is theirs (see the ego-browser skill's install guide), wait, and run this doctor again. Do not start a headless browser instead.",
-		"ego-broken": "ego-browser is on PATH but does not answer. Ask the user to open ego lite, then run this doctor again.",
+		"ego-broken": `ego-browser is on PATH but does not answer. ${process.platform === "darwin" ? 'Run: open -g -a "ego lite"' : "Open ego lite yourself (start its application)"}; wait a few seconds and run this doctor again. Only if it is still ego-broken, ask the user to open ego lite and look at what it shows.`,
 		"attached-off": "browser.engine is playwright: the browser tool runs numaru's own empty profile and nobody's logins. Say that a signed-in task needs browser.engine auto or ego, and stop.",
 	};
 	const report = {

@@ -8,7 +8,7 @@ const script = fileURLToPath(
   new URL("../../../native/screen-helper/windows/helper.ps1", import.meta.url),
 );
 const expected =
-  "dc47fbebde9cd533c2be04b229f8836e6895d9c906c752ba879bf652332777b6";
+  "5ccf0cd436f13be7e99f55ede86cc91fac1eddb54e5f4291ead23f8ac99cbbbe";
 const system = String.raw`C:\Windows\System32`;
 const bin = win32.join(system, "WindowsPowerShell", "v1.0");
 const file = win32.join(bin, "powershell.exe");

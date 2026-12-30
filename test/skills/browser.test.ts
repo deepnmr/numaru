@@ -64,6 +64,13 @@ test("every file the skill names is there, and every reference is reachable from
   for (const name of texts.keys()) if (name !== "SKILL.md") expect([name, fromSkill.includes(`references/${name}`)]).toEqual([name, true]);
 });
 
+test("the texts let the agent open a silent ego lite before the user is asked", () => {
+  for (const name of ["SKILL.md", "setup.md"]) {
+    const row = texts.get(name)!.split("\n").find((line) => line.startsWith("| `ego-broken` |"))!;
+    expect([name, row.search(/open it yourself/i) >= 0, row.search(/open it yourself/i) < row.search(/user/)]).toEqual([name, true, true]);
+  }
+});
+
 test("the user's browser is the one they named, else the default in use, else the only one in use, else a question", () => {
   const value = node(`
     import { decide } from ${JSON.stringify(doctor)};
@@ -101,7 +108,12 @@ test("the doctor tells ready, missing, broken and switched off apart", () => {
   expect(run({ PATH: `${bin}:/usr/bin:/bin` })).toMatchObject({ code: 2, value: { state: "no-ego" } });
   writeFileSync(join(bin, "ego-browser"), "#!/bin/sh\nexit 3\n");
   chmodSync(join(bin, "ego-browser"), 0o755);
-  expect(run({ PATH: `${bin}:/usr/bin:/bin` })).toMatchObject({ code: 2, value: { state: "ego-broken" } });
+  const broken = run({ PATH: `${bin}:/usr/bin:/bin` });
+  expect(broken).toMatchObject({ code: 2, value: { state: "ego-broken" } });
+  // Opening the app is the agent's step; the user is asked only after a second look.
+  const steps = [/open (-g -a "ego lite"|ego lite yourself)/i, /run this doctor again/, /only if .*still ego-broken/i, /user/].map((step) => broken.value.remedy.search(step));
+  expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  expect(steps[0]).toBeGreaterThanOrEqual(0);
   writeFileSync(join(bin, "ego-browser"), "#!/bin/sh\necho 'ego-browser 9.1.2' >&2\n");
   expect(run({ PATH: `${bin}:/usr/bin:/bin` })).toMatchObject({ code: 0, value: { state: "ready", ego: { version: "9.1.2" } } });
   mkdirSync(join(dir, "nmr", "agent", "layer-data", "numaru"), { recursive: true });

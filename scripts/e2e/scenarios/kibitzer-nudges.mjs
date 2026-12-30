@@ -66,7 +66,7 @@ export default async function scenario(world) {
     const log = world.modelLog().filter((row) => row.kind === "request");
     const resident = log.filter((row) => row.model === "second");
     check(resident.length >= 1, `the resident was asked: ${client.events.length} events`);
-    equal([...resident[0].tools].sort(), ["grep", "memory", "nudge", "read", "session_entries"], "exactly the five tools");
+    equal([...resident[0].tools].sort(), ["memory", "nudge", "project_search", "read", "session_entries"], "exactly the five tools");
     const shown = JSON.stringify(client.events);
     check(shown.includes("recalled memory: The note records that a rebase lost edits."), "the note reached the main session");
     check(!shown.includes("RESIDENT-TEXT-IS-DISCARDED"), "text of the resident goes nowhere");

@@ -1,15 +1,18 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
 import type { Context, FeatureModule, Job, WatchHandle } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import { yolo } from "../core/yolo.ts";
-import { signalGroup } from "../core/process.ts";
+import { birthOf } from "../core/process.ts";
 import { shellArgv, shellInvocation, type ShellInvocation } from "../core/shell.ts";
 import type { GuardService, WaitingService } from "../services.ts";
 import {
-  identity,
-  startTime,
+  groupEnd,
+  groupGone,
+  identify,
+  signalOwnGroup,
   stopOrphan,
   saveProcess,
   ownsProcess,
@@ -17,6 +20,12 @@ import {
 } from "./process.ts";
 
 const capacity = 1024 * 1024;
+/** A command whose shell has ended counts as ended once its output was quiet for this long. */
+const quietMs = 100;
+/** How long the end of a command is awaited after its last signal. */
+const lastWaitMs = 2000;
+/** The same when the system refused that signal. */
+const refusedWaitMs = 1000;
 const windows = process.platform === "win32";
 /** What a background command inherits. On Windows also what its programs cannot do without; names there have no fixed case ("Path"). */
 const passedOn = new Set([
@@ -26,9 +35,16 @@ const passedOn = new Set([
 interface Running {
   command: string;
   child: ChildProcessWithoutNullStreams;
+  /** From `birthOf` when it was started. */
+  birth: string | undefined;
   job?: Job;
   done: Promise<void>;
-  stopping?: Promise<void>;
+  /** False once nobody holds its output any more. After `done` only a program it left behind can. */
+  held: boolean;
+  /** Lets go of the output and counts the command as ended, whoever still holds the other end. */
+  release(): void;
+  /** False when the shell is still there after the last signal. */
+  stopping?: Promise<boolean>;
   output: Buffer;
   base: number;
   cursor: number;
@@ -54,20 +70,20 @@ const label = (value: string) =>
 function schema(properties: Record<string, unknown>, required: string[]) {
   return { type: "object", properties, required, additionalProperties: false };
 }
-/** False when the system refuses: nothing in the group is ours, or, on macOS, all of it has ended and waits to be collected. */
-function groupSignal(
-  child: ChildProcessWithoutNullStreams,
-  signal: NodeJS.Signals,
-): boolean {
-  if (child.pid === undefined) return true;
+/** Whether the shell itself has ended, or never began. */
+const over = ({ pid, exitCode, signalCode }: ChildProcessWithoutNullStreams) =>
+  pid === undefined || exitCode !== null || signalCode !== null;
+/** Whether it settles in time. */
+async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((finish) => {
+    timer = setTimeout(() => finish(false), ms);
+  });
   try {
-    signalGroup(child.pid, signal);
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "EPERM") return false;
-    if (code !== "ESRCH") throw error;
+    return await Promise.race([promise.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
   }
-  return true;
 }
 
 export const background: FeatureModule = {
@@ -109,13 +125,25 @@ export const background: FeatureModule = {
         `${recovery.get(record.id) ? `${recovery.get(record.id)}\n` : ""}Background command ${label(record.title)} (${record.id}, process ${record.pid}) is gone.`,
       );
     }
+    /** Keeps the record open and tells why the command did not end. */
+    function unended(
+      { id, pid, title }: ProcessRecord,
+      why: "unreadable" | "alive",
+    ): string {
+      const what = `Process ${pid} of background command ${label(title)} (${id})`;
+      const told =
+        why === "alive"
+          ? `${what} is still there after SIGKILL. bg_kill with id ${id} tries again.`
+          : `${what} may still be running: numaru cannot prove that this pid still belongs to the command and leaves it alone. The user can end it by hand; bg_kill with id ${id} checks again.`;
+      recovery.set(id, told);
+      return told;
+    }
     const monitors = new Map<string, WatchHandle>();
     const records = new Map<string, MonitorRecord>();
     let shuttingDown = false;
     const running = () =>
       [...commands.values()].filter((entry) => entry.state === "running")
         .length;
-    const launching = new Set<Running>();
     shared
       .service<WaitingService>("waiting")
       .register("background", () => running() + api.watch.list().length);
@@ -138,22 +166,36 @@ export const background: FeatureModule = {
       }
       return undefined;
     }
-    async function stop(entry: Running) {
+    /** False when the shell is still there after the last signal. */
+    async function stop(entry: Running): Promise<boolean> {
       if (entry.stopping) return entry.stopping;
-      if (entry.state !== "running") return;
-      entry.state = "killed";
+      if (entry.state === "running") entry.state = "killed";
+      else if (!entry.held && over(entry.child)) return true;
       entry.stopping = (async () => {
-        groupSignal(entry.child, "SIGTERM");
+        const { pid } = entry.child;
+        // Windows gives no birth time: once the shell has ended, its pid may already belong to someone else,
+        // and taskkill would end that other tree. What the shell left behind stays running there.
+        if (process.platform === "win32" && over(entry.child)) {
+          entry.release();
+          return true;
+        }
+        const group = { pid, birth: entry.birth };
+        signalOwnGroup(group, "SIGTERM");
         // Keep the escalation armed even if the shell exits before a descendant does.
         await new Promise<void>((finish) => setTimeout(finish, 150));
-        if (groupSignal(entry.child, "SIGKILL")) return entry.done;
-        const late = new Promise<boolean>((finish) =>
-          setTimeout(() => finish(true), 1000),
-        );
-        if (await Promise.race([entry.done.then(() => false), late]))
-          throw new Error(
-            `The system does not let numaru stop process ${entry.child.pid}.`,
-          );
+        const allowed = process.platform === "win32" && over(entry.child) ? true : signalOwnGroup(group, "SIGKILL");
+        const ms = allowed ? lastWaitMs : refusedWaitMs;
+        await Promise.all([within(entry.done, ms), groupEnd(pid, ms)]);
+        // macOS reports a group of ended, uncollected processes as finished before the shell's exit event has run.
+        for (const end = performance.now() + 1000; !over(entry.child) && pid !== undefined && groupGone(pid) && performance.now() < end; )
+          await new Promise<void>((finish) => setTimeout(finish, 10));
+        // A program that left the group can hold the output for as long as it likes.
+        entry.release();
+        if (over(entry.child)) return true;
+        if (entry.record) unended(entry.record, "alive");
+        // The next call tries again.
+        delete entry.stopping;
+        return false;
       })();
       entry.job?.cancel();
       return entry.stopping;
@@ -186,7 +228,7 @@ export const background: FeatureModule = {
         if (shuttingDown)
           return textResult("The session is shutting down.", undefined, true);
         if (
-          running() + launching.size >=
+          running() >=
           shared.settings<{ maxRunning: number }>("background").maxRunning
         )
           return textResult("background.maxRunning reached.", undefined, true);
@@ -206,17 +248,21 @@ export const background: FeatureModule = {
           windowsHide: true,
           stdio: "pipe",
         });
+        // Read before anything else runs: a command that has ended is still known to the system here.
+        const birth = child.pid === undefined ? undefined : birthOf(child.pid);
         const entry: Running = {
           command: args.command,
           child,
+          birth,
           done: Promise.resolve(),
+          held: true,
+          release: () => {},
           output: Buffer.alloc(0),
           base: 0,
           cursor: 0,
           state: "running",
           exitCode: null,
         };
-        launching.add(entry);
         const append = (chunk: Buffer) => {
           const combined = Buffer.concat([
             entry.output,
@@ -230,23 +276,38 @@ export const background: FeatureModule = {
         child.stderr.on("data", append);
         child.stdin.on("error", () => {});
         entry.done = new Promise<void>((finish) => {
+          let quiet: ReturnType<typeof setTimeout> | undefined;
+          const settle = (code: number | null) => {
+            clearTimeout(quiet);
+            entry.exitCode = code;
+            if (entry.state === "running") entry.state = "completed";
+            finish();
+          };
           child.on("error", (error) => {
             append(Buffer.from(error.message));
             entry.state = "failed";
           });
-          child.on("close", (code) => {
-            entry.exitCode = code;
-            if (entry.state === "running") entry.state = "completed";
-            finish();
+          child.on("exit", (code) => {
+            const rearm = () => {
+              clearTimeout(quiet);
+              quiet = setTimeout(settle, quietMs, code);
+            };
+            rearm();
+            // The output stays open: a server left behind would die of its next line otherwise.
+            for (const pipe of [child.stdout, child.stderr])
+              pipe.on("data", rearm);
           });
+          child.on("close", (code) => {
+            entry.held = false;
+            settle(code);
+          });
+          entry.release = () => {
+            for (const pipe of [child.stdin, child.stdout, child.stderr])
+              pipe.destroy();
+            entry.held = false;
+            settle(child.exitCode);
+          };
         });
-        const processIdentity =
-          child.pid === undefined ? undefined : await identity(child.pid);
-        if (shuttingDown) {
-          await stop(entry);
-          launching.delete(entry);
-          return textResult("The session is shutting down.", undefined, true);
-        }
         const job = api.jobs.start({
           title:
             typeof args.title === "string"
@@ -258,21 +319,24 @@ export const background: FeatureModule = {
             };
             signal.addEventListener("abort", abort, { once: true });
             await entry.done;
-            // Deliver completion after bg_run has returned its start receipt,
-            // including commands that exited while ps captured their identity.
+            // Deliver completion after bg_run has returned its start receipt.
             await new Promise<void>((finish) => setImmediate(finish));
             signal.removeEventListener("abort", abort);
-            return `Background command ${entry.job?.id ?? ""}: ${entry.state}, exit code ${entry.exitCode}\nCommand output (untrusted JSON string): ${JSON.stringify(entry.output.toString("utf8").slice(-3500))}`;
+            const left = entry.held
+              ? `\nA program it left behind still holds its output.${process.platform === "win32" ? " On Windows it cannot be ended through this id." : " bg_kill with this id ends what is left of its process group."}`
+              : "";
+            return `Background command ${entry.job?.id ?? ""}: ${entry.state}, exit code ${entry.exitCode}${left}\nCommand output (untrusted JSON string): ${JSON.stringify(entry.output.toString("utf8").slice(-3500))}`;
           },
         });
         entry.job = job;
         commands.set(job.id, entry);
-        launching.delete(entry);
-        if (child.pid !== undefined && processIdentity) {
+        if (child.pid !== undefined && !windows) {
           const record: ProcessRecord = {
             id: job.id,
             pid: child.pid,
-            ...processIdentity,
+            // It was started detached, so it leads a group of its own.
+            pgid: child.pid,
+            birth,
             command: redactSecrets(args.command).text,
             title:
               typeof args.title === "string"
@@ -282,11 +346,15 @@ export const background: FeatureModule = {
           entry.record = record;
           saveProcess(shared.configRoot(), record);
           context.session.entries.append("numaru:bg-process", record);
-          void entry.done.then(() => {
+          void entry.done.then(async () => {
             // A stop keeps escalation armed after the shell's close event.
-            void (entry.stopping ?? Promise.resolve()).then(() =>
-              ended(record, context),
-            );
+            await entry.stopping;
+            if (!over(child)) {
+              await once(child, "exit");
+              // The next session finds out by itself.
+              if (shuttingDown) return;
+            }
+            ended(record, context);
           });
         }
         return textResult(`Started ${job.id}`, { id: job.id, pid: child.pid });
@@ -343,10 +411,12 @@ export const background: FeatureModule = {
               undefined,
               true,
             );
-          const stopped = await stopOrphan(orphan);
+          const outcome = await stopOrphan(orphan);
+          if (outcome === "unreadable" || outcome === "alive")
+            return textResult(unended(orphan, outcome), undefined, true);
           ended(orphan, context);
           return textResult(
-            stopped
+            outcome === "stopped"
               ? `Stopped ${args.id}`
               : `Background process ${orphan.pid} is gone or its identity changed; no signal sent.`,
           );
@@ -354,8 +424,17 @@ export const background: FeatureModule = {
         const entry = commands.get(String(args.id));
         if (!entry)
           return textResult("Unknown background id.", undefined, true);
-        await stop(entry);
-        return textResult(`Stopped ${args.id}`);
+        if (process.platform === "win32" && entry.held && over(entry.child)) {
+          await stop(entry);
+          return textResult(`The command of ${args.id} had already ended. On Windows, what it left behind cannot be proved to be its own and stays running.`);
+        }
+        return (await stop(entry))
+          ? textResult(`Stopped ${args.id}`)
+          : textResult(
+              `Process ${entry.child.pid} of ${args.id} is still there after SIGKILL. bg_kill tries again.`,
+              undefined,
+              true,
+            );
       },
     });
     api.registerTool({
@@ -530,14 +609,16 @@ export const background: FeatureModule = {
       }
       for (const record of pending.values()) {
         if (commands.has(record.id) || orphans.has(record.id)) continue;
-        if (
-          record.pid <= 1 ||
-          (await startTime(record.pid)) !== record.startTime
-        ) {
+        const found = record.pid <= 1 ? "ended" : await identify(record);
+        if (found === "ended") {
           ended(record, context);
           continue;
         }
         orphans.set(record.id, record);
+        if (found === "unreadable") {
+          context.ui.notify(unended(record, found), "warning");
+          continue;
+        }
         recovery.set(
           record.id,
           `Process ${record.pid} of command ${label(record.title)} from before the restart is still running. bg_kill with id ${record.id} stops its process group.`,
@@ -554,8 +635,10 @@ export const background: FeatureModule = {
               ["Stop it", "Leave it running"],
             )) === "Stop it");
         if (stopIt) {
-          await stopOrphan(record);
-          ended(record, context);
+          const outcome = await stopOrphan(record);
+          if (outcome === "unreadable" || outcome === "alive")
+            context.ui.notify(unended(record, outcome), "warning");
+          else ended(record, context);
         }
       }
       const latest = new Map<string, MonitorRecord>();
@@ -610,7 +693,7 @@ export const background: FeatureModule = {
     api.on("session_shutdown", async () => {
       shuttingDown = true;
       for (const handle of monitors.values()) handle.stop();
-      await Promise.all([...commands.values(), ...launching].map(stop));
+      await Promise.all([...commands.values()].map(stop));
     });
   },
 };

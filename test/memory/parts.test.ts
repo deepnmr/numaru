@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LockTimeout, withLockSync } from "../../src/core/lock.ts";
+import { programIn } from "../../src/core/process.ts";
 import { dreamRefusal } from "../../src/memory/dream.ts";
 import { FactsQueue, factsReport } from "../../src/memory/facts.ts";
 import { unverified } from "../../src/memory/files.ts";
@@ -115,11 +116,13 @@ test("the journal waits five seconds for its lock", async () => {
   holder.kill();
 });
 
-test("maintenance drops old reflog entries and long unreachable objects, folds many packs, packs many loose objects", () => {
+test("maintenance drops old reflog entries and long unreachable objects, folds many packs, packs many loose objects", async () => {
   const { repo } = open();
   repo.init(seeds());
   expect(repo.maintain().map((step) => step.slice(0, 2).join(" "))).toEqual(["reflog expire", "prune --expire=2.weeks.ago"]);
   expect(repo.maintain()).toEqual([]);
+  // The steps run detached and hold HEAD.lock for a moment; a writer of the product would be told to try again.
+  for (let i = 0; i < 500 && programIn("git", repo.dir) === true; i++) await Bun.sleep(10);
   for (let i = 0; i < 16; i++) {
     repo.write(() => new Map([[`notes/n${i}.md`, file(`N${i}`, String(i))]]), `n${i}`);
     repo.run(["repack", "-q"]);

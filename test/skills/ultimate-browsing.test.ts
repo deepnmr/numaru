@@ -549,3 +549,10 @@ test("a step that does not listen is ended for good after its grace", () => {
     console.log(JSON.stringify({ error: ran.attempt.error, inTime: Date.now() - started >= 1100 && Date.now() - started < 5000 }));`);
   expect(value).toEqual({ error: "timeout after 0.7s", inTime: true });
 });
+
+test("the routing says how to go on: up without a question, stop at the content, a report when nothing had it, threads by browser", () => {
+  const routing = texts.get("SKILL.md")!.split("\n## Phase 0")[1]!.split("\n## ")[0]!;
+  expect(routing).toMatch(/\+- an X thread[^\n]*TIER 2/);
+  expect(texts.get("engine.md")!.split("\n").find((line) => line.startsWith("| X / Twitter"))).toContain("thread");
+  for (const rule of [/without asking/, /stop as soon as/i, /what you tried[^.]*what is (still )?missing/]) expect([rule, rule.test(routing.replace(/\s+/g, " "))]).toEqual([rule, true]);
+});

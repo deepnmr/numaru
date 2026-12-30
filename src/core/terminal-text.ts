@@ -14,3 +14,11 @@ export const forTerminal = (text: string): string =>
     .replace(controls, "");
 /** The same for a place that has only one line. */
 export const lineForTerminal = (text: string): string => forTerminal(text.replace(/\s+/g, " ")).trim();
+
+/** For a report that has one line for each finding: nothing is taken out, but what has no glyph of its own is shown as its code. */
+export const visibleForTerminal = (text: string): string =>
+  text.replace(/[\p{Zl}\p{Zp}\p{Cc}\p{Cf}\p{Cs}]/gu, (glyphless) => {
+    const digits = glyphless.codePointAt(0)!.toString(16);
+    if (digits.length > 4) return `\\u{${digits}}`;
+    return `\\u${"0000".slice(digits.length)}${digits}`;
+  });

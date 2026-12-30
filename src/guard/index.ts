@@ -108,11 +108,15 @@ export const guard: FeatureModule = {
     api.on("tool_result", (event, context) => {
       const command = (event.input as { command?: unknown } | undefined)?.command;
       if (hinted || !["bash", "bg_run"].includes(event.toolName) || typeof command !== "string" || !settings().githubHint) return undefined;
+      // The engine hands every message to the main session, which did not run the command of a sub-agent.
+      if (context.session.id() !== api.context().session.id()) return undefined;
       const found = ghCommand(command);
       const skill = found && shared.hasService("skills") ? shared.service<SkillsService>("skills").list(context.cwd).find((item) => item.name === "github") : undefined;
       if (!found || !skill) return undefined;
       hinted = true;
-      return { content: [...event.content, { type: "text" as const, text: ghHint(found, dirname(skill.path)) }] };
+      // Not part of the result: a model takes advice inside the output of a command for text someone planted there.
+      context.session.sendMessage({ type: "github-hint", text: ghHint(found, dirname(skill.path)), display: false }, { deliverAs: "steer" });
+      return undefined;
     });
     // A memory job may know a file from a search, which this rule cannot see. Its work is checked before it is kept.
     readBeforeEdit(api, () => settings().readBeforeEdit && !process.env[memoryRole]);

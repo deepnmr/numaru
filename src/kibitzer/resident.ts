@@ -4,7 +4,7 @@ import type { ModelRef } from "../contract.ts";
 import { launchInvocation } from "../core/launch.ts";
 import { isRecord } from "../core/private-files.ts";
 import { onRecords } from "../core/records.ts";
-import { workerTools } from "./worker.ts";
+import { toolNames } from "./worker.ts";
 
 export interface ToolAnswer {
   text: string;
@@ -14,6 +14,8 @@ export interface ResidentOptions {
   cwd: string;
   model: ModelRef | undefined;
   instructions: string;
+  /** Whether it gets the tools that open files of the project. */
+  files: boolean;
   answer(tool: string, args: Record<string, unknown>): ToolAnswer | Promise<ToolAnswer>;
 }
 export interface TurnResult {
@@ -43,7 +45,7 @@ export const startResident: StartResident = (options) => {
       // An extension of the person could take the name of one of the five tools; only the host of the layers loads.
       ...["--no-extensions", "--extension", "builtin:layers"],
       ...["--mode", "rpc", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve", "--offline"],
-      ...["--tools", workerTools.map((tool) => tool.name).join(",")],
+      ...["--tools", toolNames(options.files).join(",")],
       ...["--thinking", "low", "--system-prompt", options.instructions],
       ...(options.model ? ["--model", `${options.model.provider}/${options.model.id}`] : []),
     ],

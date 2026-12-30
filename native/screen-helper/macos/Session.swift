@@ -7,9 +7,11 @@ typealias Object = [String: Any]
 struct Denial: Error {
   let code: String
   let effect: String
-  init(_ code: String, _ effect: String = "none") {
+  let reason: String
+  init(_ code: String, _ effect: String = "none", reason: String? = nil) {
     self.code = code
     self.effect = effect
+    self.reason = reason ?? code
   }
 }
 func now() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
@@ -87,6 +89,8 @@ final class Control {
   private var clicks: Int64 = 1
   private var verified = true
   private var limit = Double.infinity
+  /// Whether this change has reached the app in any part. Only the worker uses it.
+  var sent = false
   var deadline: Double {
     get {
       mutex.lock()
@@ -129,6 +133,7 @@ final class Control {
     }
     held.append(code)
     event.flags = flags
+    sent = true
     event.post(tap: .cghidEventTap)
   }
   func pointer(_ p: CGPoint, _ which: CGMouseButton = .left, clickState: Int64 = 1) throws {
@@ -147,6 +152,7 @@ final class Control {
     button = p
     mouse = which
     clicks = clickState
+    sent = true
     event.post(tap: .cghidEventTap)
   }
   /// Lets the held button go between the two halves of a double click.
@@ -158,6 +164,7 @@ final class Control {
     mutex.lock()
     defer { mutex.unlock() }
     if halted { throw Denial("Stopped") }
+    sent = true
     event.post(tap: .cghidEventTap)
   }
   func insert(_ string: String, stillFocused: () -> Bool) throws {
@@ -181,6 +188,7 @@ final class Control {
         CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty
       else { throw Denial("FocusChanged", "partial") }
       held.append(0)
+      sent = true
       down.post(tap: .cghidEventTap)
       up.post(tap: .cghidEventTap)
       held.removeLast()
@@ -217,3 +225,13 @@ final class Control {
   }
 }
 let control = Control()
+/// Runs one change. An error that says nothing arrived is corrected when something was already sent.
+func accounted(_ change: () throws -> Object) throws -> Object {
+  control.sent = false
+  do { return try change() } catch {
+    let failure = error as? Denial ?? Denial("Protocol")
+    guard control.sent, failure.effect == "none" else { throw failure }
+    throw Denial(
+      failure.code, failure.code == "Stopped" ? "partial" : "unknown", reason: failure.reason)
+  }
+}

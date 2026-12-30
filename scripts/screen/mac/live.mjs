@@ -395,8 +395,32 @@ export async function exercise(
     }
     assert.equal(name, "mac-release");
     const board = get("Board");
-    await act("scroll", board, { dx: 0, dy: 40 }, "foreground");
-    await proc.until(/^scrolled/);
+    // Refused before the window comes forward, so it posts nothing.
+    await assert.rejects(
+      act("scroll", board, { dx: 0, dy: 0 }, "foreground"),
+      /Unsupported/,
+    );
+    const scrolled = async (params) => {
+      await act("scroll", board, params, "foreground");
+      const line = await proc.until(/^scrolled /);
+      return line.split(" ").slice(1).map(Number);
+    };
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 3, `${a} is not ${b}`);
+    // The view gets the system's signs: down is a negative y, right a negative x.
+    const down = await scrolled({ dx: 0, dy: 40 });
+    assert.equal(down[0], 0);
+    assert.ok(down[1] < 0, "dy 40 did not go down: " + down);
+    near(down[2], board.bounds.w / 2);
+    const right = await scrolled({
+      dx: 40,
+      dy: 0,
+      point: at(board, await capture(), 0.2, 0.8),
+    });
+    assert.ok(right[0] < 0, "dx 40 did not go right: " + right);
+    assert.equal(right[1], 0);
+    near(right[2], board.bounds.w * 0.2);
+    // The board counts from its lower edge.
+    near(right[3], board.bounds.h * 0.2);
     const drag = async () => {
       const f = await capture();
       const from = at(board, f, 0.2, 0.8),

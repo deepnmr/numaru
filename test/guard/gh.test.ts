@@ -61,29 +61,50 @@ test("every command the hint names is a command of the github skill", () => {
     expect(Object.hasOwn(commands, ghCommand(`gh ${group} unknown-thing`)!.skill)).toBe(true);
 });
 
-test("one quiet line after the first such command of a session, with the skill's own path; a setting or a disabled skill leaves it out", async () => {
+async function shell() {
   fake = createFake(guard, skills);
   const folder = join(fake.home, "skills", "github");
   mkdirSync(join(folder, "scripts"), { recursive: true });
   writeFileSync(join(folder, "SKILL.md"), "---\nname: github\ndescription: GitHub work\n---\nbody\n");
-  const ran = async (command: string, toolName = "bash") =>
-    (await fake!.fire("tool_result", { toolName, toolCallId: "c", input: { command }, content: [{ type: "text", text: "out" }], isError: false })).find(Boolean) as { content: { text: string }[] } | undefined;
-  expect(await ran("ls")).toBeUndefined();
+  const ran = async (command: string, toolName = "bash") => {
+    const before = fake!.sent.length;
+    const changed = (await fake!.fire("tool_result", { toolName, toolCallId: "c", input: { command }, content: [{ type: "text", text: "out" }], isError: false })).filter(Boolean);
+    expect(changed).toEqual([]);
+    return fake!.sent.slice(before);
+  };
+  return { fake, folder, ran };
+}
+
+test("one quiet line after the first such command of a session, with the skill's own path; a setting or a disabled skill leaves it out", async () => {
+  const { fake, folder, ran } = await shell();
+  expect(await ran("ls")).toEqual([]);
   const first = await ran("gh pr view 4");
-  expect(first?.content).toHaveLength(2);
-  const line = first!.content[1]!.text;
+  expect(first).toHaveLength(1);
+  const line = first[0]!.text;
   expect(line).toStartWith("numaru: for gh pr view, the github skill has node ");
   expect(line).toContain(`${realpathSync(folder)}/scripts/github.mjs pr view`);
   expect(line).not.toContain("\n");
-  expect(await ran("gh issue list")).toBeUndefined();
+  expect(await ran("gh issue list")).toEqual([]);
   await fake.fire("session_start", { reason: "new" });
-  expect((await ran("gh run list", "bg_run"))?.content[1]?.text).toContain("github.mjs run list");
+  expect((await ran("gh run list", "bg_run"))[0]?.text).toContain("github.mjs run list");
   await fake.fire("session_start", { reason: "new" });
   fake.setSettings("guard", { githubHint: false });
-  expect(await ran("gh pr view 4")).toBeUndefined();
+  expect(await ran("gh pr view 4")).toEqual([]);
   fake.setSettings("guard", { githubHint: true });
   fake.setSettings("skills", { enabled: ["git"] });
-  expect(await ran("gh pr view 4")).toBeUndefined();
+  expect(await ran("gh pr view 4")).toEqual([]);
+});
+
+test("the line is steered in as a hidden message of its own, and only for a command of the session itself", async () => {
+  const { fake, ran } = await shell();
+  const context = fake.api.context;
+  // A sub-agent runs its hooks with a session of its own.
+  fake.api.context = () => ({ ...context(), session: { ...context().session, id: () => "main" } });
+  expect(await ran("gh pr view 4")).toEqual([]);
+  fake.api.context = context;
+  expect(await ran("gh pr view 4")).toEqual([
+    { kind: "message", type: "github-hint", display: false, text: expect.stringContaining("github.mjs pr view"), options: { deliverAs: "steer" } },
+  ]);
 });
 
 test("names that every object has and the values of flags stand for no gh command", () => {

@@ -127,7 +127,7 @@ for (const [id, name, fixturePid] of [
       let inserted = "",
         moves = 0;
       const lines = ["ready"];
-      const events = ["scrolled", "down", "drop 276", "down", "key"];
+      const events = ["scrolled 0 -40 230 180", "scrolled -40 0 92 72", "down", "drop 276", "down", "key"];
       const launch = async () => ({
         label,
         fixturePid,
@@ -167,11 +167,13 @@ for (const [id, name, fixturePid] of [
             if (!(await ctx.ui.confirm())) throw Error("ConsentRequired");
             inserted = args.params.text;
           }
+          if (action === "scroll" && !args.params.dx && !args.params.dy)
+            throw Error("Unsupported");
           if (action === "chord") assert.equal(current, fixture);
           current = fixture;
           h.guard.observe(current);
           moves++;
-          if (moves > 2) throw Error("Stopped");
+          if (moves > 3) throw Error("Stopped");
           current = original;
           h.guard.observe(current);
           return ok({ restored: true });
@@ -190,7 +192,7 @@ for (const [id, name, fixturePid] of [
           h.channel.notify,
           { compile, launch, Screen },
         );
-        assert.equal(moves, id === "Y34" ? 1 : 4);
+        assert.equal(moves, id === "Y34" ? 1 : 5);
         const samples = [current, current, original];
         await h.complete(() => samples.shift());
       } finally {

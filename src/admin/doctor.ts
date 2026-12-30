@@ -11,6 +11,7 @@ import {
 import { delimiter, join, isAbsolute } from "node:path";
 import type { FeatureModule, ModelRef } from "../contract.ts";
 import { isRecord, readJsonFile } from "../core/private-files.ts";
+import { visibleForTerminal } from "../core/terminal-text.ts";
 import { schemaProblems } from "../core/schema.ts";
 import { presetStatus } from "../guard/preset.ts";
 import { composeSettings, applyDisabled } from "../shared.ts";
@@ -261,7 +262,8 @@ export function doctor({
   return checks;
 }
 
+/** One line for each check, whatever keys, names and paths of the user's files its message holds. */
 export const renderChecks = (checks: readonly Check[]): string =>
   checks
-    .map((check) => `${check.status} ${check.name}: ${check.message}`)
+    .map((check) => `${check.status} ${check.name}: ${visibleForTerminal(check.message)}`)
     .join("\n");

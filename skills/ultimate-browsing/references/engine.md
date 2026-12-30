@@ -43,7 +43,7 @@ Only endpoints a platform itself published. Details in `LIB/insane-search/` (Kor
 
 | Platform | Way | Read |
 |---|---|---|
-| X / Twitter | syndication timeline, oEmbed for one post, `cdn.syndication.twimg.com/tweet-result` for structured JSON; search: `web_search` then oEmbed. A long post that comes back cut: `https://api.fxtwitter.com/<user>/status/<id>`, a relay of a third party | `LIB/insane-search/twitter.md` |
+| X / Twitter | syndication timeline, oEmbed for one post, `cdn.syndication.twimg.com/tweet-result` for structured JSON; search: `web_search` then oEmbed. A long post that comes back cut: `https://api.fxtwitter.com/<user>/status/<id>`, a relay of a third party. All of these know single posts only: a thread is read in a browser from the start (tier 2) | `LIB/insane-search/twitter.md` |
 | Reddit | the `.rss` feeds; `.json` without login is blocked by now; scores and comment counts only through OAuth | `LIB/insane-search/json-api.md`, `LIB/insane-search/rss.md` |
 | Bluesky, Mastodon, Stack Overflow, arXiv, CrossRef, OpenLibrary, GitHub, Wayback CDX | public REST, AT or Atom APIs | `LIB/insane-search/public-api.md` |
 | Hacker News, Lobsters, V2EX, dev.to, Wikipedia, npm, PyPI | JSON APIs and the address forms that give JSON | `LIB/insane-search/json-api.md` |

@@ -33,9 +33,10 @@ if (flag === "--architecture") {
 	const folders = readdirSync(join(repoRoot, "src"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 	for (const folder of folders) if (!doc.includes(`src/${folder}/`)) problems.push(`docs/ARCHITECTURE.md does not describe src/${folder}/`);
 	// Features talk through services: a feature folder imports only itself, core, and the three root contract files.
-	// Two documented exceptions: delegate uses the fallback function of models; admin's commands run outside a session
-	// (no services exist there), so they call the install-time functions of guard and models directly.
-	const allowedShared = { delegate: ["models"], admin: ["guard", "models"] };
+	// Three documented exceptions: delegate uses the fallback function of models; admin's commands run outside a session
+	// (no services exist there), so they call the install-time functions of guard and models directly; kibitzer's
+	// resident search follows the read rules of engine.json even while the guard feature is off.
+	const allowedShared = { delegate: ["models"], admin: ["guard", "models"], kibitzer: ["guard"] };
 	for (const folder of folders.filter((name) => name !== "core")) {
 		const files = readdirSync(join(repoRoot, "src", folder), { recursive: true }).filter((file) => String(file).endsWith(".ts"));
 		for (const file of files) {

@@ -11,7 +11,7 @@ description: "GitHub pull requests, reviews, CI checks, logs, issues, Projects, 
 node DIR/scripts/github.mjs <group> <command> [number] --repo owner/name [options]
 ```
 
-Without `--repo` the origin of the current folder counts. In place of the number you can give the address of the page. `--help` works at every level; ask it before you guess an option. `--pick number,checks.name` prints only these fields. Long texts come from a file or stdin: `--body-file <path|->`, which also saves you from quoting.
+Without `--repo` the origin of the current folder counts. In place of the number you can give the address of the page. `--help` works at every level; ask it before you guess an option. When a command you need is missing or broken, tell the user what it was and that `/bug` writes a report they can pass on; open no issue about it on your own. `--pick number,checks.name` prints only these fields. Long texts come from a file or stdin: `--body-file <path|->`, which also saves you from quoting.
 
 It uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the login of `gh`. Never print, ask for or pass on a token.
 

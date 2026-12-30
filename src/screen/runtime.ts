@@ -28,6 +28,12 @@ import type {
   StopReason,
   NodeInfo,
 } from "./wire.ts";
+const stillDown =
+  "Screen control could not confirm that it let go of all keys and buttons. Check your keys and buttons, then use /screen-resume.";
+const notReturned =
+  "Screen control could not put back what was in front of you. Check which app and window are in front.";
+const mayHaveArrived =
+  " Part of the input may already have been delivered. Read the window again before you decide what is left to do.";
 let occupied = false;
 let uncertain = false;
 function containsSecret(value: unknown, guard: GuardService): boolean {
@@ -70,6 +76,14 @@ export class Runtime {
   private idle: NodeJS.Timeout | undefined;
   private busy = false;
   private closing: Promise<void> | undefined;
+  /** What the user was already told is left on the desktop. */
+  private told = new Set<string>();
+  /** The model gets the error as well, but only the user can look at the desktop and put it right. */
+  private tell(c: ToolContext, message: string) {
+    if (this.told.has(message)) return;
+    this.told.add(message);
+    c.ui.notify(message, "error");
+  }
   acknowledgeRelease() {
     if (this.poisoned) uncertain = false;
   }
@@ -791,18 +805,23 @@ export class Runtime {
       const message =
         error instanceof Error ? error.message : "Screen unavailable";
       result = /^[A-Za-z]{1,32}(?=:|$)/.exec(message)?.[0] ?? "Refused";
+      const note =
+        committing && (effect === "partial" || effect === "unknown") ? mayHaveArrived : "";
       if (committing && effect === "none") this.latched.delete(committing);
-      if (this.stopped && !(await this.stop("fault"))) {
+      if (committing && /\bRestoreFailed\b/.test(message)) this.tell(c, notReturned);
+      const held = this.stopped && !(await this.stop("fault"));
+      if (held || result === "ReleaseUnknown") this.tell(c, stillDown);
+      if (held) {
         released = false;
         result = "ReleaseUnknown";
         return textResult(
-          "ReleaseUnknown: check held keys and buttons before resuming.",
+          "ReleaseUnknown: check held keys and buttons before resuming." + note,
           undefined,
           true,
         );
       }
       return textResult(
-        guard?.redact(message).text ?? "Screen requires guard",
+        guard ? guard.redact(message).text + note : "Screen requires guard",
         undefined,
         true,
       );

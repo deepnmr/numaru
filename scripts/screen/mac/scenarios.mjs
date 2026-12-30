@@ -72,7 +72,7 @@ export const plan = {
   "mac-release": {
     cls: "B",
     seconds: 12,
-    what: "the test window comes to the front up to 4 times and may stay in front after the two interrupted actions until it closes; one real scroll event, two pointer drags of about 180 points inside the window and one Shift+Enter key press are posted; only the test window is captured",
+    what: "the test window comes to the front up to 6 times and may stay in front after the two interrupted actions until it closes; two real scroll events, two pointer drags of about 180 points inside the window and one Shift+Enter key press are posted; only the test window is captured",
   },
   "mac-locked": {
     cls: "manual",

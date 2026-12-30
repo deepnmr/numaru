@@ -60,7 +60,7 @@ export function permissions(config: Record<string, unknown>): {
 }
 
 // Only '*' and '?' are special. Backtrack to the most recent star, never build a user-controlled regexp.
-function matches(pattern: string, text: string): boolean {
+export function matches(pattern: ArrayLike<string>, text: ArrayLike<string>): boolean {
   let i = 0,
     j = 0,
     star = -1,
@@ -229,7 +229,7 @@ function simple(
   return { spelling, plain: spelling.replace(/["']/g, "") };
 }
 
-const strength = { allow: 0, ask: 1, deny: 2 };
+export const strength = { allow: 0, ask: 1, deny: 2 };
 function stricter(left: Action, right: Action): Action {
   return strength[left] >= strength[right] ? left : right;
 }

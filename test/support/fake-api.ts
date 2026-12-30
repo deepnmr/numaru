@@ -53,7 +53,7 @@ export interface Fake {
 	notes: { message: string; type: string }[];
 	status: Map<string, string>;
 	widgets: Map<string, readonly string[]>;
-	sent: { kind: "user" | "message"; text: string; type?: string; options?: unknown }[];
+	sent: { kind: "user" | "message"; text: string; type?: string; display?: boolean; options?: unknown }[];
 	entries: Entry[];
 	children: FakeChild[];
 	jobs: { title: string; job: Job }[];
@@ -178,7 +178,7 @@ export function createFake(...given: (FeatureModule | { disabled: unknown[] })[]
 			abort: () => {},
 			compact: () => {},
 			sendUserMessage: (value, options) => void fake.sent.push({ kind: "user", text: value, options }),
-			sendMessage: (message, options) => void fake.sent.push({ kind: "message", text: message.text, type: message.type, options }),
+			sendMessage: (message, options) => void fake.sent.push({ kind: "message", text: message.text, type: message.type, ...(message.display === false ? { display: false } : {}), options }),
 			queued: () => fake.queue,
 			messages: () => [],
 			entries: {

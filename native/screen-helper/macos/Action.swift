@@ -109,6 +109,47 @@ func pressKeys(_ keys: [String], stillFocused: () -> Bool) throws {
   }
   _ = try awaitState(120) { false }
 }
+/// How far a scroll goes, in pixels. One that goes nowhere is refused before anything moves.
+func distance(_ p: Object) throws -> (dx: Int32, dy: Int32) {
+  guard let dx = p["dx"] as? Int32, let dy = p["dy"] as? Int32, (-1000...1000).contains(dx),
+    (-1000...1000).contains(dy)
+  else { throw Denial("Protocol") }
+  guard dx != 0 || dy != 0 else { throw Denial("Unsupported") }
+  return (dx, dy)
+}
+/// Positive goes down and right. The system counts a wheel the other way round.
+func wheel(_ dx: Int32, _ dy: Int32, at point: CGPoint) -> CGEvent? {
+  let event = CGEvent(
+    scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -dy, wheel2: -dx, wheel3: 0)
+  event?.location = point
+  return event
+}
+/// Puts the pointer and the app that was in front back. False when they did not come back.
+func giveBack(_ w: Window, _ watch: FocusWatch, pointer: Bool) throws -> Bool {
+  guard let original = watch.original else { return false }
+  var restored = true
+  if pointer, let place = watch.cursor {
+    restored = CGWarpMouseCursorPosition(place) == .success
+  }
+  if original != w.owner { restored = original.activate(options: []) && restored }
+  if let window = watch.window {
+    restored = restored && AXUIElementPerformAction(window, "AXRaise" as CFString) == .success
+  }
+  return try restored
+    && awaitState(250) { NSWorkspace.shared.frontmostApplication == original }
+}
+/// The error of an input that failed in front, after what it had taken is back. A stop is the
+/// person's own doing and leaves everything as it is; so does a person who went to another app.
+func undone(_ error: Error, ours: () -> Bool, live: () -> Bool, giveBack: () throws -> Bool)
+  -> Denial
+{
+  let failure = error as? Denial ?? Denial("Protocol")
+  guard failure.code != "Stopped", live(), ours() else { return failure }
+  if (try? giveBack()) == true || !live() { return failure }
+  return Denial(
+    failure.code, failure.effect,
+    reason: failure.reason + " (RestoreFailed: the app that was in front did not come back)")
+}
 extension Desktop {
   func inspect(_ a: Object) throws -> Object {
     try exact(a, "intent")
@@ -139,6 +180,7 @@ extension Desktop {
         p["button"] == nil || p["button"] is String
       else { throw Denial("Protocol") }
     }
+    if action == "scroll" { _ = try distance(p) }
     if action == "menu" {
       guard let path = p["path"] as? [String], path == s.paths[ref],
         s.paths.values.filter({ $0 == path }).count == 1
@@ -224,6 +266,7 @@ extension Desktop {
         throw Denial("StaleRef")
       }
       let persist = action == "focus" || action == "raise"
+      let pointed = ["click", "drag", "scroll"].contains(action)
       var restored = true
       var success = false
       do {
@@ -247,6 +290,7 @@ extension Desktop {
         switch action {
         case "press", "toggle", "menu", "action":
           let name = action == "action" ? text(p, "name") : "AXPress"
+          control.sent = true
           guard AXUIElementPerformAction(e, name as CFString) == .success else {
             throw Denial("Unconfirmed", "unknown")
           }
@@ -255,6 +299,7 @@ extension Desktop {
             throw Denial("StaleRef")
           }
           if previous != text(p, "text") {
+            control.sent = true
             guard
               AXUIElementSetAttributeValue(e, "AXValue" as CFString, text(p, "text") as CFString)
                 == .success
@@ -278,13 +323,26 @@ extension Desktop {
             }
           }
         case "scroll":
-          guard let dy = p["dy"] as? Int32, let dx = p["dx"] as? Int32, let r = bounds(e),
-            let event = CGEvent(
-              scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx,
-              wheel3: 0)
+          let (dx, dy) = try distance(p)
+          let spot: CGPoint
+          if let point = p["point"] as? Object {
+            let hit = try locate(point, w)
+            guard CFEqual(hit.1, e) else { throw Denial("StaleFrame") }
+            spot = hit.0
+          } else {
+            guard let r = bounds(e) else { throw Denial("Unsupported") }
+            spot = CGPoint(x: r.midX, y: r.midY)
+          }
+          // The pointer goes there first: what lies under it is what gets the wheel.
+          guard
+            let move = CGEvent(
+              mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: spot,
+              mouseButton: .left),
+            let turn = wheel(dx, dy, at: spot)
           else { throw Denial("Unsupported") }
-          event.location = CGPoint(x: r.midX, y: r.midY)
-          try control.post(event)
+          try control.post(move)
+          guard current(w) else { throw Denial("FocusChanged", "partial") }
+          try control.post(turn)
         case "click", "drag":
           guard let point = p[action == "click" ? "point" : "from"] as? Object else {
             throw Denial("StaleFrame")
@@ -341,24 +399,15 @@ extension Desktop {
         }
       } catch {
         control.release()
-        throw error
+        guard front && !persist else { throw error }
+        throw undone(
+          error,
+          ours: { NSWorkspace.shared.frontmostApplication == w.owner },
+          live: { (try? control.check()) != nil },
+          giveBack: { try giveBack(w, watch, pointer: pointed) })
       }
       if front && !persist {
-        if current(w), let original = watch.original {
-          if let pt = watch.cursor, ["click", "drag"].contains(action) {
-            restored = CGWarpMouseCursorPosition(pt) == .success
-          }
-          if original != w.owner { restored = original.activate(options: []) && restored }
-          if let window = watch.window {
-            restored =
-              restored && AXUIElementPerformAction(window, "AXRaise" as CFString) == .success
-          }
-          if restored {
-            restored = try awaitState(250) { NSWorkspace.shared.frontmostApplication == original }
-          }
-        } else {
-          restored = false
-        }
+        restored = try current(w) && giveBack(w, watch, pointer: pointed)
       }
       let count = watch.count()
       if !front && count != 0 { throw Denial("FocusChanged", "partial") }

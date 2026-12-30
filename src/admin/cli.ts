@@ -2,10 +2,10 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
-import { features } from "../features.ts";
 import { installPreset } from "../guard/preset.ts";
 import { applyMainFallback } from "../models/apply.ts";
 import { isRecord } from "../core/private-files.ts";
+import { visibleForTerminal } from "../core/terminal-text.ts";
 import { configRootOf } from "../shared.ts";
 import { autoSync, modelSettings, setDefaultModel } from "./models.ts";
 import { doctor, renderChecks } from "./doctor.ts";
@@ -46,6 +46,8 @@ export async function main(
   try {
     switch (args[0]) {
       case "doctor": {
+        // Only this command needs every feature; the others start without reading them.
+        const { features } = await loadPart("nmr doctor", () => import("../features.ts"), "run the command again");
         const checks = doctor({
           root: configRoot,
           agentDir,
@@ -70,7 +72,7 @@ export async function main(
           const automatic = args.includes("--auto");
           const result = await autoSync(agentDir, undefined, automatic);
           if (result.reason) {
-            console.error(`WARN models: ${result.reason}`);
+            console.error(`WARN models: ${visibleForTerminal(result.reason)}`);
             if (!automatic) process.exitCode = 1;
           } else if (!automatic) console.log(`Models ${result.status}.`);
         } else if (args[1] === "apply") {
@@ -151,7 +153,7 @@ export async function main(
         throw new Error("Unknown admin command.");
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(visibleForTerminal(error instanceof Error ? error.message : String(error)));
     process.exitCode = 1;
   }
 }

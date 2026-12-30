@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { command as bugCommand } from "../../src/feedback/index.ts";
 
 const skill = fileURLToPath(new URL("../../skills/github/", import.meta.url));
 const program = join(skill, "scripts", "github.mjs");
@@ -401,4 +402,10 @@ test("as a program: JSON on stdout, errors on stderr, exit statuses, and no logi
   }
   const shown = spawnSync("node", [program, "pr", "--help"], { env: { PATH: process.env.PATH!, HOME: dir }, encoding: "utf8" });
   expect([shown.status, shown.stdout.includes("update-branch")]).toEqual([0, true]);
+});
+
+test("a missing or broken command is told to the user with /bug, never filed as an issue by itself", () => {
+  const sentence = readFileSync(join(skill, "SKILL.md"), "utf8").split(/(?<=\.)\s/).find((part) => part.includes(`/${bugCommand}`));
+  expect(sentence).toMatch(/tell the user/);
+  expect(sentence).toMatch(/issue/);
 });

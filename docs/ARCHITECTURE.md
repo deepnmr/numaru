@@ -12,7 +12,7 @@ numaru 는 mitdol 엔진이 올리는 층 하나다. 엔진은 `layer.json` 의 
 
 ## 규칙
 
-- 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 둘이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수와 카테고리 설명을 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
+- 기능 폴더는 다른 기능 폴더를 직접 가져오지 않는다. `src/core/` 와 뿌리의 계약 파일(`contract.ts`, `services.ts`, `shared.ts`)만 가져오고, 서로는 서비스로 만난다. 예외는 셋이다: `src/delegate/` 가 `src/models/` 의 대체 순서 함수와 카테고리 설명을 가져온다. `src/admin/` 의 관리 명령은 세션 밖에서 돌아 서비스가 없으므로 `src/guard/` 와 `src/models/` 의 설치용 함수(권한 묶음 넣기, 모델 목록 합치기)를 직접 가져온다. `src/kibitzer/` 의 상주 검색은 guard 기능이 꺼져 있어도 `engine.json` 의 읽기 규칙을 지켜야 하므로 `src/guard/` 의 검색 규칙 판정(search-rules)을 직접 가져온다. `node scripts/check-docs.mjs --architecture` 가 이 규칙을 검사한다.
 - 다른 기능의 서비스는 쓸 때 `shared.hasService` 로 있는지 본다(그 기능이 꺼져 있을 수 있다).
 - numaru 가 쓰는 파일은 `src/core/private-files.ts` 로 쓴다(파일 0600, 폴더 0700, 임시 파일 뒤 이름 바꾸기). 여러 세션이 함께 고치는 폴더는 `src/core/lock.ts` 로 잠근다. 잠금은 주인 프로세스가 사라졌거나 pid 가 다시 쓰인 증거가 있을 때만 풀리므로, 잠근 채 오래 걸리는 일을 하지 않는다.
 - 명령을 실행하는 도구는 시작 전에 `guard` 서비스의 셸 판정을 받는다. 파일을 쓰는 층 도구는 만들지 않는다(엔진의 쓰기 권한 판정을 받을 방법이 없기 때문이다). `src/edits/` 의 서식은 엔진이 방금 허락하고 쓴 파일만 다시 쓴다.

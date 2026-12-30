@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installPreset } from "../../src/guard/preset.ts";
 import { createKibitzer } from "../../src/kibitzer/index.ts";
-import type { ResidentOptions, ToolAnswer, TurnResult } from "../../src/kibitzer/resident.ts";
+import { startResident, type ResidentOptions, type ToolAnswer, type TurnResult } from "../../src/kibitzer/resident.ts";
+import { workerTools } from "../../src/kibitzer/worker.ts";
 import { memory } from "../../src/memory/index.ts";
 import type { MemoryService } from "../../src/services.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
@@ -16,11 +19,12 @@ afterEach(async () => {
 type Judge = (ask: ResidentOptions["answer"], message: string) => Partial<TurnResult> | void | Promise<Partial<TurnResult> | void>;
 
 function world(judge: Judge) {
-  const seen = { started: 0, closed: 0, turns: [] as string[], steers: [] as string[], models: [] as string[] };
+  const seen = { started: 0, closed: 0, turns: [] as string[], steers: [] as string[], models: [] as string[], options: [] as ResidentOptions[] };
   let clock = 1_800_000_000_000;
   const feature = createKibitzer(
     (options) => {
       seen.started++;
+      seen.options.push(options);
       seen.models.push(options.model?.id ?? "");
       return {
         async turn(message) {
@@ -35,6 +39,7 @@ function world(judge: Judge) {
     () => clock,
   );
   fake = createFake(memory, feature);
+  fake.activeTools = ["read", "bash", "edit"];
   const notes = fake.shared.service<MemoryService>("memory");
   const note = (name: string, description: string) => notes.save({ name, description, body: `${description}. Details.` });
   const prompt = async (text: string) => {
@@ -149,7 +154,7 @@ test("the resident reads inside the project only, sees masked text and stops at 
       ["read", { path: ".env" }],
       ["read", { path: "../outside" }],
       ["read", { path: "link" }],
-      ["grep", { pattern: "need(le)" }],
+      ["project_search", { pattern: "need(le)" }],
       ["memory", { op: "search", query: "cache clearing" }],
       ["memory", { op: "save", name: "x" }],
       ["session_entries", { since: 0 }],
@@ -174,6 +179,86 @@ test("the resident reads inside the project only, sees masked text and stops at 
   expect(answers[4]!.text).toStartWith("plain.txt:1:");
   expect(answers[4]!.text).not.toContain(".env");
   expect(JSON.stringify([answers, seen.turns])).not.toContain(token);
+});
+
+test("with the permission preset installed the search works and leaves out what the rules close; broken rules close all", async () => {
+  const answers: string[] = [];
+  const { note, prompt } = world(async (ask) => {
+    try {
+      answers.push((await ask("project_search", { pattern: "needle" })).text);
+    } catch (error) {
+      answers.push(String(error));
+    }
+  });
+  const agentDir = fake.shared.agentDir();
+  installPreset({ agentDir });
+  const file = join(agentDir, "engine.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  config.permissions.rules.push({ tool: "read", match: "*/vault/*", action: "deny" });
+  writeFileSync(file, JSON.stringify(config));
+  mkdirSync(join(fake.home, "vault"));
+  for (const name of ["plain.txt", "vault/plan.txt"]) writeFileSync(join(fake.home, name), "needle");
+  note("cache-one", "Cache clearing notes");
+  note("beta-queue", "beta queue ordering bug");
+  await prompt("cache clearing");
+  for (let i = 0; i < 200 && answers.length < 1; i++) await Bun.sleep(10);
+  expect(answers).toEqual(["plain.txt:1: needle"]);
+  writeFileSync(file, '{ "permissions": { "rules": [{ "tool": "read", "deny": "*/vault/*" }] } }');
+  await prompt("beta queue");
+  for (let i = 0; i < 200 && answers.length < 2; i++) await Bun.sleep(10);
+  expect(answers[1]).toContain("Cannot read valid permissions");
+  expect(answers[1]).not.toContain("vault");
+});
+
+test("the resident gets the file tools only when the session can read files, and loses them with it", async () => {
+  const answers: ToolAnswer[] = [];
+  const { seen, note, prompt } = world(async (ask) => {
+    for (const [tool, args] of [["read", { path: "plain.txt" }], ["project_search", { pattern: "needle" }], ["session_entries", { since: 0 }]] as const) answers.push(await ask(tool, args));
+    return { tokens: 30_000 };
+  });
+  writeFileSync(join(fake.home, "plain.txt"), "needle");
+  note("cache-one", "Cache clearing notes");
+  note("beta-queue", "beta queue ordering bug");
+  fake.activeTools = ["find", "ls", "edit", "memory"];
+  await prompt("cache clearing");
+  expect(answers.map(({ failed }) => failed === true)).toEqual([true, true, false]);
+  expect(answers[0]!.text).toContain("no access to files");
+  // The full conversation hands over to a new resident, which goes by what the session has now.
+  fake.activeTools = ["bash"];
+  await prompt("beta queue");
+  for (let i = 0; i < 200 && answers.length < 6; i++) await Bun.sleep(10);
+  expect(answers.slice(3).map(({ failed }) => failed === true)).toEqual([false, false, false]);
+  expect(seen.options.map(({ files, instructions }) => [files, instructions.includes("project_search")])).toEqual([[false, false], [true, true]]);
+});
+
+test("the process of the resident is started with the tools it was given", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "numaru-resident-"));
+  const entry = process.argv[1]!;
+  try {
+    // Stands for nmr: it names its tools as the model it opened, which the resident then reports as the wrong one.
+    process.argv[1] = join(dir, "nmr.mjs");
+    writeFileSync(
+      process.argv[1],
+      `const id = process.argv[process.argv.indexOf("--tools") + 1];
+console.log(JSON.stringify({ type: "response", command: "get_state", success: true, data: { model: { provider: "tools", id } } }));
+process.stdin.resume();`,
+    );
+    const tools = async (files: boolean) => {
+      const resident = startResident({ cwd: dir, model: { provider: "p", id: "m" }, instructions: "x", files, answer: () => ({ text: "" }) });
+      const { error } = await resident.turn("x");
+      resident.close();
+      return /opened tools\/(\S+) instead/.exec(error ?? "")?.[1];
+    };
+    expect(await tools(true)).toBe("read,project_search,session_entries,memory,nudge");
+    expect(await tools(false)).toBe("session_entries,memory,nudge");
+  } finally {
+    process.argv[1] = entry;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no tool of the resident has the name of a search of the engine", () => {
+  expect(workerTools.map((tool) => String(tool.name)).filter((name) => ["grep", "find", "ls"].includes(name))).toEqual([]);
 });
 
 test("a failed resident is replaced after a pause, with the next model and the same note", async () => {

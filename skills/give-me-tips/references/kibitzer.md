@@ -55,9 +55,11 @@ running turn instead of starting another.
 
 ## 4. Five tools that can only look
 
-`read` and `grep` in the project (files git ignores stay out), `session_entries(since)` (30 messages from a
+`read` and `project_search` in the project (files git ignores stay out of the search, and so do files a `read` or
+`grep` rule of `engine.json` denies or asks about), `session_entries(since)` (30 messages from a
 position, 600 characters each, masked), `memory` with `search` (best 8) and `read` (6000 characters), and
-`nudge(name, hint)`. The resident's own tools do nothing: each call goes as a request of at most 1900
+`nudge(name, hint)`. The first two are there only while the session itself has `read`, `grep`, `bash` or `powershell`,
+and they never open the agent folder, saved conversations or the memory, also when the session works in there. The resident's own tools do nothing: each call goes as a request of at most 1900
 characters to the main process, which checks and answers it. Its process holds no tool that can write, run or
 send. `kibitzer.queryExpansion` lets its searches add synonyms, words in the user's other languages, looser
 words and a sample sentence; they count less than the query.

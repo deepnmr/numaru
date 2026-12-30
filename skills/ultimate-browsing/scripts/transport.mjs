@@ -37,6 +37,8 @@ function viaPython(request, timeout) {
 				resolve({ error: `impersonate.py gave no answer: ${err.trim().split("\n").at(-1) ?? ""}`.slice(0, 300) });
 			}
 		});
+		// A program that ends before it has read this breaks the pipe; "close" then tells why.
+		child.stdin.on("error", () => {});
 		child.stdin.end(JSON.stringify(request));
 	});
 }

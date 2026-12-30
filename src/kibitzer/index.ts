@@ -1,19 +1,21 @@
 // Kibitzer: one resident, read-only advisor per session. It follows the session as short masked events, is asked only
 // when a stored note it has not judged yet comes into play, and can do one thing: pass such a note on.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { FeatureModule, ModelRef, Session } from "../contract.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-files.ts";
 import { holdsSecret, maskAssignments, maskEnvironment, maskShortKeys, redactSecrets } from "../core/secrets.ts";
 import type { GuardService, KibitzerStateService, MemoryService, ModelsService } from "../services.ts";
+import { searchPolicy } from "../guard/search-rules.ts";
 import { clip, createEvents } from "./events.ts";
 import { excerpt, excerptWords, planQueries, rank, type Note } from "../core/rank.ts";
 import { startResident, type Resident, type StartResident, type ToolAnswer } from "./resident.ts";
 import { caps, defaults, effective, schema, type Settings } from "./settings.ts";
 import { acquireSlot } from "./slots.ts";
 import { envelope, hintProblem, instructions, recollection, type Nudge } from "./text.ts";
-import { readFile, searchFiles } from "./workspace.ts";
+import { fileTools } from "./worker.ts";
+import { readFile, searchFiles, type Access } from "./workspace.ts";
 
 const entryType = "kibitzer";
 const quietMs = 90_000;
@@ -24,6 +26,9 @@ const candidates = 5;
 const recentPrompts = 6;
 const recentTools = 8;
 const traceDays = 7;
+
+/** Listings such as `ls` or `find` show names, never what a file holds, so they do not count. */
+const readingTools: ReadonlySet<string> = new Set(["read", "grep", "bash", "powershell"]);
 
 const words = (value: unknown, found: string[] = []): string[] => {
   if (typeof value === "string") found.push(value);
@@ -51,6 +56,14 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
       const mask = (text: string) => maskShortKeys(maskAssignments(maskEnvironment(guard()?.redact(text).text ?? redactSecrets(text).text)));
       const secret = (text: string) => guard()?.holdsSecret(text) ?? holdsSecret(text);
       const memory = () => (shared.hasService("memory") ? shared.service<MemoryService>("memory") : undefined);
+      /** Sign-ins, conversations and memories are no project files, wherever the session works. */
+      const access = (): Access => ({
+        policy: searchPolicy(join(shared.agentDir(), "engine.json")),
+        closed: [shared.agentDir(), ...["memory", "workers", "kibitzer"].map((name) => join(shared.configRoot(), name))],
+        transcripts: [api.context().session.file()].flatMap((file) => (file ? [dirname(file)] : [])),
+      });
+      /** The resident may open files only while the session itself has a tool that shows what is in them. */
+      const files = () => api.context().session.activeTools().some((name) => readingTools.has(name));
       const folder = () => join(shared.configRoot(), "kibitzer");
       const log = createEvents(() => ({ ...caps, ...settings().eventCaps }), mask);
       const stopped = new AbortController();
@@ -113,6 +126,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
         const current = turn;
         if (!current || stopped.signal.aborted) return { text: "This turn is over.", failed: true };
         if (tool === "nudge") return nudge(current, String(args.name), String(args.hint));
+        if (fileTools.has(tool) && !files()) return { text: "This session has no access to files.", failed: true };
         const { toolBudget, queryExpansion } = settings();
         if (++current.calls > toolBudget) {
           current.stop ??= "budget";
@@ -125,16 +139,17 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
             text: mask(
               readFile(
                 session.cwd(),
+                access(),
                 String(args.path),
                 typeof args.offset === "number" ? args.offset : undefined,
                 typeof args.limit === "number" ? args.limit : undefined,
               ),
             ),
           };
-        if (tool === "grep")
+        if (tool === "project_search")
           return {
             text: mask(
-              await searchFiles(session.cwd(), String(args.pattern), typeof args.path === "string" ? args.path : ".", args.ignoreCase === true),
+              await searchFiles(session.cwd(), access(), String(args.pattern), typeof args.path === "string" ? args.path : ".", args.ignoreCase === true),
             ),
           };
         if (tool === "session_entries") {
@@ -284,10 +299,14 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           carried = "";
           wakes++;
           const first = resident === undefined;
-          const open = chain.filter((model) => !refused.has(keyOf(model)));
-          const ladder = open.length > 0 ? open : chain;
+          const left = chain.filter((model) => !refused.has(keyOf(model)));
+          const ladder = left.length > 0 ? left : chain;
           let model = resident ? used : ladder[failures % ladder.length];
-          resident ??= start({ cwd: session.cwd(), model, instructions, answer });
+          const open = (chosen: ModelRef | undefined) => {
+            const allowed = files();
+            return start({ cwd: session.cwd(), model: chosen, instructions: instructions(allowed), files: allowed, answer });
+          };
+          resident ??= open(model);
           let active = resident;
           const current = {
             accepted: [] as Nudge[],
@@ -321,7 +340,7 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
             tried.add(keyOf(candidate));
             dismiss();
             model = candidate;
-            resident = active = start({ cwd: session.cwd(), model, instructions, answer });
+            resident = active = open(model);
             result = await active.turn(message);
           }
           if (!result.unavailable) used = model;

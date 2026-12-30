@@ -27,6 +27,7 @@ request
  +- a page the user's browser opens (read, click, picture, QA, login)    not here: browser skill
  +- a plain search                                                         not here: web_search
  +- an address answers 403, Cloudflare or another WAF page                TIER 1 fetch chain
+ +- an X thread, more than its one post                                   TIER 2 at once: the APIs give single posts
  +- subtitles or data of YouTube, Vimeo, TikTok                           TIER 1 yt-dlp
  +- a copy of a dead or changed page                                      TIER 1 copies, with their date
  +- Xiaohongshu, Douyin, Weibo, Bilibili, V2EX, WeChat                     TIER 1.5 agent-reach
@@ -35,6 +36,15 @@ request
  +- the blocked host also needs a click, scrolling or a picture           TIER 2a owned browser
  +- the user's account on a host the owned browser cannot pass            TIER 2b the user's browser
 ```
+
+The row picks where you begin, not where you end:
+
+- **It fails, or gives a shell or a part:** take the next route that is left, up through tier 2, without asking whether to
+  go on. Only what needs the user's word anyway still waits for it: an installation, a key, their account.
+- **You have the content that was asked for:** stop as soon as it is there. No further tier "to be sure"; the one exception
+  is a `proxy` result, which needs its second source.
+- **No route had it:** tell the user what you tried, with the result of each route, and what is still missing. A part you did
+  get is handed over as a part.
 
 Open the reference of the chosen tier first: [references/engine.md](references/engine.md),
 [references/platforms.md](references/platforms.md), [references/stealth.md](references/stealth.md).

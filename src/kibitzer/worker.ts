@@ -18,8 +18,10 @@ export const workerTools = [
     required: ["path"],
   },
   {
-    name: "grep",
-    description: "Search the project files by JavaScript regular expression, line by line. Files git ignores are left out. Read-only.",
+    // Not named "grep": the engine refuses a tool under the name of its own search as soon as any rule could mean a file
+    // below the folder, because it cannot filter the results. The search leaves such files out itself (workspace.ts).
+    name: "project_search",
+    description: "Search the project files by JavaScript regular expression, line by line. Files git ignores and files the permission rules close are left out. Read-only.",
     properties: { pattern: text(400), path: text(1000), ignoreCase: { type: "boolean" } },
     required: ["pattern"],
   },
@@ -52,6 +54,13 @@ export const workerTools = [
     required: ["name", "hint"],
   },
 ] as const;
+
+/** Offered and answered only while the session itself can read files. */
+export const fileTools: ReadonlySet<string> = new Set(["read", "project_search"]);
+
+/** The tools a resident gets. Without `files` it has none that opens a file of the project. */
+export const toolNames = (files: boolean): string[] =>
+  workerTools.map(({ name }) => name).filter((name) => files || !fileTools.has(name));
 
 export function setupWorker(api: Api): void {
   for (const { name, description, properties, required } of workerTools)

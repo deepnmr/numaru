@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { closeSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
+import { searchable, type SearchPolicy } from "../guard/search-rules.ts";
 import { clip } from "./events.ts";
 import { gitEnvironment } from "../core/git-env.ts";
 
@@ -24,15 +25,50 @@ function hidden(path: string): boolean {
     );
 }
 
-/** The real path of a file inside the project, or an error the model can read. */
-function inside(root: string, path: string): string {
-  const base = realpathSync(root);
-  const target = realpathSync(resolve(base, path));
-  const rel = relative(base, target);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-    throw new Error("The path is outside the project folder.");
-  if (hidden(rel)) throw new Error("Hidden and private files cannot be read.");
-  return target;
+/** What of the project the resident may look at. */
+export interface Access {
+  /** The permission rules of the engine, for the files a search opens. The engine itself checks each `read`. */
+  policy: SearchPolicy;
+  /** Folders nothing is read from, also when the project lies inside one of them. */
+  closed: readonly string[];
+  /** Folders of saved conversations. One that holds the whole project closes only the conversations in it. */
+  transcripts: readonly string[];
+}
+
+const within = (folder: string, path: string): boolean => {
+  const rel = relative(folder, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+/** Throws for a real path that holds sign-ins, conversations or memories. */
+function closer(base: string, { closed, transcripts }: Access): (path: string) => void {
+  const place = (folder: string) => {
+    try {
+      return realpathSync.native(folder);
+    } catch {
+      return resolve(folder);
+    }
+  };
+  const folders = closed.map(place);
+  const saved: string[] = [];
+  for (const folder of transcripts.map(place)) (within(folder, base) ? saved : folders).push(folder);
+  return (path) => {
+    if (folders.some((folder) => within(folder, path)) || (path.endsWith(".jsonl") && saved.some((folder) => within(folder, path))))
+      throw new Error("Sign-ins, conversations and memories cannot be read.");
+  };
+}
+
+/** Turns a path into the real one of a file the resident may open, or throws an error the model can read. */
+function gate(root: string, access: Access): (path: string) => string {
+  const base = realpathSync.native(root);
+  const check = closer(base, access);
+  return (path) => {
+    const target = realpathSync.native(resolve(base, path));
+    if (!within(base, target)) throw new Error("The path is outside the project folder.");
+    if (hidden(relative(base, target))) throw new Error("Hidden and private files cannot be read.");
+    check(target);
+    return target;
+  };
 }
 
 function content(path: string): string | undefined {
@@ -49,8 +85,8 @@ function content(path: string): string | undefined {
   }
 }
 
-export function readFile(root: string, path: string, offset = 1, limit = 400): string {
-  const text = content(inside(root, path));
+export function readFile(root: string, access: Access, path: string, offset = 1, limit = 400): string {
+  const text = content(gate(root, access)(path));
   if (text === undefined) throw new Error("Not a text file.");
   const start = Math.max(1, Math.trunc(offset)) - 1;
   return clip(
@@ -59,8 +95,10 @@ export function readFile(root: string, path: string, offset = 1, limit = 400): s
   );
 }
 
-export interface ScanRequest {
+export interface ScanRequest extends Access {
   root: string;
+  /** The project folder as the session names it. A rule may be written for that name or for the real one. */
+  cwd: string;
   start: string;
   pattern: string;
   ignoreCase: boolean;
@@ -102,20 +140,31 @@ function* walk(start: string): Generator<string> {
 }
 
 /** The search itself; runs in the thread of scan.ts. */
-export function scan({ root, start, pattern, ignoreCase }: ScanRequest, found: (line: string) => void): void {
+export function scan(request: ScanRequest, found: (line: string) => void): void {
+  const { root, cwd, start, pattern, ignoreCase, policy } = request;
+  const inside = gate(root, request);
   const wanted = new RegExp(pattern, ignoreCase ? "iu" : "u");
+  const allowed = searchable(policy);
   let files = 0;
   let bytes = 0;
   let hits = 0;
   for (const file of statSync(start).isFile() ? [start] : (listed(root, start) ?? walk(start))) {
     const name = relative(root, file);
     if (hidden(name)) continue;
+    // The git index goes on naming files under a folder that has since become a link; only the resolved location decides.
+    let real: string;
+    try {
+      real = inside(file);
+    } catch {
+      continue;
+    }
+    if (![...new Set([join(cwd, name), file, real])].every(allowed)) continue;
     if (++files > scanFiles || bytes > scanBytes) return found("(stopped: too much to search; name a folder)");
     let body: string | undefined;
     try {
       const info = lstatSync(file);
       if (!info.isFile() || info.size > fileBytes) continue;
-      body = content(file);
+      body = content(real);
     } catch {
       continue;
     }
@@ -130,10 +179,17 @@ export function scan({ root, start, pattern, ignoreCase }: ScanRequest, found: (
 }
 
 /** Searches the project by regular expression. A pattern that runs away is ended after ten seconds. */
-export function searchFiles(root: string, pattern: string, path = ".", ignoreCase = false, limitMs = scanMs): Promise<string> {
+export function searchFiles(
+  root: string,
+  access: Access,
+  pattern: string,
+  path = ".",
+  ignoreCase = false,
+  limitMs = scanMs,
+): Promise<string> {
   if (!pattern.trim()) throw new Error("A pattern is required.");
   void new RegExp(pattern, "u");
-  const request: ScanRequest = { root: realpathSync(root), start: inside(root, path), pattern, ignoreCase };
+  const request: ScanRequest = { ...access, root: realpathSync.native(root), cwd: resolve(root), start: gate(root, access)(path), pattern, ignoreCase };
   return new Promise((done, fail) => {
     const lines: string[] = [];
     const worker = new Worker(new URL("./scan.ts", import.meta.url), { workerData: request, execArgv: [] });

@@ -74,8 +74,9 @@ function open(stream, input, child) {
 		new Promise((done, refuse) => {
 			const seen = state.events.find((event) => event.event === name && test(event));
 			if (seen) return done(seen);
+			if (state.phase === "gone") return refuse(new Failure("terminated", "the debug session has ended"));
 			const timer = setTimeout(() => refuse(new Failure("timeout", `no ${name} event within ${TIMEOUT} ms`)), TIMEOUT);
-			state.waiters.push({ name, test, done: (event) => (clearTimeout(timer), done(event)) });
+			state.waiters.push({ name, test, done: (event) => (clearTimeout(timer), done(event)), refuse: (error) => (clearTimeout(timer), refuse(error)) });
 		});
 	stream.on("data", (chunk) => {
 		state.buffer = Buffer.concat([state.buffer, chunk]);
@@ -95,9 +96,16 @@ function open(stream, input, child) {
 		state.phase = "gone";
 		for (const { refuse, timer } of state.pending.values()) clearTimeout(timer), refuse(new Failure("terminated", why));
 		state.pending.clear();
+		for (const waiter of state.waiters.splice(0)) waiter.refuse(new Failure("terminated", why));
 	};
 	stream.on("close", () => lost("the adapter closed the connection"));
 	stream.on("error", (error) => lost(error.message));
+	// An adapter that no longer reads cannot be asked to end either.
+	if (input !== stream)
+		input.on("error", (error) => {
+			lost(`the adapter no longer reads: ${error.message}`);
+			child?.kill();
+		});
 	return state;
 }
 
@@ -163,6 +171,8 @@ async function start(state, id, kind, args) {
 	state.capabilities = init.body ?? {};
 	// debugpy sends initialized only after the launch request has come, so that answer is awaited last.
 	const answer = state.request(kind, args);
+	// When the adapter ends meanwhile, the event below is refused first; this refusal must not count as unhandled.
+	answer.catch(() => {});
 	await state.event("initialized");
 	for (const file of breakpoints.keys()) await sync(state, file);
 	if (state.capabilities.supportsConfigurationDoneRequest !== false) await state.request("configurationDone");

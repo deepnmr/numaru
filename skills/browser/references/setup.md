@@ -16,7 +16,7 @@
 |---|---|
 | `ready` | Work. Read `remedy` about logins. |
 | `no-ego` | Installing ego lite is the user's step. Say so in one sentence and wait, then run the doctor again. |
-| `ego-broken` | Ask the user to open ego lite, then run the doctor again. |
+| `ego-broken` | Open it yourself first: `open -g -a "ego lite"` on macOS (`-g` leaves the user's window in front), its application elsewhere. Give it a few seconds and run the doctor again. Still `ego-broken`, or it cannot be started: now ask the user to open ego lite and see what it shows. Never quit or restart a running one. |
 | `attached-off` | The setting forbids the attached engine. A signed-in task cannot be done; say so. Do not change the setting yourself. |
 
 The owned engine needs `owned.library` and `owned.browser`. If either is missing: `nmr browser install` puts playwright-core
