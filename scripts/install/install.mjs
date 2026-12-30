@@ -23,6 +23,28 @@ import { newer, requireSigned, untar, verifyBundle } from "./archive.mjs";
 export { newer };
 
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+const windows = process.platform === "win32";
+/** The file name of a launcher: a batch file on Windows, a shell script elsewhere. */
+export const launcherName = (command) => (windows ? `${command}.cmd` : command);
+/** The environment for an engine that shall take `home` as the home folder; os.homedir() reads USERPROFILE on Windows. */
+export const homeEnv = (home) => ({ ...process.env, HOME: home, ...(windows ? { USERPROFILE: home } : {}) });
+
+// cmd takes these as syntax, also inside the arguments of a batch file it starts.
+const meta = /([()\][%!^"`<>&|;, *?])/g;
+/**
+ * Runs an engine launcher and returns what it printed. Node.js does not start a batch file without a shell, so
+ * on Windows the command line for cmd is written here; the escapes are doubled because the launcher passes its
+ * arguments on with %*, where cmd reads them once more.
+ */
+export function runEngine(command, args, options = {}) {
+  if (!windows) return execFileSync(command, args, options);
+  const word = (arg) => {
+    const quoted = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
+    return quoted.replace(meta, "^$1").replace(meta, "^$1");
+  };
+  const line = [command.replace(meta, "^$1"), ...args.map(word)].join(" ");
+  return execFileSync(line, { ...options, shell: true });
+}
 // Resolve HOME aliases (such as macOS /var), but never follow a linked install root.
 function installRootAt(home, name) {
   const root = join(realpathSync(home), name);
@@ -62,7 +84,7 @@ function checkRelease(root, release, bundle) {
         visit(path);
         continue;
       }
-      const file = relative(release, path);
+      const file = relative(release, path).split(sep).join("/");
       const bytes = expected.get(file);
       if (!bytes || !stat.isFile() || stat.nlink !== 1 || stat.size !== bytes.length || !readFileSync(path).equals(bytes))
         mismatch();
@@ -83,27 +105,35 @@ export async function activate(installRoot, target, engineBin) {
   const release = join(root, "releases", version);
   if (typeof target !== "string") checkRelease(root, release, target);
   const template = typeof target === "string"
-    ? readFileSync(join(release, "admin/nmr"), "utf8")
-    : target.files.get("admin/nmr").toString();
+    ? readFileSync(join(release, "admin", launcherName("nmr")), "utf8")
+    : target.files.get(`admin/${launcherName("nmr")}`).toString();
   const libexec = join(root, "libexec");
   directory(libexec);
-  execFileSync(
+  runEngine(
     engineBin,
     ["layer", "link", join(release, "layer"), "--bin-dir", libexec, "--force"],
-    { env: { ...process.env, HOME: dirname(root) }, stdio: "pipe" },
+    { env: homeEnv(dirname(root)), stdio: "pipe" },
   );
-  chmodSync(join(libexec, "nmr"), 0o700);
+  chmodSync(join(libexec, launcherName("nmr")), 0o700);
+  const paths = { "@NODE@": process.execPath, "@ROOT@": root, "@ENTRY@": join(release, "admin", "entry.ts") };
+  // The batch file names no version, so that its text survives an upgrade; this module finds the release.
+  if (windows)
+    put(
+      join(libexec, "nmr-start.mjs"),
+      typeof target === "string"
+        ? readFileSync(join(release, "admin", "nmr-start.mjs"))
+        : target.files.get("admin/nmr-start.mjs"),
+    );
+  if (windows && Object.values(paths).some((path) => /["\r\n]/.test(path)))
+    throw new Error("A path with a quote or a line break cannot be written into the launcher.");
   put(
-    join(root, "bin/nmr"),
-    template.replace(/@(?:NODE|ROOT|ENTRY)@/g, (token) =>
-      quote(
-        token === "@NODE@"
-          ? process.execPath
-          : token === "@ROOT@"
-            ? root
-            : join(release, "admin/entry.ts"),
-      ),
-    ),
+    join(root, "bin", launcherName("nmr")),
+    windows
+      ? template
+          // cmd reads a batch file in the console code page; the paths are written as UTF-8.
+          .replace("@CODEPAGE@", Object.values(paths).some((path) => /[^ -~]/.test(path)) ? "chcp 65001 >nul" : "::")
+          .replace(/@(?:NODE|ROOT)@/g, (token) => paths[token].replaceAll("%", "%%"))
+      : template.replace(/@(?:NODE|ROOT|ENTRY)@/g, (token) => quote(paths[token])),
     true,
   );
   put(join(root, "current-version"), version + "\n");
@@ -136,9 +166,9 @@ export function engineForUpgrade(tarball, root, current) {
       `The bundle holds an engine mitdol ${version} with different content than the installed mitdol ${version} (installed ${String(installed).slice(0, 12)}, bundle ${packaged.slice(0, 12)}). Nothing was installed.`,
     );
   // A release can still be on disk while the launcher selects another version.
-  const reported = execFileSync(current, ["--version"], {
+  const reported = runEngine(current, ["--version"], {
     encoding: "utf8",
-    env: { ...process.env, HOME: join(root, "engine") },
+    env: homeEnv(join(root, "engine")),
   }).trim().split(/\s+/).at(-1);
   if (reported !== version)
     throw new Error(`The installed mitdol launcher reports ${reported} instead of ${version}. Nothing was installed.`);
@@ -234,9 +264,9 @@ export async function installTarball(tarball, home, engineBin, { allowUnsigned =
       }
     }
     engineBin = resolve(engineBin);
-    execFileSync(engineBin, ["--version"], {
+    runEngine(engineBin, ["--version"], {
       stdio: "pipe",
-      env: { ...process.env, HOME: dirname(root) },
+      env: homeEnv(dirname(root)),
     });
     const release = join(root, "releases", bundle.version);
     const { installPreset } = await import(
@@ -281,7 +311,7 @@ if (
       values["engine-bin"],
       { allowUnsigned: values["allow-unsigned"] },
     );
-    console.log(join(installed.root, "bin/nmr"));
+    console.log(join(installed.root, "bin", launcherName("nmr")));
     console.log(
       `Add ${join(installed.root, "bin")} to PATH yourself; shell profiles were not changed.`,
     );

@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, equal, engineBin, exec, repoRoot } from "../lib.mjs";
+import { check, equal, engineBin, exec, repoRoot, launcherName } from "../lib.mjs";
 import { bundle } from "../admin-world.mjs";
 
 /** The folder npx would unpack: the install command beside one bundle. */
@@ -36,7 +36,7 @@ export default async function scenario(world) {
     readFileSync(join(world.home, ".numaru/current-version"), "utf8").trim();
   const installed = await first(engine);
   check(installed.code === 0, "first install: " + installed.stderr);
-  world.nmrPath = join(world.home, ".numaru/bin/nmr");
+  world.nmrPath = join(world.home, ".numaru", "bin", launcherName("nmr"));
   equal(current(), "0.1.0", "first install version");
   const again = await first(engine);
   check(

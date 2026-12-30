@@ -1,7 +1,7 @@
 // `nmr thread follow` on the real engine: a session's text, tools, questions and the end of its turn as they happen, masked
 // as thread_read masks; a reader that is stopped holds nothing up; Ctrl+C ends only the reader; a session that is killed
 // and started again, or opened in a second process, is followed on with a fresh state; closed and unknown ones are refused.
-import { spawn } from "node:child_process";
+import { start as spawn, launcherName } from "../lib.mjs";
 import { join } from "node:path";
 import { check, cleanEnv, equal, repoRoot } from "../lib.mjs";
 import { rpc } from "./plan-work-verify.mjs";
@@ -11,7 +11,7 @@ const key = `sk-ant-${"q".repeat(32)}`;
 /** A running `nmr thread follow`, read line by line. */
 export function follower(world, ...args) {
   const code = `import { main } from ${JSON.stringify(join(repoRoot, "src/admin/cli.ts"))}; await main(process.argv.slice(1), ${JSON.stringify(join(world.home, ".numaru"))});`;
-  const [command, ...before] = process.env.NUMARU_E2E_PACKAGE ? [join(world.home, ".numaru", "bin", "nmr")] : [process.execPath, "--input-type=module", "-e", code, "--"];
+  const [command, ...before] = process.env.NUMARU_E2E_PACKAGE ? [join(world.home, ".numaru", "bin", launcherName("nmr"))] : [process.execPath, "--input-type=module", "-e", code, "--"];
   const child = spawn(command, [...before, "thread", "follow", ...args, "--json"], { cwd: world.work, env: cleanEnv(world.home), stdio: ["ignore", "pipe", "pipe"] });
   const lines = [];
   let raw = "";

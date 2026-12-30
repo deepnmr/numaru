@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { start as spawn } from "../lib.mjs";
 import { check, scriptLayer } from "../lib.mjs";
 
 export default async function askHeadless(world) {

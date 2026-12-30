@@ -1,5 +1,5 @@
 // Test-only JSONL client. Every wait subscribes before the command that causes it.
-import { spawn } from "node:child_process";
+import { start as spawn } from "../../lib.mjs";
 import { once } from "node:events";
 import { scriptLayer } from "../../lib.mjs";
 

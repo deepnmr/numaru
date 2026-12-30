@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { start as spawn } from "../lib.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal, scriptLayer } from "../lib.mjs";

@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { childEnvironment } from "../core/child-environment.ts";
 import { isRecord } from "../core/private-files.ts";
+import { signalGroup } from "../core/process.ts";
 
 /** A request with a time limit of its own ran out. The server goes on. */
 export class RequestTimeout extends Error {}
@@ -197,7 +198,7 @@ export class Client {
     this.killed = true;
     if (this.process.pid !== undefined) {
       try {
-        process.kill(-this.process.pid, "SIGKILL");
+        signalGroup(this.process.pid, "SIGKILL");
       } catch {
         /* Already exited. */
       }

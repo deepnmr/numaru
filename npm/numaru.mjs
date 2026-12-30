@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // The npm package's only command: installs the bundle that lies beside this file below <home>/.numaru.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,10 +7,10 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { requireSigned, untar, verifyBundle } from "./archive.mjs";
-import { activate, installTarball } from "./install.mjs";
+import { activate, homeEnv, installTarball, launcherName, runEngine } from "./install.mjs";
 
 function engineVersion(home, command) {
-	const found = execFileSync(command, ["--version"], { encoding: "utf8", env: { ...process.env, HOME: join(home, ".numaru", "engine") } });
+	const found = runEngine(command, ["--version"], { encoding: "utf8", env: homeEnv(join(home, ".numaru", "engine")) });
 	return found.trim().split(/\s+/).at(-1);
 }
 
@@ -52,7 +51,6 @@ try {
 	if (values.help) {
 		console.log(usage);
 	} else {
-		if (process.platform === "win32") throw new Error("Windows is not supported yet. See docs/KNOWN-LIMITS.md in the numaru repository.");
 		const here = dirname(fileURLToPath(import.meta.url));
 		const bundles = readdirSync(here).filter((name) => /^numaru-.*\.tgz$/.test(name));
 		if (bundles.length !== 1) throw new Error("This numaru package is damaged: it must hold exactly one bundle.");
@@ -65,7 +63,7 @@ try {
 		const archive = [...bundle.files].find(([name]) => name.startsWith("engine/") && name.endsWith(".tgz"))?.[1];
 		const engine = archive && JSON.parse(untar(archive).get("package/package.json").toString()).version;
 		const home = resolve(values.home);
-		const command = join(home, ".numaru", "bin", "nmr");
+		const command = join(home, ".numaru", "bin", launcherName("nmr"));
 		const root = join(home, ".numaru");
 		const line = (name) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8").trim() : undefined);
 		const current = line("current-version");
@@ -87,13 +85,17 @@ try {
 			console.log(`Current: ${command}`);
 		} else {
 			console.log(`Installing numaru ${version} below ${join(home, ".numaru")} ...`);
-			const launcher = join(root, "engine", ".mitdol", "bin", "mitdol");
+			const launcher = join(root, "engine", ".mitdol", "bin", launcherName("mitdol"));
 			const kept = !values["engine-bin"] && engine && existsSync(launcher) && engineVersion(home, launcher) === engine ? launcher : undefined;
 			if (kept) sameEngineContent(home, engine, archive);
 			await installTarball(bytes, home, values["engine-bin"] ?? kept, { allowUnsigned: values["allow-unsigned"] });
 			console.log(`Installed: ${command}`);
 		}
-		console.log(`\nTo use it in this terminal:\n  export PATH="${dirname(command)}:$PATH"\n  nmr\n\nIn nmr, type /login to connect a model and /model to choose one.`);
+		const path =
+			process.platform === "win32"
+				? `  set "PATH=${dirname(command)};%PATH%"      (cmd)\n  $env:PATH = "${dirname(command)};$env:PATH"   (PowerShell)`
+				: `  export PATH="${dirname(command)}:$PATH"`;
+		console.log(`\nTo use it in this terminal:\n${path}\n  nmr\n\nIn nmr, type /login to connect a model and /model to choose one.`);
 	}
 } catch (error) {
 	console.error(`numaru: ${error instanceof Error ? error.message : String(error)}`);

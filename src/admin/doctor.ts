@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { launcherName, runLauncher } from "../core/launcher.ts";
 import {
   accessSync,
   constants,
@@ -97,10 +97,7 @@ export function doctor({
   root,
   modules,
   engine = (args) =>
-    execFileSync(join(root, "libexec/nmr"), args, {
-      encoding: "utf8",
-      env: process.env,
-    }),
+    runLauncher(join(root, "libexec", launcherName("nmr")), args),
   find = findExecutable,
   extra = () => [],
   agentDir = join(root, "agent"),

@@ -84,6 +84,9 @@ files.set(
   ),
 );
 collect(join(root, "bin/nmr"), "admin/nmr");
+collect(join(root, "bin/nmr.cmd"), "admin/nmr.cmd");
+collect(join(root, "bin/nmr-windows.mjs"), "admin/nmr-windows.mjs");
+collect(join(root, "bin/nmr-start.mjs"), "admin/nmr-start.mjs");
 for (const name of ["install.mjs", "archive.mjs", "release-keys.mjs"])
   collect(join(root, "scripts/install", name), `admin/${name}`);
 if (values["with-engine"]) {

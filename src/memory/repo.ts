@@ -1,7 +1,6 @@
 // One memory repository. Every change is one commit, made under a lock, or it leaves no trace at all.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { devNull } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "../core/child-environment.ts";
 import { withLockSync } from "../core/lock.ts";
@@ -76,7 +75,8 @@ const gitEnv = (): NodeJS.ProcessEnv => ({
   GIT_TERMINAL_PROMPT: "0",
   GIT_CONFIG_NOSYSTEM: "1",
   // Signing, hooks or aliases of the user must not change how memory is kept.
-  GIT_CONFIG_GLOBAL: devNull,
+  // Git for Windows opens "/dev/null" as its null device, but not the name Node.js gives it there.
+  GIT_CONFIG_GLOBAL: "/dev/null",
   // Reading takes no lock, so a reader that is killed leaves none.
   GIT_OPTIONAL_LOCKS: "0",
 });

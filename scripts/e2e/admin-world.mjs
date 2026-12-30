@@ -7,7 +7,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { exec, engineBin, repoRoot, check } from "./lib.mjs";
+import { exec, engineBin, launcherName, repoRoot, check } from "./lib.mjs";
 
 export const fixture = {
   providers: {
@@ -88,7 +88,7 @@ export async function install(
     timeoutMs: 120000,
   });
   check(result.code === 0, `install: ${result.stdout}${result.stderr}`);
-  world.nmrPath = join(world.home, ".numaru/bin/nmr");
+  world.nmrPath = join(world.home, ".numaru", "bin", launcherName("nmr"));
   return tarball;
 }
 export const privateWrite = (path, text) => {

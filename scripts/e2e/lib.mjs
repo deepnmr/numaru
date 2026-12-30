@@ -12,6 +12,13 @@ export const scriptLayer = join(repoRoot, "scripts", "e2e", "layers", "script-mo
 const strippedPrefixes = "kbsi omo pi senpi mitdol numaru nmr typesafe anthropic openai gemini google aws azure openrouter xai groq mistral herdr rezong";
 const strip = new RegExp(`^(${strippedPrefixes.toUpperCase().split(" ").join("|")})_`);
 
+const windows = process.platform === "win32";
+/** The file name of a launcher: a batch file on Windows. */
+export const launcherName = (command) => (windows ? `${command}.cmd` : command);
+// cmd takes these as syntax; a launcher passes its arguments on with %*, where cmd reads them once more.
+const meta = /([()\][%!^"`<>&|;, *?])/g;
+const batchWord = (arg) => `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`.replace(meta, "^$1").replace(meta, "^$1");
+
 export function engineBin() {
 	const bin = process.env.NUMARU_ENGINE_BIN ?? "";
 	if (bin === "" || !existsSync(bin)) throw new Error("NUMARU_ENGINE_BIN must be the path of the engine executable");
@@ -22,12 +29,20 @@ export function engineBin() {
 export function cleanEnv(home, extra = {}) {
 	const env = {};
 	for (const [key, value] of Object.entries(process.env)) if (!strip.test(key) && value !== undefined) env[key] = value;
-	return { ...env, HOME: home, ...extra };
+	// os.homedir() reads USERPROFILE on Windows.
+	return { ...env, HOME: home, ...(windows ? { USERPROFILE: home } : {}), ...extra };
+}
+
+/** spawn() that also starts a launcher on Windows: Node.js starts a batch file only through a shell. */
+export function start(command, args, options) {
+	return windows && /\.(?:cmd|bat)$/i.test(command)
+		? spawn([command.replace(meta, "^$1"), ...args.map(batchWord)].join(" "), { ...options, shell: true })
+		: spawn(command, args, options);
 }
 
 export function exec(command, args, { cwd, env, input, holdMs = 0, timeoutMs = 90_000 } = {}) {
 	return new Promise((resolveExec) => {
-		const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+		const child = start(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 		let stdout = "";
 		let stderr = "";
 		child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -78,7 +93,8 @@ export function lastAnswer(events) {
 export class World {
 	constructor(name) {
 		this.name = name;
-		this.root = realpathSync(mkdtempSync(join(tmpdir(), `numaru-e2e-${name}-`)));
+		// On Windows the temporary folder may be given in its short form (DONGHA~1), which no program answers with.
+		this.root = (windows ? realpathSync.native : realpathSync)(mkdtempSync(join(tmpdir(), `numaru-e2e-${name}-`)));
 		this.home = join(this.root, "home");
 		this.work = join(this.root, "work");
 		this.bin = join(this.root, "bin");
@@ -102,12 +118,12 @@ export class World {
 		if (pkg && layerDir === repoRoot) {
 			const result = await exec(process.execPath, [join(pkg, "numaru.mjs"), "--home", this.home], { env: this.env(), cwd: this.work, timeoutMs: 180_000 });
 			if (result.code !== 0) throw new Error(`install from ${pkg} failed: ${result.stdout}${result.stderr}`);
-			this.nmrPath = join(this.home, ".numaru", "bin", "nmr");
+			this.nmrPath = join(this.home, ".numaru", "bin", launcherName("nmr"));
 			return this.nmrPath;
 		}
 		const result = await exec(engineBin(), ["layer", "link", layerDir, "--bin-dir", this.bin], { env: this.env(), cwd: this.work });
 		if (result.code !== 0) throw new Error(`layer link failed: ${result.stdout}${result.stderr}`);
-		this.nmrPath = join(this.bin, "nmr");
+		this.nmrPath = join(this.bin, launcherName("nmr"));
 		return this.nmrPath;
 	}
 

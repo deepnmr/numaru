@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -11,6 +10,7 @@ import { configRootOf } from "../shared.ts";
 import { autoSync, modelSettings, setDefaultModel } from "./models.ts";
 import { doctor, renderChecks } from "./doctor.ts";
 import { loadPart } from "../core/reinstall.ts";
+import { launcherName, runLauncher } from "../core/launcher.ts";
 
 interface Installer {
   installTarball(
@@ -50,7 +50,7 @@ export async function main(
           root: configRoot,
           agentDir,
           modules: features,
-          engine: (more) => execFileSync(join(root, "libexec/nmr"), more, { encoding: "utf8", env: process.env }),
+          engine: (more) => runLauncher(join(root, "libexec", launcherName("nmr")), more),
         });
         console.log(
           args.includes("--json")

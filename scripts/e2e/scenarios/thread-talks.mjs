@@ -3,14 +3,14 @@
 // open twice gets its messages where it was opened last.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { check, cleanEnv, equal, repoRoot } from "../lib.mjs";
+import { check, cleanEnv, equal, repoRoot, launcherName } from "../lib.mjs";
 import { rpc } from "./plan-work-verify.mjs";
 
 export const call = (name, args) => ({ name, arguments: args });
 /** `nmr thread` without an installation, or that of the installed package (NUMARU_E2E_PACKAGE). */
 export function threadCommand(world, ...args) {
   const code = `import { main } from ${JSON.stringify(join(repoRoot, "src/admin/cli.ts"))}; await main(process.argv.slice(1), ${JSON.stringify(join(world.home, ".numaru"))});`;
-  const [command, ...before] = process.env.NUMARU_E2E_PACKAGE ? [join(world.home, ".numaru", "bin", "nmr")] : [process.execPath, "--input-type=module", "-e", code, "--"];
+  const [command, ...before] = process.env.NUMARU_E2E_PACKAGE ? [join(world.home, ".numaru", "bin", launcherName("nmr"))] : [process.execPath, "--input-type=module", "-e", code, "--"];
   const run = spawnSync(command, [...before, "thread", ...args, "--json"], { cwd: world.work, env: cleanEnv(world.home), encoding: "utf8" });
   check(run.stdout.trim().split("\n").length === 1, `one JSON line: ${run.stdout}${run.stderr}`);
   equal(run.stderr, "", "nothing on stderr");

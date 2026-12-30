@@ -41,10 +41,10 @@ try {
 		config: { engine },
 		bin: { numaru: "numaru.mjs" },
 		files: ["numaru.mjs", "install.mjs", "archive.mjs", "release-keys.mjs", bundle, "NOTICE", ...docs],
-		os: ["darwin", "linux"],
+		os: ["darwin", "linux", "win32"],
 	};
 	writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-	execFileSync("npm", ["pack", "--silent", "--offline", "--ignore-scripts", "--pack-destination", out], { cwd: stage, stdio: ["ignore", "ignore", "inherit"] });
+	execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["pack", "--silent", "--offline", "--ignore-scripts", "--pack-destination", out], { cwd: stage, stdio: ["ignore", "ignore", "inherit"] });
 	const packed = join(out, bundle);
 	if (!existsSync(packed)) throw new Error(`npm pack did not write ${packed}`);
 	console.log(packed);

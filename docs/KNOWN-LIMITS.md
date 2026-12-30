@@ -74,7 +74,23 @@ Y34 and Y38 await human confirmation. The other checks not run, and why, are lis
 | macOS, Apple Silicon | Installed, started and removed in a test account folder. The tests ran here. |
 | macOS, Intel | Not tested. There is no ready-made screen helper. |
 | Linux | Screen control was tested in Ubuntu 24.04 containers with an earlier engine. Installing and using numaru as a whole was not tested. GNOME and KDE were not tested. Wayland cannot take pictures or type. |
-| Windows | Not supported yet: the start program is a Unix shell script. Only the screen helper was tested, on Windows Server 2022. |
+| Windows | Experimental since 2026.12.30-5. On Windows 11 ARM64 (26200, a virtual machine) with Node.js 22.24: installation, `nmr upgrade`, `nmr rollback`, `nmr doctor`, a home folder with a blank and Korean letters, and conversations with the scripted model with tools, sub-agents and background commands. See "On Windows" below. The screen helper was tested on Windows Server 2022. |
+
+## On Windows
+
+Windows is experimental. It was not run with a real model, with the interactive screen or on an x64 computer.
+
+- Git for Windows is needed: the `bash` tool, background commands, monitors and memory (git repositories) use it.
+- In the run of 2026-12-30, of the 152 scenarios that run with the scripted model, 94 passed on Windows (the same version passed 140 on macOS; the other 12 need a Chromium and an engine archive the test computer did not have). The 58 that did not pass on Windows: scenarios whose test program uses Unix tools (`mkfifo`, `ps`, symbolic links, fake programs written as shell scripts, Python), those that need Chromium, and the limits below.
+- Messages between sessions (`thread`) are not available.
+- Windows has no permission bits that close a file or folder to everyone but its owner. Settings, sessions and memory are protected as far as the access list of your user folder protects them, and numaru does not check it. Do not install outside your home folder on a computer that several people use.
+- Background commands that outlive a killed numaru are not found and ended at the next start (the start time of a process is not known). Stopping ends the process and its children at once, without a signal.
+- The worktree isolation of `task`, the watch for a new file, the automatic sync of the model list (`ocx`), the download of `rg`, a background command under `--yolo` and the result report of `session_open` were not seen to pass on Windows. Whether the test program or the product is at fault was not settled.
+- `nmr` is a batch file (`nmr.cmd`). When another program passes arguments without escaping them by the rules of cmd, an `&`, `|` or `%` inside an argument can be read as a command. Do not pass text you do not trust as an argument. After Ctrl+C, cmd may ask whether to terminate the batch job.
+- An argument with a line break is cut short on its way through the batch file. Give a request of several lines on standard input or as `@file`. When the path of the home folder or of Node.js has letters outside ASCII, the launcher switches the code page of the console to UTF-8 (65001) and does not switch it back.
+- Windows looks for a program that is given by its name alone in the working folder before PATH. Where numaru calls `git` by name (memory, teams, the panel and others), a `git.exe` that lies in the project folder can be run instead. Do not use it in a repository you do not trust.
+- When a session ends while another process holds the folder with the copy of the conversation that the picking of facts used, the folder cannot be removed and may stay (below `.numaru\memory`).
+- Every start runs Node.js twice (about 0.4 seconds).
 
 ## Other limits
 

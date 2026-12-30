@@ -18,14 +18,21 @@ version number but other content, the command stops with an error and changes no
 before numaru 0.1.1 has no record to compare with; the command says so and keeps the installed engine.
 `nmr update` is an engine command for extensions; it does not update numaru.
 
+## Windows (experimental)
+
+The same command installs below `%USERPROFILE%\.numaru`; the command is `nmr.cmd` in `.numaru\bin`. Install
+[Git for Windows](https://git-scm.com/download/win) first: the shell tools and memory need it. Add the folder to
+`PATH` yourself, as the installer prints it for cmd and for PowerShell. `nmr upgrade --from` and `nmr rollback` work as
+elsewhere. What is not available or not verified on Windows is listed in [known limits](KNOWN-LIMITS.md), "On Windows".
+
 ## Permissions on macOS
 
 **화면 조작 권한 끄기:** `nmr`을 종료하고 시스템 설정 → 개인정보 보호 및 보안에서 **손쉬운 사용**과 **화면 및 시스템 오디오 녹화**를 차례로 연다. 각각에서 `screen-macos-arm64` 항목을 끈다. 같은 이름이 여럿이면 경로를 확인하고 다른 항목은 그대로 둔다. `screen.enabled`를 끄는 것만으로는 운영체제가 부여한 권한이 취소되지 않는다.
 
 ## Build a bundle from source
 
-For numaru 2026.12.30-3, use mitdol 2026.12.30-2 from commit `8226cd287322259d89338123239f517ba5aa8768` (`engine.pin`).
-Verify `mitdol-2026.12.30-2.tgz` before bundling: SHA-256 `dc49c33e1f08be4c053d947650b4b729705f158db8b2f22a6511d5ec9bbcfb07`.
+For numaru 2026.12.30-5, use mitdol 2026.12.30-3 from commit `b43cc8442c8200d92b1208cdf9a832d4e3f9adf0` (`engine.pin`).
+Verify `mitdol-2026.12.30-3.tgz` before bundling: SHA-256 `0b3c1ffd7846cb30bfa72fe013766511f709d625af4f34977e468f75d078bc2a`.
 
 No network access is needed for a local bundle.
 Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.30-3]`.

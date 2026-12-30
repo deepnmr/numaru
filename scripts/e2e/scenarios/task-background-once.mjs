@@ -1,5 +1,5 @@
 import { check } from "../lib.mjs";
-import { spawn } from "node:child_process";
+import { start as spawn } from "../lib.mjs";
 import { scriptLayer } from "../lib.mjs";
 
 export default async function (world) {

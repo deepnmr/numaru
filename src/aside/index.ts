@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { FeatureModule, ModelRef } from "../contract.ts";
 import { launchInvocation } from "../core/launch.ts";
+import { signalGroup } from "../core/process.ts";
 
 export interface AsideRequest {
   cwd: string;
@@ -38,7 +39,7 @@ export const runAside: AsideRunner = async (request) => {
       timedOut = true;
       if (child.pid) {
         try {
-          process.kill(-child.pid, "SIGKILL");
+          signalGroup(child.pid, "SIGKILL");
         } catch {
           /* already exited */
         }

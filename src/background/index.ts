@@ -4,6 +4,8 @@ import type { Context, FeatureModule, Job, WatchHandle } from "../contract.ts";
 import { textResult } from "../contract.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import { yolo } from "../core/yolo.ts";
+import { signalGroup } from "../core/process.ts";
+import { shellArgv, shellInvocation, type ShellInvocation } from "../core/shell.ts";
 import type { GuardService, WaitingService } from "../services.ts";
 import {
   identity,
@@ -15,6 +17,12 @@ import {
 } from "./process.ts";
 
 const capacity = 1024 * 1024;
+const windows = process.platform === "win32";
+/** What a background command inherits. On Windows also what its programs cannot do without; names there have no fixed case ("Path"). */
+const passedOn = new Set([
+  ..."PATH HOME TMPDIR LANG LC_ALL TERM SHELL USER LOGNAME NODE_USE_SYSTEM_CA".split(" "),
+  ...(windows ? "SYSTEMROOT SYSTEMDRIVE COMSPEC PATHEXT USERPROFILE HOMEDRIVE HOMEPATH TEMP TMP APPDATA LOCALAPPDATA PROGRAMDATA PROGRAMFILES USERNAME".split(" ") : []),
+]);
 interface Running {
   command: string;
   child: ChildProcessWithoutNullStreams;
@@ -53,7 +61,7 @@ function groupSignal(
 ): boolean {
   if (child.pid === undefined) return true;
   try {
-    process.kill(-child.pid, signal);
+    signalGroup(child.pid, signal);
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "EPERM") return false;
@@ -151,10 +159,11 @@ export const background: FeatureModule = {
       return entry.stopping;
     }
     function arm(record: MonitorRecord, context: Context) {
+      const { file, args } = shellArgv(record.command);
       const handle = api.watch.command({
         title: record.title,
-        command: "sh",
-        args: ["-c", record.command],
+        command: file,
+        args,
         pattern: record.pattern,
         cwd: context.session.cwd(),
       });
@@ -181,25 +190,20 @@ export const background: FeatureModule = {
           shared.settings<{ maxRunning: number }>("background").maxRunning
         )
           return textResult("background.maxRunning reached.", undefined, true);
-        const child = spawn("/bin/sh", ["-c", args.command], {
+        let shell: ShellInvocation;
+        try {
+          shell = shellInvocation(args.command);
+        } catch (error) {
+          return textResult(error instanceof Error ? error.message : String(error), undefined, true);
+        }
+        const child = spawn(shell.file, shell.args, {
           cwd: context.session.cwd(),
-          env: Object.fromEntries(
-            Object.entries(process.env).filter(([key]) =>
-              [
-                "PATH",
-                "HOME",
-                "TMPDIR",
-                "LANG",
-                "LC_ALL",
-                "TERM",
-                "SHELL",
-                "USER",
-                "LOGNAME",
-                "NODE_USE_SYSTEM_CA",
-              ].includes(key),
-            ),
-          ),
+          env: {
+            ...Object.fromEntries(Object.entries(process.env).filter(([key]) => passedOn.has(windows ? key.toUpperCase() : key))),
+            ...shell.env,
+          },
           detached: true,
+          windowsHide: true,
           stdio: "pipe",
         });
         const entry: Running = {
@@ -595,7 +599,12 @@ export const background: FeatureModule = {
           ...record,
           stopped: true,
         });
-        arm({ ...record }, context);
+        try {
+          arm({ ...record }, context);
+        } catch (error) {
+          // Windows without Git has no shell: the watch stays stopped, as it was just recorded.
+          if (!windows) throw error;
+        }
       }
     });
     api.on("session_shutdown", async () => {

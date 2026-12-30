@@ -385,7 +385,12 @@ async function once({ repo, prepare, models, people: limits, agreements: agreein
   const dir = ensurePrivateDir(join(queue.dir, "runs", run));
   const drop = () => {
     // The input is a copy of the conversation; it is not kept.
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch (error) {
+      // Windows keeps a folder a process still works in; this runs in an abort listener, where a throw ends the session.
+      if (process.platform !== "win32") throw error;
+    }
     queue.release(run);
   };
   // A session that ends has no time to wait. Its job counts as not started, not as failed.

@@ -19,5 +19,5 @@ export async function installEngine(unpacked, tarball, home) {
     packageName: metadata.name,
     configDir: `.${command}`,
   });
-  return join(home, `.${command}`, "bin", command);
+  return join(home, `.${command}`, "bin", process.platform === "win32" ? `${command}.cmd` : command);
 }

@@ -1,7 +1,7 @@
 // Who holds something: a pid alone is not enough, because the system hands the number out again.
 import { execFile, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
-import { sep } from "node:path";
+import { join, sep } from "node:path";
 
 export function processAlive(pid: number): boolean {
   try {
@@ -11,6 +11,24 @@ export function processAlive(pid: number): boolean {
     // Any other answer means that the process exists but belongs to somebody else.
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
+}
+
+/**
+ * Signals a child that was started detached, and everything it started. Windows has neither process groups nor
+ * signals: there the whole tree is ended, whichever signal is named. A process that is gone throws ESRCH, one
+ * that could not be ended EPERM.
+ */
+export function signalGroup(pid: number, signal: NodeJS.Signals): void {
+  if (process.platform !== "win32") {
+    process.kill(-pid, signal);
+    return;
+  }
+  // By its full path: Windows looks for a bare name in the working folder first, and that is the project.
+  const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  const { status } = spawnSync(taskkill, ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+  // taskkill answers 128 when there is no such process.
+  if (status === 128) throw Object.assign(new Error(`kill ESRCH: ${pid}`), { code: "ESRCH" });
+  if (status !== 0) throw Object.assign(new Error(`taskkill could not end ${pid}`), { code: "EPERM" });
 }
 
 /** Asked in one language and time zone, so that two processes write the same moment the same way. */

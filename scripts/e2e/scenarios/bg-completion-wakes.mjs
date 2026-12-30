@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
-import { spawn } from "node:child_process";
+import { start as spawn } from "../lib.mjs";
 import { scriptLayer } from "../lib.mjs";
 
 export async function live(world, session, extraArgs = []) {

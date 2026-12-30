@@ -8,6 +8,7 @@ import {
 import { syncIsDue, syncOpencodex, type ExportRunner } from "../models/sync.ts";
 import { parseModel } from "../models/parse.ts";
 import { childEnvironment } from "../core/child-environment.ts";
+import { signalGroup } from "../core/process.ts";
 
 export const runExport: ExportRunner = (command, args) =>
   new Promise((resolve) => {
@@ -23,7 +24,7 @@ export const runExport: ExportRunner = (command, args) =>
     const stop = () => {
       if (child.pid !== undefined) {
         try {
-          process.kill(-child.pid, "SIGKILL");
+          signalGroup(child.pid, "SIGKILL");
         } catch {
           /* Already exited. */
         }

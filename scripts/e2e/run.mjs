@@ -20,6 +20,15 @@ if (names.length === 0) {
 	process.exit(2);
 }
 engineBin();
+/** Windows does not remove a folder a process still works in; elsewhere a folder that stays ends the run. */
+function cleanup(world) {
+	if (process.platform !== "win32") return world.cleanup();
+	try {
+		world.cleanup();
+	} catch (error) {
+		console.log(`left behind ${world.root}: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
 let failed = 0;
 for (const name of names) {
 	const file = join(dir, `${name}.mjs`);
@@ -38,7 +47,7 @@ for (const name of names) {
 		failed++;
 		console.log(`FAIL ${name}: ${error instanceof Error ? error.stack : String(error)}`);
 	} finally {
-		if (process.env.NUMARU_E2E_KEEP !== "1") world.cleanup();
+		if (process.env.NUMARU_E2E_KEEP !== "1") cleanup(world);
 		else console.log(`kept ${world.root}`);
 	}
 }
