@@ -25,7 +25,7 @@ export function cleanEnv(home, extra = {}) {
 	return { ...env, HOME: home, ...extra };
 }
 
-export function exec(command, args, { cwd, env, input, timeoutMs = 90_000 } = {}) {
+export function exec(command, args, { cwd, env, input, holdMs = 0, timeoutMs = 90_000 } = {}) {
 	return new Promise((resolveExec) => {
 		const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 		let stdout = "";
@@ -41,7 +41,11 @@ export function exec(command, args, { cwd, env, input, timeoutMs = 90_000 } = {}
 			clearTimeout(timer);
 			resolveExec({ code: code ?? (signal === null ? 1 : 137), stdout, stderr, pid: child.pid });
 		});
-		child.stdin.end(input ?? "");
+		if (holdMs === 0) child.stdin.end(input ?? "");
+		else {
+			child.stdin.write(input ?? "");
+			setTimeout(() => child.stdin.end(), holdMs);
+		}
 	});
 }
 
@@ -89,8 +93,18 @@ export class World {
 		return cleanEnv(this.home, { NUMARU_E2E_SCRIPT: this.scriptFile, NUMARU_E2E_LOG: this.logFile, ...this.extraEnv, ...extra });
 	}
 
-	/** Links the numaru source tree (or another layer folder) as `nmr` into this world's bin folder. */
+	/**
+	 * Links the numaru source tree (or another layer folder) as `nmr` into this world's bin folder. With NUMARU_E2E_PACKAGE, the
+	 * folder of an unpacked npm package, the tree is not linked: numaru is installed from the package into this world's HOME.
+	 */
 	async link(layerDir = repoRoot) {
+		const pkg = process.env.NUMARU_E2E_PACKAGE;
+		if (pkg && layerDir === repoRoot) {
+			const result = await exec(process.execPath, [join(pkg, "numaru.mjs"), "--home", this.home], { env: this.env(), cwd: this.work, timeoutMs: 180_000 });
+			if (result.code !== 0) throw new Error(`install from ${pkg} failed: ${result.stdout}${result.stderr}`);
+			this.nmrPath = join(this.home, ".numaru", "bin", "nmr");
+			return this.nmrPath;
+		}
 		const result = await exec(engineBin(), ["layer", "link", layerDir, "--bin-dir", this.bin], { env: this.env(), cwd: this.work });
 		if (result.code !== 0) throw new Error(`layer link failed: ${result.stdout}${result.stderr}`);
 		this.nmrPath = join(this.bin, "nmr");
@@ -104,7 +118,7 @@ export class World {
 	/** Runs `nmr` with raw arguments. */
 	async nmr(args, options = {}) {
 		if (this.nmrPath === undefined) await this.link();
-		return exec(this.nmrPath, args, { cwd: options.cwd ?? this.work, env: this.env(options.env), input: options.input, timeoutMs: options.timeoutMs });
+		return exec(this.nmrPath, args, { cwd: options.cwd ?? this.work, env: this.env(options.env), input: options.input, holdMs: options.holdMs, timeoutMs: options.timeoutMs });
 	}
 
 	/** One headless conversation with the scripted model. Returns the parsed event list too. */

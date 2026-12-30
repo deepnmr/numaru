@@ -15,16 +15,16 @@ full commands that read it.
 
 ## 1. Pick the store
 
-When the user names a product, read its page first:
+If the product is unknown, start with `references/all-platforms.md` and omit `--platform` to search all stores.
+Use the same guide for products without a dedicated page below.
 
-| Product | Page |
+| If the user names | Read first |
 |---|---|
 | numaru, mitdol, senpi/str, oh-my-pi (`omp`), gajae-code (`gjc`) | `references/pi-family.md` |
 | Codex CLI | `references/codex.md` |
 | Claude Code and Claude Desktop | `references/claude.md` |
 | OpenCode | `references/opencode.md` |
 | Antigravity CLI (`agy`) | `references/agy.md` |
-| Everything else, or "any session" | `references/all-platforms.md` |
 
 For a session of numaru in this workspace, the `session_history` tool reads the same files with secrets
 masked; prefer it when only numaru sessions matter and the workspace is trusted. The finder covers all

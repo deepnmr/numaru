@@ -24,7 +24,7 @@ export default async function scenario(world) {
     );
   const before = hashes();
   const next = await bundle(world, "0.1.1");
-  const upgraded = await world.nmr(["upgrade", "--from", next]);
+  const upgraded = await world.nmr(["upgrade", "--from", next, "--allow-unsigned"]);
   check(upgraded.code === 0, upgraded.stderr);
   const version = await world.nmr(["--version"]);
   check(

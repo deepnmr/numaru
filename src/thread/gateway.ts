@@ -9,9 +9,11 @@ import { byStart, closest, inScope, isIdStart, projectOf, resolve, workspaceFold
 import { number, text, type Row, type Store } from "./db.ts";
 import { Refused, request, type Address, type Info } from "./endpoint.ts";
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
+import { follow, type FollowInput, type Shown } from "./follow.ts";
 import { hostStarter, readLaunch, startHosted, type HostedRequest } from "./hosting.ts";
 import * as limits from "./limits.ts";
 import { enqueue, fateOf, findMessage, once, retract, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
+import { notifyOpeners } from "./notice.ts";
 import { createRelay, decision, notAllowed, type HandOver } from "./relay.ts";
 import { makeWorktree, removeWorktree, type ThreadWorktree, type WorktreeRequest } from "./worktree.ts";
 import { findSaved, findSavedByStart, readFacts, readTranscript, type Part, type ReadOptions, type Saved } from "./sessions.ts";
@@ -294,7 +296,7 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
     if (claimed) hostStarter.wake({ agentDir, id, cwd, launch });
     return claimed;
   }
-  async function deliver(send: SendRequest, entry: Entry): Promise<Sent> {
+  async function deliver(send: SendRequest, entry: Pick<Entry, "address" | "thread_id">): Promise<Sent> {
     if (send.mode === "steer" && !entry.address) return fail("turn_conflict", "The session is not open, so it has no turn to steer.");
     const written = await enqueue(store, send);
     if ("settled" in written) return written.settled;
@@ -327,9 +329,10 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
     const { principal, session, actor, turn, cause, cwd } = caller();
     const project = projectOf(cwd);
     const origin: Origin = session === undefined ? { platform: "cli", account: actor, chat: "@cli", thread: "@chat", message: "-", project } : { session, ...(opened ? { opened } : {}), project };
-    return deliver(
+    const sender = { principal, node: session ?? principal, actor, origin, turn, cause };
+    const sent = await deliver(
       {
-        sender: { principal, node: session ?? principal, actor, origin, turn, cause },
+        sender,
         target: entry.thread_id,
         body: input.message,
         mode,
@@ -339,6 +342,16 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
       },
       entry,
     );
+    if (session && !opened && sent.kind === "ok" && !sent.deduplicated && !sent.collapsed) {
+      // A notice cannot undo a send. Use exact opener IDs and bypass sendTo to avoid recursion.
+      await answer(() =>
+        notifyOpeners(store, { sender, sent }, async (notice) => {
+          const parent = await openById(notice.target);
+          return deliver(notice, parent ?? { thread_id: notice.target });
+        }),
+      );
+    }
+    return sent;
   }
   const sessionId = async (address: string | undefined, all?: boolean): Promise<string> => {
     const { session } = caller();
@@ -422,6 +435,7 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
       }),
     close: (input: CloseInput) =>
       once<{ thread_id: string; closed: boolean; reason: string; dropped_deliveries: string[]; background?: Stopped[] }>(store, caller().principal, "close", input.idempotency_key, input, async () => {
+        if (input.wait_ms !== undefined && input.graceful !== true) return fail("invalid_arguments", "wait_ms requires graceful: true.");
         if (input.force && input.graceful) return fail("invalid_arguments", "A close is either forced or graceful, not both.");
         const entry = await find({ ...input, thread: input.thread ?? "self" });
         const id = entry.thread_id;
@@ -597,6 +611,20 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
         return fail("invalid_arguments", asked?.kind === "confirm" ? "This question takes yes or no." : "This question takes one of its options.", { ...details, options: asked?.options });
       return fail("not_found", `Session ${entry.thread_id} waits for no question ${request_id}.`, details, "Look at waiting in thread_list for the questions that are open.");
     },
+    /** Prints a session as it goes, until its turn ends or, when asked, until it closes. */
+    follow: (input: FollowInput, show: (event: Shown) => void, signal?: AbortSignal) =>
+      follow(
+        {
+          find,
+          async holder(id) {
+            const record = await store.read((tx) => tx.one("SELECT socket, secret FROM sessions WHERE id = ? AND socket IS NOT NULL", id));
+            return record ? { socket: String(record.socket), secret: String(record.secret) } : undefined;
+          },
+        },
+        input,
+        show,
+        signal,
+      ),
     /** Tells a running session to look into the store. False when it cannot be reached. */
     async wake(id: string): Promise<boolean> {
       const entry = await openById(id);

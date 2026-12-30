@@ -2,10 +2,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord } from "../core/private-files.ts";
-import type { ThreadsService } from "../services.ts";
+import type { ThreadOutcome, ThreadsService } from "../services.ts";
 import type { Store } from "./db.ts";
 import { answer, fail } from "./errors.ts";
 import { createGateway } from "./gateway.ts";
+import type { Followed, FollowInput, Shown } from "./follow.ts";
 import { events, requestKinds, type BindInput, type Event, type RequestKind } from "./relay.ts";
 
 export interface ClientOptions {
@@ -26,13 +27,18 @@ export function wakeSetting(agentDir: string): boolean {
     return true;
   }
 }
-export function createClient({ agentDir, cwd, uid, user, store, wakes = () => wakeSetting(agentDir) }: ClientOptions): ThreadsService {
+/** What `ThreadsService` does not name yet. */
+export interface Following {
+  follow(input: FollowInput, show: (event: Shown) => void, signal?: AbortSignal): Promise<ThreadOutcome<Followed>>;
+}
+export function createClient({ agentDir, cwd, uid, user, store, wakes = () => wakeSetting(agentDir) }: ClientOptions): ThreadsService & Following {
   const principal = `cli:${uid}`;
   const gateway = createGateway({ agentDir, store, caller: () => ({ principal, actor: user, cwd: cwd() }), wakes });
   const { relay } = gateway;
   return {
     list: (input = {}) => answer(() => gateway.list(input)),
     read: (input, signal) => answer(() => gateway.read(input, signal)),
+    follow: (input, show, signal) => answer(() => gateway.follow(input, show, signal)),
     send: (input) =>
       answer(async () => {
         const { binding_id, thread, author, mode, text, idempotency_key, collapse_key } = input;

@@ -6,7 +6,7 @@ export default async function scenario(world) {
   await install(world);
   const next = await bundle(world, "0.1.1");
   check(
-    (await world.nmr(["upgrade", "--from", next])).code === 0,
+    (await world.nmr(["upgrade", "--from", next, "--allow-unsigned"])).code === 0,
     "upgrade failed",
   );
   const alias = join(world.root, "home-alias");

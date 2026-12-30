@@ -1,6 +1,6 @@
 // nmr thread: the same operations from a shell, a script or a program that connects a chat.
 // Exit codes: 0 done, 1 refused (see error.code), 2 wrong usage, 3 no session answered where one was needed, 4 not possible
-// on this system, 5 an error of numaru itself, 124 a wait ran out of time, 130 a wait was stopped with Ctrl-C.
+// on this system, 5 an error of numaru itself, 124 a wait or a follow ran out of time, 130 one was stopped with Ctrl-C.
 import { userInfo } from "node:os";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { ThreadAuthor, ThreadOutcome } from "../services.ts";
 import { forTerminal, lineForTerminal } from "../core/terminal-text.ts";
 import { createClient } from "./client.ts";
+import type { Shown } from "./follow.ts";
 import { openStore } from "./db.ts";
 import { fail } from "./errors.ts";
 
@@ -17,6 +18,7 @@ const usage = `Usage:
   nmr thread send --binding <id> [<session>] <text> [--mode auto|follow_up] [--author-id <id> --author-name <name> [--author-user-id <id>]]
   nmr thread read <session> [--max-bytes <n>] [--limit <n>] [--cursor <c> | --from-start] [--wait-ms <n>]
   nmr thread read <session> --delivery <id>
+  nmr thread follow <session> [--until-closed] [--wait-ms <n>]     what it writes and does, until its turn ends
   nmr thread interrupt <session> [--turn <id>]
   nmr thread close <session> [--force | --graceful [--wait-ms <n>]]
   nmr thread retract <session> <delivery_id>
@@ -48,6 +50,7 @@ const commands: Record<string, { options: ParseArgsOptionsConfig; words: [number
   close: { options: { ...named, ...keyed, force: flag, graceful: flag, "wait-ms": text }, words: [1, 1] },
   retract: { options: { ...named }, words: [2, 2] },
   archive: { options: { ...named, undo: flag }, words: [1, 1] },
+  follow: { options: { ...named, "until-closed": flag, "wait-ms": text }, words: [1, 1] },
   read: { options: { ...named, "max-bytes": text, cursor: text, limit: text, "from-start": flag, "wait-ms": text, delivery: text }, words: [1, 1] },
   bind: {
     options: { ...named, ...keyed, ...place, "root-message": text, "progress-message": text, direction: text, "inbound-mode": text, events: text, policy: text, ttl: text },
@@ -86,6 +89,55 @@ function authorOf(values: Values): ThreadAuthor | undefined {
 /** Leaves out what was not given, so that defaults apply. */
 const given = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 
+/** Shows a followed session as it goes: its text as it is written, everything else on lines of its own. */
+export function printer(json: boolean, write: (text: string) => void = (text) => void process.stdout.write(text)) {
+  let column = 0;
+  const line = (said: string) => {
+    write(`${column > 0 ? "\n" : ""}${said}\n`);
+    column = 0;
+  };
+  const asks = (questions: { request_id: string; kind: string; title: string; permission?: true }[]) =>
+    questions.forEach((question) => line(`[asks] ${lineForTerminal(question.request_id)} (${question.kind}${question.permission ? ", about permission" : ""}): ${lineForTerminal(question.title.split("\n", 1)[0]!)}`));
+  const said = { start: "following", restart: "started again", taken_over: "taken over by another process" };
+  return {
+    show(event: Shown): void {
+      if (json) return write(`${JSON.stringify(event)}\n`);
+      switch (event.event) {
+        case "state":
+          line(`[${said[event.cause]}] ${lineForTerminal(event.name ?? event.thread_id)} (${event.thread_id}): ${event.phase}, turn ${event.turn_id}`);
+          return asks(event.waiting);
+        case "text": {
+          const shown = forTerminal(event.delta);
+          write(shown);
+          const end = shown.lastIndexOf("\n");
+          column = end < 0 ? column + shown.length : shown.length - end - 1;
+          return;
+        }
+        case "tool_start":
+          return line(`[tool] ${lineForTerminal(event.name)} ${lineForTerminal(event.args)}`);
+        case "tool_end":
+          return line(`[tool] ${lineForTerminal(event.name)} ${event.is_error ? "failed" : "done"}`);
+        case "waiting":
+          if (event.questions.length > 0) return asks(event.questions);
+          return line(event.open > 0 ? `[asks] ${event.open} question(s) at its terminal` : "[no question waits]");
+        case "turn_start":
+          return line(`[turn ${event.turn_id}]`);
+        case "turn_end":
+          return line(`[turn ${event.turn_id} ${event.outcome}]`);
+        case "overflow":
+          return line(`[${event.dropped} events missed: this reader was too slow]`);
+        case "closed":
+          return line(`[closed: ${lineForTerminal(event.reason)}]`);
+      }
+    },
+    /** Ends a line of text that is still open. */
+    end(): void {
+      if (column > 0) write("\n");
+      column = 0;
+    },
+  };
+}
+
 function prepare(args: string[]): (threads: ReturnType<typeof createClient>, signal: AbortSignal) => Promise<ThreadOutcome<object>> {
   const [name = "", ...rest] = args;
   const command = commands[name];
@@ -119,6 +171,15 @@ function prepare(args: string[]): (threads: ReturnType<typeof createClient>, sig
         delivery_id: value.delivery,
       });
       return (threads, signal) => threads.read({ thread: words[0]!, all_scope, ...options }, signal);
+    }
+    case "follow": {
+      const wait_ms = positive("--wait-ms", value["wait-ms"]);
+      const print = printer(values.json === true);
+      return async (threads, signal) => {
+        const result = await threads.follow(given({ thread: words[0]!, all_scope, until_closed: values["until-closed"] === true ? true : undefined, wait_ms }), print.show, signal);
+        print.end();
+        return result;
+      };
     }
     case "send": {
       const bound = value.binding !== undefined;
@@ -258,6 +319,15 @@ function show(name: string, result: Record<string, unknown>): string {
     ]);
     return [...lines, ...(result.rows_omitted ? [`(${String(result.rows_omitted)} more)`] : [])].join("\n") || "No open sessions here.";
   }
+  if (name === "follow") {
+    const ends: Record<string, string> = {
+      turn_ended: `The turn ${String(result.turn_id ?? "")} ended: ${String(result.outcome ?? "")}.`,
+      closed: "The session closed.",
+      timeout: "The time ran out; the session goes on.",
+      cancelled: "Stopped following; the session goes on.",
+    };
+    return `${ends[String(result.end)] ?? String(result.end)}${result.dropped ? ` ${String(result.dropped)} events were missed.` : ""}`;
+  }
   if (name === "read" && result.delivery) return JSON.stringify(result.delivery, null, 2);
   if (name === "read") return rows("items").map((item) => `${String(item.role)}: ${String(item.content)}`).join("\n\n");
   if (name === "send") {
@@ -273,7 +343,7 @@ function show(name: string, result: Record<string, unknown>): string {
 
 function exitCode(result: ThreadOutcome<object>): number {
   if (result.kind === "error") return result.error.code === "host_unavailable" ? 3 : result.error.code === "internal_error" ? 5 : 1;
-  const outcome = (result as { wait?: { outcome: string } }).wait?.outcome;
+  const outcome = (result as { wait?: { outcome: string } }).wait?.outcome ?? (result as { end?: string }).end;
   return outcome === "timeout" ? 124 : outcome === "cancelled" ? 130 : 0;
 }
 
@@ -300,7 +370,7 @@ export async function main(args: string[], root: string): Promise<void> {
   // Ctrl-C ends a wait with its answer so far instead of ending the program without one.
   const stop = new AbortController();
   const interrupted = () => stop.abort();
-  const waits = args[0] === "read" && args.includes("--wait-ms");
+  const waits = (args[0] === "read" && args.includes("--wait-ms")) || args[0] === "follow";
   if (waits) process.once("SIGINT", interrupted);
   try {
     const result = await run(createClient({ agentDir, cwd: () => process.cwd(), uid: process.getuid?.() ?? 0, user: userInfo().username, store }), stop.signal);

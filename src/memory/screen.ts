@@ -3,6 +3,7 @@
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agreementsPath, agreementsViolation } from "./agreements.ts";
+import { provenanceLine } from "./receipt-key.ts";
 import { headerPattern, headerProblem, maskSecrets, repairDescription, secretLike, underContract } from "./files.ts";
 import { git, type GitOptions, type Repo } from "./repo.ts";
 
@@ -164,7 +165,9 @@ export function screen(repo: Repo, worktree: string, base: string, start: string
     for (const sha of commits)
       for (const { path, link } of changes(repo.run(["diff-tree", "-r", "-m", "--no-commit-id", "--no-renames", "--diff-filter=AMT", "--raw", "-z", sha]).stdout)) {
         if (link) return { refused: `${maskSecrets(path)} is a link.` };
-        if (secretLike(path) || secretLike(repo.show(sha, path) ?? "")) secrets.set(path, "it holds something that looks like a secret");
+        const text = repo.show(sha, path) ?? "";
+        if (secretLike(path) || secretLike(text)) secrets.set(path, "it holds something that looks like a secret");
+        else if (provenanceLine(text) !== undefined) secrets.set(path, "remove the reserved provenance header");
       }
     const bad = problems(repo, base, tip, kind, changed);
     if (kind !== "dream" && bad.size === 0 && secrets.size === 0) {

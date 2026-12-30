@@ -50,7 +50,7 @@ export function* tokens(html) {
 	}
 }
 
-const attribute = (rest, name) => {
+export const attribute = (rest, name) => {
 	const found = new RegExp(`(?:^|[\\s"'])${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+)))?(?=[\\s/"']|$)`, "i").exec(rest);
 	return found ? decode(found[1] ?? found[2] ?? found[3] ?? "") : undefined;
 };

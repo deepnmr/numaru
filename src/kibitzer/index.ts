@@ -188,6 +188,19 @@ export function createKibitzer(start: StartResident = startResident, now: () => 
           // Nothing is configured: stay with the model that already sees this conversation.
           const model = session.model.current();
           if (model && !shared.hasService("models")) return [model];
+          const pattern = model && shared.service<ModelsService>("models").excluded(model);
+          if (model && pattern) {
+            if (!told) {
+              told = true;
+              api
+                .context()
+                .ui.notify(
+                  `Kibitzer is waiting: no model of category "${category}" is configured, and models.exclude keeps the model of this session (${model.provider}/${model.id}) out by "${pattern}". Set models.categories.${category}.`,
+                  "warning",
+                );
+            }
+            return undefined;
+          }
           if (model && !toldSession) {
             toldSession = true;
             api

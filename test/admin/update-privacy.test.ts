@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { admin } from "../../src/admin/index.ts";
 import { createFake } from "../support/fake-api.ts";
 import { updateStamp } from "../../src/admin/update-notice.ts";
 import { doctor } from "../../src/admin/doctor.ts";
+import { writePrivateFile } from "../../src/core/private-files.ts";
 
 test("request has only package headers and session startup returns before delayed registry", async () => {
   const received = Promise.withResolvers<void>(),
@@ -93,5 +97,37 @@ test("unreachable registry is silent and doctor records failure and time", async
     );
   } finally {
     fake.dispose();
+  }
+});
+test("a run that ends before the registry answers waits for it as it closes; the next run tells it without asking, and the registry is asked once a day", async () => {
+  let asked = 0;
+  const server = createServer((_request, response) => (asked++, setTimeout(() => response.end('{"version":"9.9.9"}'), 200)));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const run = async (stamp: string | undefined, quit: boolean) => {
+    const fake = createFake(admin);
+    fake.hasUI = true;
+    fake.setSettings("admin", { registry: `http://127.0.0.1:${port}` });
+    const path = join(fake.shared.configRoot(), "update-check.json");
+    if (stamp !== undefined) writePrivateFile(path, stamp);
+    try {
+      await fake.fire("session_start", { reason: "startup" });
+      if (quit) await fake.fire("session_shutdown", { reason: "quit" });
+      return { notes: fake.notes.length, stamp: readFileSync(path, "utf8") };
+    } finally {
+      fake.dispose();
+    }
+  };
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  try {
+    const short = await run(undefined, true);
+    expect([asked, short.notes, JSON.parse(short.stamp).latest]).toEqual([1, 0, "9.9.9"]);
+    const next = await run(short.stamp, false);
+    expect([asked, next.notes]).toEqual([1, 1]);
+    expect([asked, (await run(next.stamp, false)).notes]).toEqual([1, 0]);
+    // A run that was killed while it waited has asked for the day.
+    expect([(await run(JSON.stringify({ checkedAt: ago(120_000), waiting: true }), true)).notes, asked]).toEqual([0, 1]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

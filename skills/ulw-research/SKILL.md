@@ -28,7 +28,15 @@ Read `references/faithful.md` beside this file, whole, before step 1. It holds t
 5. Verify executable or performance claims by actual commands. Numbers, law, dates, causes and money pass the gate of `faithful.md`, section 3, or go to "Open". Exclude unresolved claims from confident conclusions.
 6. Stop when the requested axes are covered, actionable leads are investigated or explicitly bounded, and disputed claims are resolved or labeled. Do not create arbitrary worker-count floors or silently spend on unrequested services.
 7. Write a cited synthesis in the user's language and requested format, with methods, uncertainties and artifacts; measured, assumed and calculated numbers stay apart. Every number and quotation goes in as a placeholder of the fact ledger and `fact fill` writes the report (`faithful.md`, section 3); none is typed. If a visual/document artifact is requested, render and inspect it using available tools before delivery.
-8. Run `check` until it is in order, have every sentence read against its source by a helper that did not write it (`faithful.md`, section 4), repair, then `handover` on the file you deliver, as section 6 says. While it answers "NOT YET" the report is not finished. Report only checks actually run. Close all owned workers/resources and the last todo items, then `goal_update`.
+8. Run `fact verify` and `check`, have every sentence read against its source by a helper that did not write it (`faithful.md`, section 4), repair, then `handover` on the file you deliver, as section 6 says. While it answers "NOT YET" the report is not finished. Report only checks actually run. Close all owned workers/resources and the last todo items, then `goal_update`.
+
+### Integrity and repair commands
+
+Use `node DIR/scripts/faithful.mjs` for each command (`DIR` is this skill, `TASK` the task folder). See `references/faithful.md` for file formats.
+
+- Record capture time with `keep TASK file --observed-at ISO` for saved evidence. Use `source refresh TASK S1 file` for a deliberate refetch; inspect relocations and resolve failed anchors. Use `fact derive` with `--window-start ISO --window-end ISO` for a single collection window.
+- Run `claims index TASK` after changing claims.md; link statements with `data-claim`. Build chart data with `fact export TASK --out plot.csv` and set `data-chart-source`. Verify the final report, not just its template.
+- After each gate pass with defects run `repair decide TASK --defects TASK/fidelity-defects.json --artifact-bytes N --renders N` including all current gate files via repeated `--defects`. Only `repair` permits another round. Stop after 3 repairs, 2 consecutive stalls, a repeated defect set (oscillation), or 15 minutes. `block` means report the failure; `deliver` means disclose residuals and still require successful `handover`. Never reset repair-state.json to extend a run.
 
 ## Evidence and recovery checklist
 

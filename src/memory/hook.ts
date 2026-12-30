@@ -1,3 +1,5 @@
+import { provenanceLine } from "./receipt-key.ts";
+
 /**
  * The pre-commit check for commits that are made by hand. It lets the writer repair a mistake at once.
  * What a background job changed is checked in `screen.ts` before anything is merged.
@@ -16,7 +18,12 @@ git diff --cached --raw --no-renames --diff-filter=ACMT | while read -r _ mode _
     *) echo "  $path: a memory file must be a plain file, not a link or a submodule" >> "$bad" ;;
   esac
 done
-git diff --cached --name-only --diff-filter=ACMR | grep -v '^"' | while IFS= read -r path; do
+git diff --cached --no-renames --name-only --diff-filter=ACMT | grep -v '^"' | while IFS= read -r path; do
+  if ! node -e 'const check = ${provenanceLine.toString().replaceAll("'", "'\\''")};
+    const blob = require("node:child_process").execFileSync("git", ["cat-file", "blob", ":"+process.argv[1]], {encoding:"utf8",maxBuffer:16777216});
+    process.exit(check(blob) === undefined ? 0 : 1)' -- "$path"; then
+    echo "  $path: remove the reserved provenance header or save with the memory tool" >> "$bad"
+  fi
   case "$path" in
     skills/*/*) ;;
     skills/*.md) echo "  $path: a skill is a folder, use skills/<name>/SKILL.md" >> "$bad" ;;

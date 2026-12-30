@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { streamMasker } from "../../src/thread/watch.ts";
 import { holdsSecret, maskEnvironment, maskShortKeys, redactSecrets } from "../../src/core/secrets.ts";
 
 // Test values are built from parts so that this file itself holds no secret-shaped string.
@@ -86,10 +87,42 @@ test("the value of a variable with a telling name is hidden, tool results keep i
   expect(redactSecrets(line).masked).toBe(0);
 });
 
-test("text only an advisor reads loses shorter keys too", () => {
+test("shorter keys are detected before advisor-specific masking", () => {
   for (const key of [join("sk", "-abcdefgh12"), join("gh", "p_", "a".repeat(24)), join("github", "_pat_", "a".repeat(22)), join("AI", "za", "b".repeat(31))]) {
-    expect(holdsSecret(key)).toBe(false);
+    expect(holdsSecret(key)).toBe(true);
     expect(maskShortKeys(`key ${key} here`)).toBe("key [masked:key] here");
   }
   expect(maskShortKeys("risk-assessment sk-learn")).toBe("risk-assessment sk-learn");
+});
+
+const boundaries = [
+  [["xoxa-", "xoxb-", "xoxo-", "xoxp-", "xoxr-", "xoxs-"], "1234-5678-", "_", "slack-token"],
+  [["sk-"], "abc_123-", ".", "key"],
+  [["ghp_", "gho_", "ghu_", "ghs_", "ghr_"], "A9".repeat(10), "_", "key"],
+  [["github_pat_"], "A_".repeat(10), "-", "key"],
+  [["AIza"], "a_-".repeat(10), ".", "key"],
+  [["sk_live_", "sk_test_", "rk_live_", "rk_test_"], "A9".repeat(8), "_", "stripe-token"],
+  [["hf_", "gsk_", "xai-"], "A9".repeat(10), "_", "vendor-key"],
+  [["AKIA", "ASIA"], "A9".repeat(8), "a", "aws-access-key"],
+] as const;
+
+for (const [prefixes, body, separator, kind] of boundaries) {
+  test.each([...prefixes])("%s masks only the credential alphabet at the minimum length", (prefix) => {
+    const key = prefix + body;
+    const plain = `${key.slice(0, -1)} word${key}`;
+    expect(redactSecrets(`${plain} /${key}${separator}file`)).toEqual({
+      text: `${plain} /[masked:${kind}]${separator}file`, masked: 1,
+    });
+  });
+}
+
+test("AWS IDs require exactly sixteen suffix characters; Google keys can exceed 35", () => {
+  const aws = "ASIA" + "9".repeat(17);
+  expect(redactSecrets(`${aws} AIza${"a".repeat(36)}`)).toEqual({ text: `${aws} [masked:google-key]`, masked: 1 });
+});
+
+test("follow masks split Slack and short provider keys through the final flush", () => {
+  const stream = streamMasker();
+  const text = stream.push("log xox") + stream.push("o-12345-6789 sk-") + stream.push("abcd1234") + stream.flush();
+  expect(text).toBe("log [masked:slack-token] [masked:key]");
 });

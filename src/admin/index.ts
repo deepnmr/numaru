@@ -44,9 +44,17 @@ export const admin: FeatureModule = {
         }
       }
     };
+    let asking: Promise<void> | undefined;
+    let open = false;
     api.on("session_start", (_event, context) => {
       restore();
-      startUpdateCheck(api, shared, context);
+      open = true;
+      asking = startUpdateCheck(api, shared, context, () => open);
+    });
+    // The question is bounded by its own timeout; waiting for it keeps a short run from losing the day's answer.
+    api.on("session_shutdown", async () => {
+      open = false;
+      await asking;
     });
     api.on("message_end", (event, context) => {
       if (event.message.role !== "assistant" || !event.message.usage) return;

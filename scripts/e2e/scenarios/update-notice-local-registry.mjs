@@ -5,29 +5,41 @@ import { check, parseEvents, scriptLayer } from "../lib.mjs";
 
 export default async (world) => {
   let version = "9999.1.1-1";
-  const server = createServer((_req, res) =>
-    res.end(JSON.stringify({ version })),
-  );
+  let asked = 0;
+  let delayMs = 0;
+  const server = createServer((_req, res) => {
+    asked++;
+    setTimeout(() => res.end(JSON.stringify({ version })), delayMs);
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const registry = `http://127.0.0.1:${server.address().port}`;
   // RPC forwards UI notifications; assert the notice through its layer_event.
   try {
     world.settings({ admin: { registry } });
-    const run = await world.nmr(
-      ["--layer", scriptLayer, "--trust-layer", "--mode", "rpc"],
-      { input: '{"id":"1","type":"prompt","message":"hello"}\n' },
-    );
-    const events = parseEvents(run.stdout);
+    const rpc = (id, holdMs) =>
+      world.nmr(["--layer", scriptLayer, "--trust-layer", "--mode", "rpc"], {
+        input: `{"id":"${id}","type":"prompt","message":"hello"}\n`,
+        holdMs,
+      });
+    const told = (run) => parseEvents(run.stdout).some((e) => JSON.stringify(e).includes("9999.1.1-1"));
+    const run = await rpc("1", 3000);
     check(run.code === 0, run.stderr);
-    check(
-      events.some((e) => JSON.stringify(e).includes("9999.1.1-1")),
-      `no update notice: ${run.stdout.slice(-1600)}`,
-    );
+    check(told(run), `no update notice: ${run.stdout.slice(-1600)}`);
+    // Runs that end at once, mostly before a slow registry answers: the one that asked or the next one tells it, once.
+    rmSync(join(world.home, ".numaru", "update-check.json"), { force: true });
+    asked = 0;
+    delayMs = 1500;
+    const short = await rpc("s", 0);
+    const after = await rpc("t", 0);
+    delayMs = 0;
+    check(short.code === 0 && after.code === 0, short.stderr + after.stderr);
+    check(told(short) !== told(after), `the notice of short runs: ${told(short)}, ${told(after)}`);
+    check(asked === 1, `the registry was asked ${asked} times by two short runs`);
     version = "0.0.1";
     rmSync(join(world.home, ".numaru", "update-check.json"), { force: true });
     const lower = await world.nmr(
       ["--layer", scriptLayer, "--trust-layer", "--mode", "rpc"],
-      { input: '{"id":"2","type":"prompt","message":"hello"}\n' },
+      { input: '{"id":"2","type":"prompt","message":"hello"}\n', holdMs: 3000 },
     );
     check(lower.code === 0, lower.stderr);
     check(

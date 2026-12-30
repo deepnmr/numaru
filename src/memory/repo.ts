@@ -9,6 +9,8 @@ import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../c
 import { programIn } from "../core/process.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import { MemoryError, plainFolder, repoPath, secretLike, shortHash } from "./files.ts";
+import { receiptTrailers, stampChanges, WorktreeSnapshot, type Receipt } from "./provenance.ts";
+import { provenanceLine } from "./receipt-key.ts";
 import { preCommit } from "./hook.ts";
 
 /** The repository holds changes nobody committed, so nothing is added on top of them. */
@@ -365,16 +367,18 @@ export class Repo {
   }
 
   /** Plans a change on the current files and commits it. Returns undefined when nothing would change. */
-  write(plan: () => Changes, message: string, trailers: Readonly<Record<string, string>> = {}): Written | undefined {
+  write(plan: () => Changes, message: string, trailers: Readonly<Record<string, string>> = {}, origin?: Receipt | WorktreeSnapshot): Written | undefined {
     const written = this.lock(() => {
       this.requireClean();
-      const changes: Changes = new Map([...plan()].filter(([path, text]) => (this.read(path) ?? null) !== text));
+      const changes = stampChanges(this, plan(), origin);
       if (changes.size === 0) return undefined;
       for (const [path, text] of changes)
         if (text !== null && (secretLike(path) || secretLike(text)))
           throw new MemoryError(`Refusing to save secret-shaped text (${secretLike(path) ? "in a file name" : path}).`);
       const subject = message.trim().split(/\r?\n/)[0]!.slice(0, 200);
       if (secretLike(message)) throw new MemoryError("Refusing to save secret-shaped text (in the reason).");
+      if (/^\s*Numaru-Claim-[\w-]+\s*:/im.test(message)) throw new MemoryError("Claim trailers are reserved.");
+      const receipt = origin instanceof WorktreeSnapshot ? undefined : origin;
       const paths = [...changes.keys()];
       const marker = join(this.runtime, "pending-write.json");
       writePrivateFile(
@@ -384,7 +388,7 @@ export class Repo {
       try {
         this.put(changes);
         this.run(["add", "-A", "--", ...paths]);
-        const tail = Object.entries(trailers).map(([key, value]) => `${key}: ${value}`);
+        const tail = Object.entries({ ...trailers, ...(receipt && receiptTrailers(receipt)) }).map(([key, value]) => `${key}: ${value}`);
         this.run(["commit", "--quiet", "--no-verify", "-m", [message.trim(), ...(tail.length ? ["", ...tail] : [])].join("\n")], { timeoutMs: 120_000 });
       } catch (error) {
         try {
@@ -429,6 +433,7 @@ export class Repo {
       };
       for (const path of list) {
         const text = this.read(path);
+        if (text && provenanceLine(text) !== undefined) throw refuse("remove the reserved provenance header first.");
         if (secretLike(path) || (text !== undefined && secretLike(text))) throw refuse(`${secretLike(path) ? "a file name" : path} holds something that looks like a secret.`);
       }
       this.run(["add", "-A", "--", ...list]);

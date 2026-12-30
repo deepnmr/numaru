@@ -90,12 +90,13 @@ export const ulw: FeatureModule = {
       properties: {
         keywords: { type: "boolean", description: "Turn ultrawork on when a message asks for it with the word ulw or ultrawork" },
         continue: { type: "boolean", description: "Carry on an unfinished ulw-loop run or ulw-execute plan" },
+        todoReminder: { type: "boolean", description: "Ask an ultrawork session to weigh helpers when its first todo list starts" },
       },
     },
-    defaults: { keywords: true, continue: true },
+    defaults: { keywords: true, continue: true, todoReminder: true },
   },
   setup(api, shared) {
-    const settings = () => shared.settings<{ keywords: boolean; continue: boolean }>("ulw");
+    const settings = () => shared.settings<{ keywords: boolean; continue: boolean; todoReminder: boolean }>("ulw");
     // Helper processes and sessions opened by another one follow their brief; a word in it is no request.
     const delegated = () =>
       Boolean(process.env[kibitzerRole] ?? process.env.MITDOL_OPENED_SESSION ?? process.env.PI_OPENED_SESSION);
@@ -327,7 +328,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     api.on("tool_result", (event, context) => {
       if (["ulw_loop", "goal_set", "goal_update"].includes(event.toolName)) footer(context);
       const op = isRecord(event.input) ? event.input.op : undefined;
-      if (event.toolName !== "todo" || event.isError || (op !== "init" && op !== "append")) return undefined;
+      if (event.toolName !== "todo" || event.isError || (op !== "init" && op !== "append") || !settings().todoReminder) return undefined;
       const last: unknown = context.session.entries.list(entryType).at(-1)?.data;
       if (!isRecord(last) || last.armed !== true || last.reminded === true) return undefined;
       context.session.entries.append(entryType, { armed: true, reminded: true });

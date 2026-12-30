@@ -11,6 +11,11 @@ import {
 export interface UpdateStamp {
   checkedAt: string;
   failure?: string;
+  /** Asked, and no answer yet. A run that was stopped while it waited has asked for the day all the same. */
+  waiting?: true;
+  /** What the registry answered, and the version that was told; an answer that came while the run closed is told by the next. */
+  latest?: string;
+  told?: string;
 }
 export function updateStamp(root: string): UpdateStamp | undefined {
   const value = readJsonFile(join(root, "update-check.json"));
@@ -98,16 +103,28 @@ function latest(registry: string): Promise<unknown> {
   });
 }
 
+const notice = (version: string) => `numaru ${version} is available. Update: npx numaru@latest. With a bundle file: nmr upgrade --from <bundle.tgz>.`;
+
+/**
+ * Asks the registry at most once a day. The answer is kept in the stamp: the run that asked tells it, or, when it closed
+ * first, the next run does without asking again. The promise settles when the answer is kept; a closing run waits for it.
+ */
 export function startUpdateCheck(
   api: Api,
   shared: Shared,
   context: Context,
-): void {
+  open: () => boolean = () => true,
+): Promise<void> | undefined {
   const settings = shared.settings<{ updateCheck: boolean; registry: string }>(
     "admin",
   );
-  if (!context.ui.hasUI || !settings.updateCheck) return;
+  if (!context.ui.hasUI || !settings.updateCheck) return undefined;
   const path = join(shared.configRoot(), "update-check.json");
+  const tell = (version: string) => {
+    const message = notice(version);
+    context.ui.notify(message);
+    api.emit("update_notice", { version, message });
+  };
   let previous: UpdateStamp | undefined;
   try {
     previous = updateStamp(shared.configRoot());
@@ -116,14 +133,25 @@ export function startUpdateCheck(
   }
   const now = new Date();
   const age = previous ? now.getTime() - Date.parse(previous.checkedAt) : NaN;
-  if (age >= 0 && age < 86400000) return;
+  if (previous && age >= 0 && age < 86_400_000) {
+    const known = previous.latest;
+    if (typeof known === "string" && known !== previous.told && newer(known, api.layer.version)) {
+      tell(known);
+      try {
+        writePrivateFile(path, JSON.stringify({ ...previous, told: known }));
+      } catch {
+        /* Told again by the next run. */
+      }
+    }
+    return undefined;
+  }
   const checkedAt = now.toISOString();
   try {
-    writePrivateFile(path, JSON.stringify({ checkedAt }));
+    writePrivateFile(path, JSON.stringify({ checkedAt, waiting: true }));
   } catch {
-    return;
+    return undefined;
   }
-  void latest(settings.registry)
+  return latest(settings.registry)
     .then((value) => {
       if (
         !isRecord(value) ||
@@ -131,12 +159,9 @@ export function startUpdateCheck(
         value.version.length > 64
       )
         throw new Error("registry returned no version");
-      if (newer(value.version, api.layer.version)) {
-        const message = `numaru ${value.version} is available. Update: npx numaru@latest. With a bundle file: nmr upgrade --from <bundle.tgz>.`;
-        context.ui.notify(message);
-        api.emit("update_notice", { version: value.version, message });
-      }
-      writePrivateFile(path, JSON.stringify({ checkedAt }));
+      const told = open() && newer(value.version, api.layer.version);
+      if (told) tell(value.version);
+      writePrivateFile(path, JSON.stringify({ checkedAt, latest: value.version, ...(told ? { told: value.version } : {}) }));
       api.emit("update_checked", { checkedAt });
     })
     .catch((error: unknown) => {

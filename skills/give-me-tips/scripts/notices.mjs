@@ -92,11 +92,23 @@ function innerLiterals(code) {
 export function scanFile(source) {
 	const found = [];
 	const add = (kind, at, fields) => found.push({ kind, line: lineOf(source, at), ...fields });
+	// Keep literal-returning formatters local: unrelated files can use the same helper name.
+	const formatters = new Map();
+	for (const match of source.matchAll(/\bconst\s+(\w+)\s*=\s*\([^()]*\)\s*=>\s*(?=["'`])/g)) {
+		const value = literal(source, match.index + match[0].length);
+		if (value && source[skipSpace(source, value.end)] === ";") formatters.set(match[1], value.text);
+	}
 	const wrappers = [];
 	for (const match of source.matchAll(/\bui\s*\.\s*notify\s*\(/g)) {
 		const first = argument(source, match.index + match[0].length);
 		const level = argument(source, first.end + 1);
 		const fields = { text: first.text, literal: first.literal, level: level.literal ? level.text : "info" };
+		// A formatted message may be saved just before notify so an event can reuse it.
+		if (!first.literal && formatters.size) {
+			const saved = /\bconst\s+(\w+)\s*=\s*(\w+)\([^;]*\);\s*[\w.?]*$/.exec(source.slice(0, match.index));
+			const called = saved?.[1] === first.text ? saved[2] : /^(\w+)\(/.exec(first.text)?.[1];
+			if (formatters.has(called)) fields.pieces = [formatters.get(called)];
+		}
 		add("notice", match.index, fields);
 		const wrapper = /(?:const|let)\s+(\w+)\s*=\s*\(\s*(?:\{[^}]*\}\s*:\s*\w+|(\w+))[^)]*\)\s*=>\s*[\w.?()]*$/.exec(source.slice(Math.max(0, match.index - 160), match.index));
 		if (wrapper && (wrapper[2] === undefined || wrapper[2] === first.text)) wrappers.push(wrapper[1]);

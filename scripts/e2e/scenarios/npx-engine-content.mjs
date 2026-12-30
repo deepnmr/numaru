@@ -29,6 +29,7 @@ async function npmPackage(world, version, engineArchive, engine) {
   for (const [from, to] of [
     ["npm/numaru.mjs", "numaru.mjs"],
     ["scripts/install/install.mjs", "install.mjs"],
+    ["scripts/install/release-keys.mjs", "release-keys.mjs"],
     ["scripts/install/archive.mjs", "archive.mjs"],
   ])
     copyFileSync(join(repoRoot, from), join(dir, to));
@@ -38,7 +39,7 @@ async function npmPackage(world, version, engineArchive, engine) {
     JSON.stringify({ type: "module", config: { engine } }),
   );
   return () =>
-    exec(process.execPath, [join(dir, "numaru.mjs"), "--home", world.home], {
+    exec(process.execPath, [join(dir, "numaru.mjs"), "--home", world.home, "--allow-unsigned"], {
       cwd: world.work,
       env: world.env(),
       timeoutMs: 240000,
@@ -56,7 +57,8 @@ export default async function scenario(world) {
   mkdirSync(join(world.root, "other", "x"), { recursive: true });
   execFileSync("tar", ["-xzf", original, "-C", join(world.root, "other", "x")]);
   writeFileSync(join(world.root, "other", "x", "package", "CHANGED"), "changed\n");
-  execFileSync("tar", ["-czf", other, "-C", join(world.root, "other", "x"), "package"]);
+  // In the form numaru reads; GNU's own form for long names is refused as any other special entry.
+  execFileSync("tar", ["--format=ustar", "-czf", other, "-C", join(world.root, "other", "x"), "package"]);
   check(sha(other) !== sha(original), "the changed engine archive is identical");
 
   const root = join(world.home, ".numaru");
@@ -70,7 +72,8 @@ export default async function scenario(world) {
   equal(JSON.parse(readFileSync(record, "utf8"))[engine], sha(original), "recorded engine archive");
   const files = engineFiles();
 
-  const same = await (await npmPackage(world, "0.1.1", original, engine))();
+  // What package.json says of the engine is not signed; the engine of the bundle counts.
+  const same = await (await npmPackage(world, "0.1.1", original, "0.0.0"))();
   check(same.code === 0, "update with the same engine: " + same.stderr);
   equal(current(), "0.1.1", "version after the update with the same engine");
 

@@ -148,9 +148,13 @@ export function hostedStart(): { skills: string[]; openedBy: string | undefined 
 export function createHostLine(api: Api, onClosed: (request: string) => void) {
   const open = new Map<string, (taken: boolean) => void>();
   let waiting: Info["waiting"] = [];
+  const watching = new Set<() => void>();
   api.registerRpc("thread.host", (params) => {
     if (!isRecord(params)) return null;
-    if (Array.isArray(params.waiting)) waiting = params.waiting as Info["waiting"];
+    if (Array.isArray(params.waiting)) {
+      waiting = params.waiting as Info["waiting"];
+      for (const changed of watching) changed();
+    }
     if (typeof params.closed === "string") onClosed(params.closed);
     if (isRecord(params.reply)) {
       const id = String(params.reply.id);
@@ -161,6 +165,7 @@ export function createHostLine(api: Api, onClosed: (request: string) => void) {
   });
   return {
     waiting: () => waiting,
+    onWaiting: (changed: () => void) => void watching.add(changed),
     /** Ends the session: the program that carries it closes it as it does after a long rest. */
     stop: () => api.emit("thread_host", { stop: true }),
     /** Hands over an answer. False when the question was closed before. */

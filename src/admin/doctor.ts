@@ -123,7 +123,7 @@ export function doctor({
         "update-check",
         stamp?.failure ? "WARN" : "OK",
         stamp
-          ? `${stamp.checkedAt}: ${stamp.failure ?? "last check succeeded"}`
+          ? `${stamp.checkedAt}: ${stamp.failure ?? (stamp.waiting ? "asked, no answer yet" : "last check succeeded")}`
           : "not checked yet",
       );
     } catch (error) {
@@ -221,7 +221,8 @@ export function doctor({
         "rust-analyzer",
       ],
     ],
-    ["ast-grep", ["ast-grep", "sg"]],
+    // The code tools run ast-grep by this name; sg is also the group command of shadow-utils on Linux.
+    ["ast-grep", ["ast-grep"]],
   ] as const) {
     const found = commands.filter((command) => find(command));
     add(

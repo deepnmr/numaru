@@ -12,7 +12,7 @@ const kindsOf = (text: string) => claims(text).map((claim) => claim.kind);
 test("the claims of an answer are found in English and Korean, not in quotes, code, conditions or denials", () => {
   expect(kindsOf("All tests pass.")).toEqual(["test"]);
   expect(kindsOf("12 passed, 0 failed.")).toEqual(["test"]);
-  expect(kindsOf("Typecheck is clean and lint passes.")).toEqual(["typecheck"]);
+  expect(kindsOf("Typecheck is clean and lint passes.")).toEqual(["typecheck", "lint"]);
   expect(kindsOf("The build succeeds.")).toEqual(["build"]);
   expect(kindsOf("Done. The parser already exists in src/parse.ts.")).toEqual(["done", "exists"]);
   expect(kindsOf("테스트 모두 통과했습니다. 빌드도 성공했어요.")).toEqual(["test", "build"]);

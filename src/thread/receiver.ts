@@ -7,7 +7,7 @@ import type { Api, Context } from "../contract.ts";
 import { isRecord, writePrivateFile } from "../core/private-files.ts";
 import { gone, startOf } from "../core/process.ts";
 import { number, storeExists, text, type Store } from "./db.ts";
-import { listen, type Address, type Info } from "./endpoint.ts";
+import { listen, Refused, type Address, type Info } from "./endpoint.ts";
 import { LockWait } from "./errors.ts";
 import type { Holder } from "./holder.ts";
 import { ownLaunch, type HostLine } from "./hosting.ts";
@@ -16,6 +16,7 @@ import { admitted, claim, dropFor, handBack, keepWaiting, reconcile, refuse, unr
 import { decidesPermission } from "./permission.ts";
 import { decision, type HandOver, type Relay, type RequestKind, type RunOutcome } from "./relay.ts";
 import { deliveryType, heldMessages } from "./sessions.ts";
+import { createWatchers } from "./watch.ts";
 
 export const answerType = "thread-answer";
 /** Entries of the session itself: who opened it, and whether it is set aside. */
@@ -52,6 +53,7 @@ const requests: Record<string, Record<string, readonly Field[]>> = {
   set_reasoning: { level: ["string"], scope: ["string"] },
   close: { force: ["boolean"], graceful: ["boolean"], wait_ms: ["number"], self: ["boolean"] },
   archive: { archived: ["boolean"] },
+  follow: { thread_id: ["string"] },
 };
 function checkRequest(type: string, data: Record<string, unknown>): void {
   const fields = requests[type];
@@ -92,13 +94,14 @@ export function envelope(message: Message, lane: string, bodies: string): string
     `source=${agent ? "agent" : "external"}`,
     `actor=${word(message.actor)}`,
     ...(agent ? [`sender_session=${word(origin.session)}`] : [`platform=${word(origin.platform)}`, ...(origin.author ? byline(origin.author) : [])]),
+    ...(agent && origin.notice ? [`notice=${word(origin.notice)}`] : []),
     `delivery=${message.id}`,
     `requested=${message.mode}`,
     `effective=${lane}`,
     `hop=${message.hop}`,
     ...(message.binding === null ? [] : [`binding=${word(message.binding)}@${message.binding_revision}`]),
   ].join(" ");
-  const top = `${source(message)}[${header}]\n${relayed}${agent ? ` ${reply}` : ""}`;
+  const top = `${source(message)}[${header}]\n${relayed}${agent && !origin.notice ? ` ${reply}` : ""}`;
   const body = JSON.stringify(message.body);
   if (body.length <= limits.injectionChars) return `${top}\n${body}`;
   const file = join(bodies, `${message.id}.txt`);
@@ -158,6 +161,7 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
   let outcome: RunOutcome | undefined;
   let writing: Promise<unknown> = Promise.resolve();
   let draining: Promise<unknown> = Promise.resolve();
+  const watchers = createWatchers(api);
 
   const report = (what: string) => (error: unknown) => {
     if (session !== undefined) api.emit("thread_failed", { what, error: error instanceof Error ? error.message : String(error) });
@@ -343,9 +347,12 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
       user_is_writing: userWrites(),
       ...(openedBy() === undefined ? {} : { created_by: openedBy()! }),
       ...(latest(archivedEntry)?.archived === true ? { archived: true as const } : {}),
-      waiting: (line?.waiting() ?? []).map((question) => (decidesPermission(question) ? { ...question, permission: true as const } : question)),
+      waiting: asked(),
     };
   }
+  const asked = () => (line?.waiting() ?? []).map((question) => (decidesPermission(question) ? { ...question, permission: true as const } : question));
+  const toldWaiting = () => watchers.waiting(asked(), line ? line.waiting().length : prompts);
+  line?.onWaiting(toldWaiting);
   /** Stops what the running turn started in the background: commands, background tasks and helpers. */
   function stopBackground(): { id: string; title: string; kind: "job" | "helper" }[] {
     const busy = (state: string) => state === "running" || state === "queued";
@@ -418,6 +425,10 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
       case "archive":
         current.entries.append(archivedEntry, { archived: data.archived !== false });
         return null;
+      case "follow":
+        // The socket may by now belong to another session of this process.
+        if (data.thread_id !== session) throw new Refused("not_this_session");
+        return watchers.open(info());
       case "models":
         return current.model.list().map(({ provider, id }) => ({ provider, id }));
       case "set_model":
@@ -499,8 +510,9 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
     }, limits.lookMs);
     timer.unref();
   }
-  async function stop(): Promise<void> {
+  async function stop(reason = "left"): Promise<void> {
     const id = session;
+    if (id !== undefined) watchers.close(reason);
     const read = new Set(seen);
     session = undefined;
     entered = false;
@@ -540,7 +552,7 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
     // Not awaited: a slow disk must not hold up the start of the session.
     opening = opening.then(() => start(context)).catch((error: unknown) => api.emit("thread_failed", { what: "start", error: String(error) }));
   });
-  api.on("session_shutdown", stop);
+  api.on("session_shutdown", (event) => stop(event.reason ?? "quit"));
   api.on("session_info_changed", async (event) => {
     if (session !== undefined) await store.write((tx) => tx.run("UPDATE sessions SET name = ? WHERE id = ? AND holder = ?", event.name ?? null, session!, mark), 2000).catch(() => {});
   });
@@ -555,14 +567,19 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
   };
   api.on("session_compact", compacted);
   api.on("session_compact_failed", compacted);
-  api.on("ui_prompt_start", () => void prompts++);
+  api.on("ui_prompt_start", () => {
+    prompts++;
+    toldWaiting();
+  });
   api.on("ui_prompt_end", () => {
     prompts = Math.max(0, prompts - 1);
+    toldWaiting();
     soon();
   });
   api.on("agent_start", () => {
     turn++;
     running = true;
+    watchers.turnStarted(String(turn));
     submittedAt = 0;
     clearTimeout(starting);
     starting = undefined;
@@ -598,6 +615,7 @@ export function createReceiver({ api, agentDir, store, relay, line, relaunch }: 
     return undefined;
   });
   api.on("agent_settled", async ({ aborted }, context) => {
+    watchers.turnEnded(String(turn), aborted ? "cancelled" : (outcome ?? "completed"));
     running = false;
     if (usualLevel !== undefined) {
       context.session.thinking.set(usualLevel);

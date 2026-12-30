@@ -89,18 +89,31 @@ export const screen: FeatureModule = {
     let stopped = false;
     let epoch = 0;
     let owner: string | undefined;
-    const stop = async () => {
+    const invalidate = () => {
       stopped = true;
       epoch++;
+    };
+    const stop = async () => {
+      invalidate();
       return (await runtime?.stop("user")) ?? true;
+    };
+    // RPC teardown can stall before session_shutdown. Start releasing input at EOF.
+    const endRpc = () => {
+      invalidate();
+      void runtime?.stop("close");
     };
     api.on("session_start", async (_, c) => {
       owner = c.session.id();
+      if (c.mode === "rpc") {
+        if (process.stdin.readableEnded) endRpc();
+        else process.stdin.once("end", endRpc);
+      }
       const { sweep } = await import("./captures.ts");
       sweep(shared.configRoot());
     });
-    api.on("session_shutdown", async () => {
-      await stop();
+    api.on("session_shutdown", async (_, c) => {
+      if (c.mode === "rpc") process.stdin.off("end", endRpc);
+      invalidate();
       await runtime?.dispose();
       runtime = undefined;
       permissions?.reset();

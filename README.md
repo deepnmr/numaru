@@ -4,7 +4,7 @@ numaru is a work layer for a terminal coding agent. It runs on the mitdol engine
 It adds sub-agents, model routing, to-do lists and goals, notes that survive sessions, messages between sessions, code tools, a check
 of every edit, a panel with the state of the work, web and browser tools, and default permission rules.
 
-This is an early release (2026.12.30-3: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
+This is an early release (2026.12.30-4: year.month.day, then the count of releases that day). Read [known limits](docs/KNOWN-LIMITS.md) before you use it on work that matters:
 one serious and seventeen medium security findings are still open. 한국어 안내는 [README.ko.md](README.ko.md)에 있습니다.
 
 ## What you need
@@ -201,6 +201,10 @@ nmr thread list
 nmr thread send docs "The API has changed, see CHANGES.md"
 nmr thread read docs --wait-ms 60000
 ```
+
+`nmr thread follow docs` streams text and tool calls from the open `docs` session until the current turn ends (or the next turn if idle).
+By default it waits up to 30 minutes 30 seconds. Use `--until-closed` to watch across turns without that timeout,
+`--wait-ms` to set a time limit, or `--json` for one event per line. Ctrl-C stops watching, not the session.
 
 `nmr thread --help` shows the rest; `--json` is for scripts. **Any program of your user account can write to your sessions this
 way, also to one that runs with `--yolo`.** Every message names its sender and its project. Sessions may answer each other; a rate for each pair of sessions and the size of each queue stop floods. Turn it

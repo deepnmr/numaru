@@ -125,7 +125,7 @@ export class SessionFile {
         record.rows.push(row("reasoning", `reasoning:${i}`, { text: part.redacted === true ? "[hidden]" : maskSecrets(part.thinking) }));
       if (part.type === "toolCall" && typeof part.id === "string")
         record.rows.push(
-          row("tool_call", `tool:${part.id}`, { name: String(part.name), arguments: maskSecrets(JSON.stringify(part.arguments ?? {})).slice(0, maxArguments) }),
+          row("tool_call", `tool:${part.id}`, { name: String(part.name), arguments: maskSecrets(JSON.stringify(part.arguments ?? {}, (key, value: unknown) => key === "user_quote" ? undefined : value)).slice(0, maxArguments) }),
         );
     }
     if (typeof errorMessage === "string" && errorMessage.trim()) record.rows.push(row("error", "error", { text: maskSecrets(errorMessage).slice(0, maxResult) }));

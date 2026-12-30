@@ -29,6 +29,16 @@ test("the states and limits it names are those of the code", () => {
   expect(text).toContain(`(at most ${limits.waitMostMs})`);
 });
 
+test("a round ends in one outcome per target, retries only the refused, and clears what it opened", () => {
+  const report = text.slice(text.indexOf("## 4. Report one line per target"), text.indexOf("## 5."));
+  for (const outcome of ["fulfilled", "rejected <code>", "skipped"]) expect(report).toContain(`): ${outcome} - `);
+  expect(report).toContain("retry only the rejected targets");
+  expect(report).toContain("Never send the whole round again.");
+  const table = text.slice(text.indexOf("## Refusals and what to do"), text.indexOf("## Limits\n"));
+  expect(table).toMatch(/^\| `internal_error` \|.*thread_create.*\| List again.*never .*twice/im);
+  expect(text.slice(text.indexOf("## 5. Leave nothing behind"))).toContain("then list again");
+});
+
 test("/threads with a request works by the skill", async () => {
   const fake = createFake(waiting, skills, thread);
   try {

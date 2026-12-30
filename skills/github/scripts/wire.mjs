@@ -9,6 +9,25 @@ const redirectsAllowed = 3;
 const longestPause = 60_000;
 const pageSize = 100;
 
+// Strip known credentials before clipping logs or serializing errors. Do not fetch a login just to redact.
+export function redact(text, tokens = []) {
+	for (const value of [...tokens, process.env.GH_TOKEN, process.env.GITHUB_TOKEN]) {
+		if (value) text = text.replaceAll(value, "[hidden]");
+	}
+	return text.replace(/(?:gh[pousr]_|github_pat_)[\w-]+/gi, "[hidden]")
+		.replace(/\b(Bearer|Basic)\s+[^\s"',]+/gi, "$1 [hidden]")
+		.replace(/(\b[\w-]*(?:token|password|secret|api[_-]?key)\s*[:=]\s*)[^\r\n]+/gi, "$1[hidden]")
+		.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[hidden]");
+}
+
+// Redact string values before serialization: a multi-line match must never eat JSON syntax.
+export function serialize(value, clean, space) {
+	return JSON.stringify(value, (key, entry) => {
+		if (/^(?:secret|token|access_token|authorization|password|private_key|encrypted_value|client_secret|refresh_token|api_key)$/i.test(key)) return "[hidden]";
+		return typeof entry === "string" ? clean(entry) : entry;
+	}, space);
+}
+
 export class GitHubError extends Error {
 	constructor(kind, message, hint = "") {
 		super(message);
@@ -47,7 +66,7 @@ export function parseRepo(text) {
 	const given = text.trim();
 	const pair = (owner, name) => {
 		const bare = name?.replace(/\.git$/, "");
-		return owner && bare && segment.test(owner) && segment.test(bare) ? { owner, name: bare, full: `${owner}/${bare}` } : undefined;
+		return owner && bare && segment.test(owner) && segment.test(bare) && ![owner, bare].some((v) => /^\.{1,2}$/.test(v)) ? { owner, name: bare, full: `${owner}/${bare}` } : undefined;
 	};
 	const remote = /^[\w.-]+@([\w.-]+):([^/]+)\/([^/]+)\/?$/.exec(given);
 	// A host without a dot is a name from the user's ssh settings and may stand for github.com.
@@ -111,11 +130,11 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 	const base = new URL(api);
 	const inside = (address) => address.origin === base.origin && address.pathname.startsWith(base.pathname);
 	/** For everything that is printed: an answer or an error can repeat the token. */
-	const hide = async (text) => {
-		const known = await token.get().catch(() => undefined);
-		return known ? text.replaceAll(known.token, "[hidden]") : text;
-	};
+	const credentials = new Set();
+	const clean = (text) => redact(text, credentials);
+	const hide = async (text) => clean(text);
 	const place = (path, query = {}) => {
+		if (/(?:^|[\\/])(?:\.|%2e){1,2}(?:[\\/?#]|$)/i.test(path)) throw new GitHubError("usage", "invalid API path");
 		const address = new URL(path.replace(/^\/+/, ""), base);
 		if (!inside(address)) throw new GitHubError("usage", `this path leads out of the API: ${path}`, "write it like repos/<owner>/<name>/pulls");
 		for (const [name, value] of Object.entries(query)) if (value !== undefined) address.searchParams.set(name, String(value));
@@ -135,6 +154,7 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 			const again = tries < repeats;
 			if (!inside(address)) throw new GitHubError("invalid_response", `the token is not sent to ${address.origin}`, "a link in the answer led out of the API");
 			const known = await token.get();
+			credentials.add(known.token);
 			let response;
 			let text;
 			try {
@@ -142,7 +162,7 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 				if (body !== undefined) headers["content-type"] = "application/json";
 				response = await ask(address.href, { method, redirect: "manual", signal: AbortSignal.timeout(download ? downloadMs : requestMs), headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 				const next = response.status >= 300 && response.status < 400 ? URL.parse(response.headers.get("location") ?? "", address.href) : null;
-				if (next && inside(next) && (method === "GET" || response.status === 307 || response.status === 308) && redirects < redirectsAllowed) {
+				if (next && inside(next) && method === "GET" && redirects < redirectsAllowed) {
 					address = next;
 					redirects += 1;
 					tries -= 1;
@@ -158,7 +178,7 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 				throw new GitHubError("network", `${name}: ${error.cause?.message ?? error.message}`, safe ? "check the connection" : "it may have worked before the connection broke; read the target before you send it again");
 			}
 			const answer = download && response.ok ? text : asJson(text);
-			if (response.status === 401 && !renewed) {
+			if (safe && response.status === 401 && !renewed) {
 				renewed = true;
 				token.forget();
 				if ((await token.get().catch(() => known)).token !== known.token) continue;
@@ -166,7 +186,7 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 			const inAnswer = Array.isArray(answer?.errors) && answer.errors.some((entry) => entry?.type === "RATE_LIMITED");
 			const pause = inAnswer ? Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN) * 1000 - now() || longestPause : limited(response, answer, now());
 			if (pause !== undefined) {
-				if (pause <= longestPause && again) {
+				if (safe && pause <= longestPause && again) {
 					await sleep(Math.max(pause, 1000));
 					continue;
 				}
@@ -216,5 +236,5 @@ export function createGitHub({ fetch: ask = fetch, token = tokenSource(), sleep 
 		throw new GitHubError("usage", given ? `not a GitHub repository: ${given}` : "this folder has no origin on GitHub", "pass --repo owner/name");
 	}
 
-	return { rest, list, graphql, repo, hide, sleep, now, headers: async (path) => (await call("GET", place(path))).headers, download: async (path) => (await call("GET", place(path), { download: true })).answer, source: async () => (await token.get()).from };
+	return { rest, list, graphql, repo, hide, serialize: (result, space) => serialize(result, clean, space), sleep, now, headers: async (path) => (await call("GET", place(path))).headers, download: async (path) => (await call("GET", place(path), { download: true })).answer, source: async () => (await token.get()).from };
 }

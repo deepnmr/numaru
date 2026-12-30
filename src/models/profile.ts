@@ -1,6 +1,8 @@
 // A model profile is a named list of models for the main session, best first. The first one that is connected is used.
 // Sub-agents are not concerned: they go by models.categories.
 import type { Context, FeatureModule, ModelRef } from "../contract.ts";
+import { pendingRefresh, settled } from "./auth.ts";
+export { settled };
 import { declaredModels, type Declared } from "./declared.ts";
 import { excludedBy } from "./exclude.ts";
 import { newestOfFamily } from "./family.ts";
@@ -174,27 +176,6 @@ export function describeRungs(active: string, given: Settings["profiles"], { kno
 }
 const table = (rows: readonly RungView[]) => rows.map(({ model, state, excludedBy: by }) => `  ${state.padEnd(11)} ${model}${by ? ` (exclude: ${by})` : ""}`);
 
-/** The engine's words for a provider without any login; a login that could not be checked fails otherwise. */
-const noLogin = (error: unknown) =>
-  (error as { code?: unknown } | undefined)?.code === "LAYER_MODEL_NOT_FOUND" || /\bno api key for\b|has no credentials|^no model /i.test(error instanceof Error ? error.message : String(error));
-
-/**
- * Sets a model: undefined when it took, "" when the provider has no login, else why its login could not be checked. The
- * engine does not refresh a login here and does not mark a check that failed for a moment, so such a failure gets one
- * more try before the profile goes on.
- */
-export async function settled(set: () => Promise<void>, pauseMs = 500): Promise<string | undefined> {
-  for (let attempt = 0; ; attempt++)
-    try {
-      await set();
-      return undefined;
-    } catch (error) {
-      if (noLogin(error)) return "";
-      if (attempt > 0) return (error instanceof Error ? error.message : String(error)).split("\n")[0]!.slice(0, 200);
-      await new Promise((done) => setTimeout(done, pauseMs));
-    }
-}
-
 /** True when the command line itself names a model. */
 export function namesModel(argv: readonly string[]): boolean {
   const end = argv.indexOf("--");
@@ -244,6 +225,11 @@ export function createProfile(argv: () => readonly string[] = () => process.argv
         for (const { model, level, skipped } of found.choices) {
           const name = `${model.provider}/${model.id}`;
           const problem = await settled(() => session.model.set(model));
+          if (problem === pendingRefresh) {
+            ui.notify(`OAuth refresh temporarily unavailable for ${name}. Retry /profile ${active}; no fallback was selected.`, "warning");
+            api.emit("model_profile", { profile: found.name, model: null, reason: "refresh_unavailable", skipped: [...skipped, ...refused] });
+            return;
+          }
           if (problem !== undefined) {
             refused.push(name);
             if (problem !== "") unsure.push(`${name} (${problem})`);

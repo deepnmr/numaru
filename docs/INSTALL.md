@@ -43,10 +43,11 @@ Tests, development scripts, dependencies, evidence, and hidden files are omitted
 Install a bundle from the source checkout with:
 
 ```sh
-node scripts/install/install.mjs --tarball /path/to/numaru-2026.12.28-7.tgz --home /path/to/home --engine-bin /path/to/engine
+node scripts/install/install.mjs --tarball /path/to/numaru-2026.12.28-7.tgz --home /path/to/home --engine-bin /path/to/engine --allow-unsigned
 ```
 
-Or unpack a bundle and run its `admin/install.mjs` with the same options. Omit
+Or unpack a bundle and run its `admin/install.mjs` with the same options; that installer
+comes from the bundle itself, so its check of the signature proves nothing about the bundle. Omit
 `--engine-bin` when the bundle includes an engine. Verification occurs before
 the installer touches the destination. It rejects links, escaping paths,
 missing manifests, and files that differ from their recorded size or hash.
@@ -87,10 +88,20 @@ Check the installation and reapply the preset with:
 "$NMR" --help
 ```
 
+## Signature
+
+Releases since 2026.12.30-4 are signed with Ed25519. The signature stands in `MANIFEST.json` and covers the manifest, and so,
+through its checksums, every file of the bundle with the engine. The installer and `nmr upgrade` check it with the public
+keys of `scripts/install/release-keys.mjs`. A bundle that was changed after it was signed is refused: so is a signed
+`MANIFEST.json` in any other text than the one that was signed, and anything after the end of the archive. One without a signature, such as
+one you built yourself or an older release, needs `--allow-unsigned`. `nmr upgrade` uses the keys of the version you already
+have; `npx numaru` brings its own, so there you trust npm. The version and the engine are read from the signed bundle, never from
+the name of a file or from the package.
+
 ## Update from a bundle
 
-`nmr upgrade --from` also installs the engine of the bundle when it is another version than yours, unless you chose your own with `--engine-bin`. **In numaru 0.1.7 and earlier the command keeps the old engine: go from there with `npx numaru@latest`.** Update using `nmr upgrade --from /path/to/new-bundle.tgz`. The new bundle must
-have a new version. Settings, sessions and memory are preserved. Run
+`nmr upgrade --from` also installs the engine of the bundle when it is another version than yours, unless you chose your own with `--engine-bin`. **In numaru 0.1.7 and earlier the command keeps the old engine: go from there with `npx numaru@latest`.** Update using `nmr upgrade --from /path/to/new-bundle.tgz` (a pipe such as `<(curl -sL …)` works too). The new bundle must
+have a newer version than the current one; an older one is refused, signed or not. Settings, sessions and memory are preserved. Run
 `nmr rollback` to return to the preceding release once; the next rollback fails
 without changing the current release. Old release folders remain available.
 

@@ -122,10 +122,12 @@ export class Runtime {
     })());
   }
   async dispose() {
+    const stopping = this.stop("close");
     try {
-      await this.stop("close");
-    } finally {
+      // Revoke shared files before shutdown can be interrupted waiting for the helper.
       this.captures.close();
+    } finally {
+      await stopping;
     }
   }
   private async close() {
@@ -496,7 +498,7 @@ export class Runtime {
             ...meta,
             image: "Not shared. Direct image output is unsupported.",
           });
-        const path = this.captures.share(data);
+        const path = this.captures.share(data, c.mode === "rpc" ? process.stdin : undefined);
         return out({
           ...meta,
           path,

@@ -78,32 +78,44 @@ export async function take({ target, text, command }) {
 	return { origin: address ? maskUrl(target) : inProject(target), raw, text: shown, more: text ? { text_from: inProject(text) } : {}, ...(page ? { conversion: probe(decoded(raw, about.charset), shown) } : {}) };
 }
 
+export function timestamp(value) {
+	const match = /^(\d{4}-\d\d-\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.exec(value);
+	return typeof value === "string" && !!match && Number.isFinite(Date.parse(value)) && new Date(match[1]).toISOString().startsWith(match[1]);
+}
 const folder = (task, id) => join(task, "sources", id);
 /** Every kept source with its text. One whose files are no longer what was kept has `changed`. */
 export function sourcesOf(task) {
 	const all = join(task, "sources");
-	const ids = existsSync(all) ? readdirSync(all).filter((name) => /^S\d+$/.test(name) && existsSync(join(all, name, "meta.json"))) : [];
+	const ids = existsSync(all) ? readdirSync(all).filter((name) => /^S\d+$/.test(name)) : [];
 	return ids
 		.sort((a, b) => a.slice(1) - b.slice(1))
 		.map((id) => {
-			const meta = JSON.parse(readFileSync(join(all, id, "meta.json"), "utf8"));
-			const read = (name) => (existsSync(join(all, id, name)) ? readFileSync(join(all, id, name)) : Buffer.alloc(0));
-			const text = read("text.txt");
-			return { ...meta, id, text: text.toString("utf8"), changed: sha256(read("raw.bin")) !== meta.sha256 || sha256(text) !== meta.text_sha256 };
+			const read = (name) => readFileSync(join(all, id, name));
+			let meta;
+			try {
+				meta = JSON.parse(read("meta.json").toString("utf8"));
+				const text = read("text.txt");
+				const changed = !timestamp(meta?.observed_at) || typeof meta.origin !== "string" || sha256(read("raw.bin")) !== meta.sha256 || sha256(text) !== meta.text_sha256;
+				return { ...meta, observed_at: timestamp(meta?.observed_at) ? meta.observed_at : "", id, text: text.toString("utf8"), changed };
+			} catch (error) {
+				if (!(error instanceof SyntaxError) && !error.code) throw error;
+				return { id, origin: meta?.origin ?? id, text: "", observed_at: "", changed: true, error: error.message };
+			}
 		});
 }
 
 /** Writes a source under the next free number. The same bytes from the same place keep their number; other bytes need `replace`. */
-export function keep(task, { origin, raw, text, more, conversion }, { replace = false, now = new Date() } = {}) {
+export function keep(task, { origin, raw, text, more, conversion }, { replace = false, now = new Date(), observedAt = now.toISOString() } = {}) {
+	if (!timestamp(observedAt)) throw new Refused("--observed-at requires an ISO timestamp with time zone");
 	if (!text) throw new Refused(`${origin} has no text to read. A page that is drawn by a program needs a browser: save what it shows and keep that file`);
 	const known = sourcesOf(task);
 	const before = known.find((source) => source.origin === origin);
 	const [hash, textHash] = [sha256(raw), sha256(text)];
-	if (before && before.sha256 === hash && before.text_sha256 === textHash && !before.changed) return { ...before, kept: "already kept" };
+	if (!replace && before && before.sha256 === hash && before.text_sha256 === textHash && !before.changed) return { ...before, kept: "already kept" };
 	if (before && !replace) throw new Refused(`${before.id} holds another state of ${origin}, kept ${before.observed_at}. Take the new one with --replace; the report is then checked against it`);
 	const id = before?.id ?? `S${Math.max(0, ...known.map((source) => Number(source.id.slice(1)))) + 1}`;
 	const { risk, signals } = injectionRisk(text);
-	const meta = { origin, observed_at: now.toISOString(), sha256: hash, text_sha256: textHash, ...more, prompt_injection_risk: risk, ...(risk === "none" ? {} : { prompt_injection_signals: signals }) };
+	const meta = { origin, observed_at: observedAt, sha256: hash, text_sha256: textHash, ...more, prompt_injection_risk: risk, ...(risk === "none" ? {} : { prompt_injection_signals: signals }) };
 	const fresh = `${folder(task, id)}.new`;
 	rmSync(fresh, { recursive: true, force: true });
 	mkdirSync(fresh, { recursive: true });

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   readdirSync,
@@ -10,7 +11,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { hash, tar } from "./install/archive.mjs";
+import { hash, signedText, signerOf, tar } from "./install/archive.mjs";
 import { docs } from "./pack-docs.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,9 +84,12 @@ files.set(
   ),
 );
 collect(join(root, "bin/nmr"), "admin/nmr");
-for (const name of ["install.mjs", "archive.mjs"])
+for (const name of ["install.mjs", "archive.mjs", "release-keys.mjs"])
   collect(join(root, "scripts/install", name), `admin/${name}`);
 if (values["with-engine"]) {
+  // collect() passes over what is not there; a bundle that should bring an engine must not go without it.
+  if (!existsSync(resolve(values["with-engine"])))
+    throw new Error(`No engine archive at ${resolve(values["with-engine"])}`);
   collect(
     resolve(values["with-engine"]),
     `engine/${values["with-engine"].split("/").at(-1)}`,
@@ -102,6 +106,14 @@ const manifest = {
     ]),
   ),
 };
+// NUMARU_SIGN_WITH names a program that gets the text on its input and answers {"key": name, "value": base64}. The private
+// key stays with that program; without one the bundle is not signed, and installing it needs --allow-unsigned.
+if (process.env.NUMARU_SIGN_WITH) {
+  manifest.signature = JSON.parse(
+    execFileSync(process.env.NUMARU_SIGN_WITH, { input: signedText(manifest), encoding: "utf8" }),
+  );
+  signerOf(manifest);
+}
 files.set(
   "MANIFEST.json",
   Buffer.from(JSON.stringify(manifest, null, 2) + "\n"),

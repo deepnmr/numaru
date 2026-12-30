@@ -1,3 +1,4 @@
+import { loginFailure } from "./auth.ts";
 import type { ChildResult, ModelRef } from "../contract.ts";
 import type { BlockReason, TaskAttempt, TaskOutcome } from "../services.ts";
 import { redactSecrets } from "../core/secrets.ts";
@@ -26,6 +27,7 @@ export function blockReason(error: string, untouched = false): BlockReason | und
   if (notServed.test(error)) return "model_not_found";
   if (refusedStart.test(error)) return "context_too_small";
   if (/abort|cancelled|canceled|tool.{0,12}(error|failed)/i.test(error)) return undefined;
+  if (loginFailure(error) === "temporary") return "connection";
   if (tooLarge.test(error)) return untouched ? "context_too_small" : undefined;
   if (
     /\b(401|403)\b|invalid.{0,12}(api.?key|key)|authentication/i.test(error) ||
@@ -61,7 +63,7 @@ export function limitScope(error: string, model?: ModelRef): "model" | "account"
 
 /** True when no other model of the same provider can answer either: its login is refused or missing, or its account has spent its allowance. */
 export function signedOut(error: string, model: ModelRef): boolean {
-  if (notServed.test(error)) return false;
+  if (notServed.test(error) || loginFailure(error) === "temporary") return false;
   if (loginRefused.test(error) || loginMissing.test(error)) return true;
   if (limitScope(error, model) === "account") return true;
   // A provider also answers so for one model that this account may not use.

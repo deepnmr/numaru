@@ -2,8 +2,10 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -16,9 +18,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
-import { untar, verifyBundle } from "./archive.mjs";
+import { newer, requireSigned, untar, verifyBundle } from "./archive.mjs";
+
+export { newer };
 
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+// Resolve HOME aliases (such as macOS /var), but never follow a linked install root.
+function installRootAt(home, name) {
+  const root = join(realpathSync(home), name);
+  if (lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink())
+    throw new Error("launcher folder cannot contain symbolic links");
+  return root;
+}
 function directory(path) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
@@ -29,12 +40,51 @@ function put(path, data, executable = false) {
   chmodSync(path, executable ? 0o700 : 0o600);
 }
 
-export async function activate(installRoot, version, engineBin) {
+/** A bundle given by its path is read once, so that what is checked is what is installed, also from a pipe. */
+const bytesOf = (tarball) => (typeof tarball === "string" ? readFileSync(tarball) : tarball);
+
+const manifestBytes = (bundle) => Buffer.from(JSON.stringify(bundle.manifest, null, 2) + "\n");
+
+// Compare with verified incoming bytes, never checksums supplied by the installed release.
+function checkRelease(root, release, bundle) {
+  const expected = new Map(bundle.files);
+  expected.set("MANIFEST.json", manifestBytes(bundle));
+  const mismatch = () => {
+    throw new Error(`Installed numaru ${bundle.version} does not match this bundle. Nothing was activated.`);
+  };
+  for (const dir of [root, dirname(release), release])
+    if (!lstatSync(dir).isDirectory()) mismatch();
+  function visit(dir) {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      const file = relative(release, path);
+      const bytes = expected.get(file);
+      if (!bytes || !stat.isFile() || stat.nlink !== 1 || stat.size !== bytes.length || !readFileSync(path).equals(bytes))
+        mismatch();
+      expected.delete(file);
+    }
+  }
+  visit(release);
+  if (expected.size) mismatch();
+}
+
+export async function activate(installRoot, target, engineBin) {
+  // Standalone rollback names a version; installs and reactivations have a verified bundle.
+  const version = typeof target === "string" ? target : target.version;
   if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version))
     throw new Error("Invalid release version");
   // Rollback can supply an aliased HOME independently of installTarball.
-  const root = join(realpathSync(dirname(installRoot)), basename(installRoot));
+  const root = installRootAt(dirname(installRoot), basename(installRoot));
   const release = join(root, "releases", version);
+  if (typeof target !== "string") checkRelease(root, release, target);
+  const template = typeof target === "string"
+    ? readFileSync(join(release, "admin/nmr"), "utf8")
+    : target.files.get("admin/nmr").toString();
   const libexec = join(root, "libexec");
   directory(libexec);
   execFileSync(
@@ -43,7 +93,6 @@ export async function activate(installRoot, version, engineBin) {
     { env: { ...process.env, HOME: dirname(root) }, stdio: "pipe" },
   );
   chmodSync(join(libexec, "nmr"), 0o700);
-  const template = readFileSync(join(release, "admin/nmr"), "utf8");
   put(
     join(root, "bin/nmr"),
     template.replace(/@(?:NODE|ROOT|ENTRY)@/g, (token) =>
@@ -67,20 +116,38 @@ export async function activate(installRoot, version, engineBin) {
  */
 export function engineForUpgrade(tarball, root, current) {
   const own = join(root, "engine", ".mitdol");
-  if (!resolve(current).startsWith(own + sep)) return current;
-  const archive = [...verifyBundle(readFileSync(tarball)).files].find(
+  // The installer writes the engine's real place; the home folder may be reached through a link.
+  const real = (path) => (existsSync(path) ? realpathSync(path) : resolve(path));
+  if (![own, real(own)].some((place) => resolve(current).startsWith(place + sep))) return current;
+  const archive = [...verifyBundle(bytesOf(tarball)).files].find(
     ([name]) => name.startsWith("engine/") && name.endsWith(".tgz"),
   );
   if (!archive) return current;
   const { version } = JSON.parse(
     untar(archive[1]).get("package/package.json").toString(),
   );
-  return existsSync(join(own, "releases", version)) ? current : undefined;
+  if (!existsSync(join(own, "releases", version))) return undefined;
+  // As npx numaru does: the engine of that number on disk is kept only when it came from this archive.
+  const record = join(root, "engine", "installed.json");
+  const installed = existsSync(record) ? JSON.parse(readFileSync(record, "utf8"))[version] : undefined;
+  const packaged = createHash("sha256").update(archive[1]).digest("hex");
+  if (installed !== undefined && installed !== packaged)
+    throw new Error(
+      `The bundle holds an engine mitdol ${version} with different content than the installed mitdol ${version} (installed ${String(installed).slice(0, 12)}, bundle ${packaged.slice(0, 12)}). Nothing was installed.`,
+    );
+  // A release can still be on disk while the launcher selects another version.
+  const reported = execFileSync(current, ["--version"], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: join(root, "engine") },
+  }).trim().split(/\s+/).at(-1);
+  if (reported !== version)
+    throw new Error(`The installed mitdol launcher reports ${reported} instead of ${version}. Nothing was installed.`);
+  return current;
 }
 
-export async function installTarball(tarball, home, engineBin) {
-  // Read once: validation and extraction consume the same bytes.
-  const bundle = verifyBundle(readFileSync(tarball));
+export async function installTarball(tarball, home, engineBin, { allowUnsigned = false, forward = false } = {}) {
+  const bundle = verifyBundle(bytesOf(tarball));
+  requireSigned(bundle, allowUnsigned);
   if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(bundle.version))
     throw new Error("Invalid release version");
   if (
@@ -92,16 +159,19 @@ export async function installTarball(tarball, home, engineBin) {
     throw new Error(
       "An engine is needed: use --engine-bin or a bundle with an engine.",
     );
-  // Resolve HOME aliases (such as macOS /var), not links below HOME.
   const selectedHome = resolve(home);
   mkdirSync(selectedHome, { recursive: true, mode: 0o700 });
-  const canonicalHome = realpathSync(selectedHome);
-  const root = join(canonicalHome, ".numaru");
+  const root = installRootAt(selectedHome, ".numaru");
   const prior = existsSync(join(root, "current-version"))
     ? readFileSync(join(root, "current-version"), "utf8").trim()
     : undefined;
   if (existsSync(join(root, "releases", bundle.version)))
     throw new Error(`Release already installed: ${bundle.version}`);
+  // An older release, signed as it may be, offered as an update would bring back what a newer one fixed.
+  if (forward && prior !== undefined && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(prior) && !newer(bundle.version, prior))
+    throw new Error(
+      `The bundle holds numaru ${bundle.version}, which is older than the current ${prior}. An upgrade only goes forward; nothing was installed. To go back to the previous version, use nmr rollback.`,
+    );
   directory(root);
   for (const name of ["releases", "staging", "agent"])
     directory(join(root, name));
@@ -122,10 +192,7 @@ export async function installTarball(tarball, home, engineBin) {
       for (const dir of parents.reverse()) directory(dir);
       put(path, data);
     }
-    put(
-      join(stage, "MANIFEST.json"),
-      JSON.stringify(bundle.manifest, null, 2) + "\n",
-    );
+    put(join(stage, "MANIFEST.json"), manifestBytes(bundle));
     if (!engineBin) {
       const archive = [...bundle.files].find(
         ([name]) => name.startsWith("engine/") && name.endsWith(".tgz"),
@@ -169,7 +236,7 @@ export async function installTarball(tarball, home, engineBin) {
     engineBin = resolve(engineBin);
     execFileSync(engineBin, ["--version"], {
       stdio: "pipe",
-      env: { ...process.env, HOME: canonicalHome },
+      env: { ...process.env, HOME: dirname(root) },
     });
     const release = join(root, "releases", bundle.version);
     const { installPreset } = await import(
@@ -178,7 +245,7 @@ export async function installTarball(tarball, home, engineBin) {
     installPreset({ agentDir: join(root, "agent") });
     renameSync(stage, release);
     try {
-      await activate(root, bundle.version, engineBin);
+      await activate(root, bundle, engineBin);
     } catch (error) {
       rmSync(release, { recursive: true, force: true });
       throw error;
@@ -201,16 +268,18 @@ if (
         tarball: { type: "string" },
         home: { type: "string" },
         "engine-bin": { type: "string" },
+        "allow-unsigned": { type: "boolean", default: false },
       },
     });
     if (!values.tarball || !values.home)
       throw new Error(
-        "Usage: install.mjs --tarball <tgz> --home <HOME> [--engine-bin <path>]",
+        "Usage: install.mjs --tarball <tgz> --home <HOME> [--engine-bin <path>] [--allow-unsigned]",
       );
     const installed = await installTarball(
       values.tarball,
       values.home,
       values["engine-bin"],
+      { allowUnsigned: values["allow-unsigned"] },
     );
     console.log(join(installed.root, "bin/nmr"));
     console.log(

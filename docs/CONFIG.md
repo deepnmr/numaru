@@ -118,6 +118,7 @@
 | `goal.maxAutoTurns` | integer | `100` | minimum 1; maximum 1000 |  |
 | `ulw.keywords` | boolean | `true` |  | Turn ultrawork on when a message asks for it with the word ulw or ultrawork |
 | `ulw.continue` | boolean | `true` |  | Carry on an unfinished ulw-loop run or ulw-execute plan |
+| `ulw.todoReminder` | boolean | `true` |  | Ask an ultrawork session to weigh helpers when its first todo list starts |
 | `kibitzer.enabled` | boolean | `true` |  | Watch the session and bring up stored notes that matter |
 | `kibitzer.maxItems` | integer | `2` | minimum 1; maximum 5 | Most notes one wake may bring up |
 | `kibitzer.category` | string | `"quick"` | minLength 1; maxLength 64 | Model category; without configured models the model of the session is used |

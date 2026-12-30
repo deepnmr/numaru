@@ -1,5 +1,7 @@
 // The editing operations of the memory tool. Each one only plans: it returns the new text of the files it touches.
 import { descriptionProblem, MemoryError, NoFrontMatter, parseFile, renderFile, repoPath, type MemoryFile } from "./files.ts";
+import { EditPlan } from "./provenance.ts";
+import { provenanceLine } from "./receipt-key.ts";
 import type { Changes, Repo } from "./repo.ts";
 
 export const editOps = ["create", "str_replace", "insert", "rename", "update_description", "apply_patch"] as const;
@@ -45,7 +47,7 @@ const oneLine = (text: string): string => {
 
 /** Files as they will be after the operations planned so far. */
 class Draft {
-  changes: Changes = new Map();
+  readonly changes = new EditPlan();
   repo: Repo;
   constructor(repo: Repo) {
     this.repo = repo;
@@ -119,8 +121,7 @@ export function planEdit(repo: Repo, op: string, args: Readonly<Record<string, u
       const [from, to] = [path("old_path"), path("new_path")];
       draft.movable(from);
       draft.fresh(to);
-      draft.changes.set(to, draft.text(from)!);
-      draft.changes.set(from, null);
+      draft.changes.move(from, to, draft.text(from)!);
       break;
     }
     case "update_description": {
@@ -170,9 +171,11 @@ function applyPatch(draft: Draft, input: string): void {
         added.push(lines[at++]!.slice(1));
       }
       if (added.length === 0) throw new MemoryError(`${path} would be added without any line.`);
+      const source = added.join("\n");
+      if (provenanceLine(source) !== undefined) throw new MemoryError("A patch cannot set provenance.");
       let file: MemoryFile;
       try {
-        file = parseFile(added.join("\n"));
+        file = parseFile(source);
       } catch {
         file = { header: { description: `Memory ${path.slice(0, -3)}`, extra: {} }, body: added.join("\n") };
       }
@@ -184,7 +187,9 @@ function applyPatch(draft: Draft, input: string): void {
     } else if (verb === "Update") {
       const from = target(name, "Update File");
       draft.open(from);
-      let text = draft.text(from)!.replace(/\r\n/g, "\n");
+      const original = draft.text(from)!;
+      const normalized = original.replace(/\r\n/g, "\n");
+      let text = normalized;
       const move = lines[at]?.startsWith("*** Move to:") ? target(lines[at++]!.slice(12), "Move to") : from;
       let hunks = 0;
       while (at < last && !/^\*\*\* (?!End of File)/.test(lines[at]!)) {
@@ -207,14 +212,14 @@ function applyPatch(draft: Draft, input: string): void {
         text = replaceLines(text, before.join("\n"), after.join("\n"), from);
       }
       if (hunks === 0 && move === from) throw new MemoryError(`The patch changes nothing in ${from}.`);
+      if (provenanceLine(text) !== provenanceLine(original)) throw new MemoryError("A patch cannot change provenance.");
       const file = parseFile(text);
       if (file.header.read_only === "true") throw new MemoryError(`${move} cannot be made read_only by a patch.`);
       oneLine(file.header.description);
       if (move !== from) {
         draft.fresh(move);
-        draft.changes.set(from, null);
-      }
-      draft.changes.set(move, renderFile(file));
+        draft.changes.move(from, move, text === normalized ? original : renderFile(file));
+      } else draft.changes.set(from, renderFile(file));
     } else throw new MemoryError(`Line ${at} of the patch is not a known step: ${line.trim().slice(0, 80)}`);
   }
   if (operations === 0) throw new MemoryError("The patch holds no file.");

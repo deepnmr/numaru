@@ -23,14 +23,15 @@ export async function repoView(gh, { repo }) {
 }
 
 export async function repoCreate(gh, { name, org, visibility = "private", description, homepage, autoInit }) {
+	if (org && !/^[a-z0-9-]+$/i.test(org)) wrong("invalid organization");
 	const body = { name, private: visibility !== "public", ...(visibility === "internal" ? { visibility } : {}), description, homepage, auto_init: autoInit === true };
 	return about(await gh.rest("POST", org ? `orgs/${org}/repos` : "user/repos", { body }));
 }
 
 const ways = { merge: "allow_merge_commit", squash: "allow_squash_merge", rebase: "allow_rebase_merge" };
-export async function repoEdit(gh, { repo, description, homepage, visibility, defaultBranch, allowMerge, denyMerge, autoMerge, deleteBranch, keepBranch, topics }) {
+export async function repoEdit(gh, { repo, description, homepage, allowMerge, denyMerge, autoMerge, deleteBranch, keepBranch, topics }) {
 	const place = await gh.repo(repo);
-	const body = { description, homepage, visibility, default_branch: defaultBranch };
+	const body = { description, homepage };
 	for (const way of allowMerge ?? []) body[ways[way] ?? wrong(`--allow-merge takes merge, squash or rebase, not ${way}`)] = true;
 	for (const way of denyMerge ?? []) body[ways[way] ?? wrong(`--deny-merge takes merge, squash or rebase, not ${way}`)] = false;
 	if (autoMerge !== undefined) body.allow_auto_merge = autoMerge === "on";
@@ -96,18 +97,8 @@ export async function rulesetView(gh, { repo, number }) {
 	const place = await gh.repo(repo);
 	return rules(await gh.rest("GET", `repos/${place.full}/rulesets/${number}`));
 }
-export async function rulesetCreate(gh, { repo, definition }) {
-	const place = await gh.repo(repo);
-	if (typeof definition !== "object" || definition === null || !definition.name || !Array.isArray(definition.rules)) wrong("--definition needs a JSON object with name and rules", "the shape is that of GitHub's ruleset API; read one with `ruleset view`");
-	return rules(await gh.rest("POST", `repos/${place.full}/rulesets`, { body: definition }));
-}
-export async function rulesetDelete(gh, { repo, number }) {
-	const place = await gh.repo(repo);
-	await gh.rest("DELETE", `repos/${place.full}/rulesets/${number}`);
-	return { repo: place.full, id: number, deleted: true };
-}
-
 const searches = {
+	users: (entry) => ({ login: entry.login, type: entry.type, url: entry.html_url }),
 	repos: (entry) => ({ repo: entry.full_name, description: entry.description, stars: entry.stargazers_count, updated: entry.updated_at, url: entry.html_url }),
 	issues: (entry) => ({ repo: entry.repository_url?.split("/repos/")[1] ?? null, number: entry.number, title: entry.title, state: entry.state, pull: entry.pull_request !== undefined, url: entry.html_url }),
 	code: (entry) => ({ repo: entry.repository?.full_name ?? null, path: entry.path, url: entry.html_url }),
@@ -127,6 +118,9 @@ export async function search(gh, { kind, query, limit = 30 }) {
 	return { query, total, items: rows.slice(0, limit).map(searches[kind]), truncated: incomplete || total > Math.min(rows.length, limit) };
 }
 
+function checkName(name) {
+	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /^MERGE_FREEZE$/i.test(name)) wrong("invalid or reserved variable name");
+}
 const scope = (place, environment) => (environment ? `repos/${place.full}/environments/${encodeURIComponent(environment)}` : `repos/${place.full}/actions`);
 export async function secretList(gh, { repo, environment }) {
 	const place = await gh.repo(repo);
@@ -145,6 +139,7 @@ export async function secretSet(gh, { repo, name, input, environment }, read = (
 	return { repo: place.full, name, ...(environment ? { environment } : {}), set: true, bytes: value.length };
 }
 export async function secretDelete(gh, { repo, name, environment }) {
+	checkName(name);
 	const place = await gh.repo(repo);
 	await gh.rest("DELETE", `${scope(place, environment)}/secrets/${name}`);
 	return { repo: place.full, name, deleted: true };
@@ -153,9 +148,10 @@ export async function secretDelete(gh, { repo, name, environment }) {
 export async function variableList(gh, { repo, environment }) {
 	const place = await gh.repo(repo);
 	const { items, truncated } = await gh.list(`${scope(place, environment)}/variables`, 1000, { key: "variables" });
-	return { repo: place.full, items: items.map(({ name, value, updated_at }) => ({ name, value, updated: updated_at })), truncated };
+	return { repo: place.full, items: items.map(({ name, updated_at }) => ({ name, updated: updated_at })), truncated };
 }
 export async function variableSet(gh, { repo, name, value, environment }) {
+	checkName(name);
 	const place = await gh.repo(repo);
 	const base = `${scope(place, environment)}/variables`;
 	try {
@@ -164,9 +160,10 @@ export async function variableSet(gh, { repo, name, value, environment }) {
 		if (error.kind !== "not_found") throw error;
 		await gh.rest("POST", base, { body: { name, value } });
 	}
-	return { repo: place.full, name, value };
+	return /token|password|secret|key|credential/i.test(name) ? { repo: place.full, name, set: true } : { repo: place.full, name, value };
 }
 export async function variableDelete(gh, { repo, name, environment }) {
+	checkName(name);
 	const place = await gh.repo(repo);
 	await gh.rest("DELETE", `${scope(place, environment)}/variables/${name}`);
 	return { repo: place.full, name, deleted: true };

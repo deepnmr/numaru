@@ -7,7 +7,8 @@ import { waiting } from "../../src/core/waiting.ts";
 import type { ThreadsService } from "../../src/services.ts";
 import { personConfirms } from "../../src/thread/cli.ts";
 import { decidesPermission, permissionTitles } from "../../src/thread/permission.ts";
-import { createClient } from "../../src/thread/client.ts";
+import { createClient, type Following } from "../../src/thread/client.ts";
+import type { Shown } from "../../src/thread/follow.ts";
 import { openStore, type Store } from "../../src/thread/db.ts";
 import { hostStarter, type WakeOrder } from "../../src/thread/hosting.ts";
 import { thread } from "../../src/thread/index.ts";
@@ -294,4 +295,24 @@ test("a session knows who opened it, the list finds the children of a session, a
   expect(ok(await outside.list({ state: ["archived"] })).threads[0]).toMatchObject({ thread_id: id, state: "archived", archived: true });
   ok(await outside.archive({ thread: id, archived: false }));
   expect(ok(await outside.list()).threads[0]).toMatchObject({ state: "idle" });
+});
+
+test("a reader of the session sees the questions it waits on, which ones are about permission, with their secrets masked", async () => {
+  const key = `sk-ant-${"b".repeat(30)}`;
+  const asked = { request_id: "r-key", kind: "confirm", title: `Allow bash?\nexport KEY=${key}` };
+  await ask([asked]);
+  const events: Shown[] = [];
+  const following = (outside as ThreadsService & Following).follow({ thread: id, wait_ms: 2000 }, (event) => void events.push(event));
+  await until(() => events.length > 0);
+  await ask([asked, colourQuestion]);
+  await ask([]);
+  await until(() => events.length === 3);
+  expect(JSON.stringify(events)).not.toContain(key);
+  const masked = { ...asked, title: "Allow bash?\nexport KEY=[masked:provider-key]", permission: true as const };
+  expect(events[0]).toMatchObject({ event: "state", waiting: [masked] });
+  expect(events.slice(1)).toEqual([
+    { event: "waiting", questions: [masked, colourQuestion], open: 2 },
+    { event: "waiting", questions: [], open: 0 },
+  ]);
+  expect(ok(await following).end).toBe("timeout");
 });

@@ -40,6 +40,18 @@ export const waitMostMs = 600 * second;
 export const waitQuietMs = 3 * second;
 export const waitLookMs = 250;
 
+/** Events that wait for one reader that follows a session; past that the oldest go. */
+export const followKept = 1024;
+export const followersMost = 16;
+export const followArgsChars = 200;
+export const followTextChars = 4096;
+/** How long `nmr thread follow` waits for a turn to end by default. */
+export const followMostMs = 1_830 * second;
+/** A session that went away without closing has this long to come back, in another process or the same one. */
+export const followGapMs = 30 * second;
+/** How often a reader looks whether another process has taken the session over. */
+export const followLookMs = second;
+
 export const keepMs = 30 * day;
 export const sweepRows = 256;
 export const sweepEveryMs = hour;

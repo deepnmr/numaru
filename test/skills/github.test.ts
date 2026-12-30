@@ -324,6 +324,39 @@ test("arguments: numbers, addresses of pages, lists, files; what is wrong is tol
   expect(calls).toHaveLength(0);
 });
 
+test("resource URLs keep the repository and number for matching commands", () => {
+  for (const [command, path] of [
+    [commands.issue.view, "issues/8#issuecomment-1"],
+    [commands.issue.lock, "issues/8"],
+    [commands.issue.comments, "issues/8"],
+    [commands.issue.comments, "pull/8"],
+    [commands.pr.lock, "pull/8"],
+    [commands.pr.files, "pull/8/files"],
+    [commands.run.logs, "actions/runs/8?check_suite_focus=true"],
+  ]) {
+    expect(parseArguments(command, [`https://github.com/x/y/${path}`])).toEqual({ repo: "x/y", number: 8 });
+  }
+  expect(parseArguments(commands.milestone.delete, ["8", "--confirm", "x/y#8"])).toMatchObject({ number: 8 });
+});
+
+for (const [group, name, path, ...extra] of [
+  ["milestone", "delete", "issues/8", "--confirm", "x/y#8"],
+  ["pr", "delete-comment", "pull/8", "--confirm", "8"],
+  ["run", "job", "actions/runs/8"],
+  ["issue", "view", "pull/8"],
+  ["issue", "comments", "actions/runs/8"],
+  ["issue", "lock", "pull/8"],
+  ["pr", "view", "actions/runs/8"],
+  ["run", "cancel", "issues/8"],
+  ["pr", "view", "pull/8oops"],
+] as const) {
+  test(`${group} ${name} rejects ${path} before sending`, async () => {
+    const { code, kind } = await ask(group, name, `https://github.com/x/y/${path}`, ...extra);
+    expect(paths()).toEqual([]);
+    expect([code, kind]).toEqual([2, "usage"]);
+  });
+}
+
 test("pick keeps the named fields, in lists too, and help names every command", () => {
   expect(pick({ a: [{ b: 1, c: 2 }], d: null, e: 3 }, ["a.b", "d", "x.y"])).toEqual({ a: [{ b: 1 }], d: null, x: null });
   const page = help();

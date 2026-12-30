@@ -24,6 +24,7 @@ try {
 		["npm/numaru.mjs", "numaru.mjs"],
 		["scripts/install/install.mjs", "install.mjs"],
 		["scripts/install/archive.mjs", "archive.mjs"],
+		["scripts/install/release-keys.mjs", "release-keys.mjs"],
 		["LICENSE", "LICENSE"],
 		["NOTICE", "NOTICE"],
 		...docs.map((name) => [name, name]),
@@ -39,7 +40,7 @@ try {
 		keywords: ["coding-agent", "ai", "cli", "agent"],
 		config: { engine },
 		bin: { numaru: "numaru.mjs" },
-		files: ["numaru.mjs", "install.mjs", "archive.mjs", bundle, "NOTICE", ...docs],
+		files: ["numaru.mjs", "install.mjs", "archive.mjs", "release-keys.mjs", bundle, "NOTICE", ...docs],
 		os: ["darwin", "linux"],
 	};
 	writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { admin } from "../../src/admin/index.ts";
 import { createFake } from "../support/fake-api.ts";
 import { newer } from "../../src/admin/update-notice.ts";
+import { newer as forward } from "../../scripts/install/install.mjs";
 
 test("proper semver precedence including prerelease and reserved old version", () => {
   for (const version of ["0.0.1", "0.1.0", "0.1.0-alpha", "0.0.9"])
@@ -61,4 +62,9 @@ test("dated versions follow the old numbers and count within a day", () => {
   const order = ["0.1.7", "2026.12.28-1", "2026.12.28-2", "2026.12.28-10", "2026.12.29-1", "2027.1.5-1"];
   for (const [i, version] of order.entries())
     for (const [j, other] of order.entries()) expect(newer(version, other)).toBe(i > j);
+});
+
+test("an upgrade orders releases as the notice does", () => {
+  const order = ["0.1.0-alpha", "0.1.0", "0.1.7", "1.0.0-2", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-beta.2", "1.0.0-beta.10", "1.0.0-rc.1", "1.0.0", "2026.12.28-2", "2026.12.28-10", "2026.12.29-1", "2027.1.5-1"];
+  for (const version of order) for (const other of order) expect(forward(version, other)).toBe(newer(version, other));
 });

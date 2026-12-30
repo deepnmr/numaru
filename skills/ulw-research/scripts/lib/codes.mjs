@@ -1,6 +1,11 @@
 // The defects the fact ledger names, how much each weighs, and what repairs it. A blocker or a major one keeps the report in;
 // a minor one is only listed.
 export const CODES = {
+	claim_status_invalid: ["blocker", "Check claims.md, re-index and cite only eligible claims in findings."],
+	chart_value_untraceable: ["blocker", "Export the chart CSV again and check the labels and tick grid."],
+	snapshot_mismatch: ["major", "Use observations from the declared collection window."],
+	operand_timestamp_missing: ["major", "Record the actual collection timestamp for each operand."],
+	relocated: ["minor", "Check the new source location in the refresh event."],
 	unresolved_placeholder: ["blocker", "Register the fact with fact add or fact quote, or take the sentence out; a placeholder is never filled by hand."],
 	pointer_label_mismatch: ["blocker", "The label is not the one of that row: check the id first, then the label."],
 	value_mismatch: ["blocker", "Fill again from the source with placeholders; a filled value is never changed by hand."],

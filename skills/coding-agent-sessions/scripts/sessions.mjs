@@ -46,24 +46,24 @@ export const PLATFORMS = {
 	aside: more.aside,
 	agy: more.agy,
 };
-export const ALIASES = {
-	nmr: "numaru",
-	cursor: "cursor-cli",
-	factory: "droid",
-	roo: "roo-code",
-	roocode: "roo-code",
-	kilocode: "kilo-code",
-	kilo: "kilo-cli",
-	omp: "oh-my-pi",
-	ohmypi: "oh-my-pi",
-	oh_my_pi: "oh-my-pi",
-	gjc: "gajae-code",
-	gajae: "gajae-code",
-	gajaecode: "gajae-code",
-	"aside-browser": "aside",
-	antigravity: "agy",
-	pi: "senpi",
+
+const aliasesByStore = {
+	numaru: ["nmr"],
+	"cursor-cli": ["cursor"],
+	droid: ["factory"],
+	"roo-code": ["roo", "roocode"],
+	"kilo-code": ["kilocode"],
+	"kilo-cli": ["kilo"],
+	"oh-my-pi": ["omp", "ohmypi", "oh_my_pi"],
+	"gajae-code": ["gjc", "gajae", "gajaecode"],
+	aside: ["aside-browser"],
+	agy: ["antigravity"],
+	senpi: ["pi"],
 };
+export const ALIASES = Object.fromEntries(
+	Object.entries(aliasesByStore).flatMap(([store, names]) => names.map((name) => [name, store])),
+);
+
 const script = fileURLToPath(import.meta.url);
 const placeOf = (text) => resolve(text.startsWith("~") ? home() + text.slice(1) : text);
 const usage =

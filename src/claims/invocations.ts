@@ -81,7 +81,7 @@ const skip = (words: readonly string[], from: number, flags?: Set<string>) => {
 };
 
 /** What a script, target or file name says it is. */
-function named(name: string): CheckKind | undefined {
+export function named(name: string): CheckKind | undefined {
   const word = base(name).toLowerCase();
   if (/^(?:test|tests|spec|e2e|check:test)(?:[:_.-]|$)|[_.-](?:test|tests|spec)(?:[:_.-]|$)/.test(word) || /(?:^|\/)(?:e2e|live)\//.test(name)) return "test";
   if (/^(?:typecheck|type-check|check-types|types|tsc)(?:[:_.-]|$)/.test(word)) return "typecheck";

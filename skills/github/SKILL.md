@@ -1,6 +1,6 @@
 ---
 name: github
-description: "Works on GitHub: pull requests, checks and waiting for CI, failed job logs, reviews, merging, issues, settings, secrets, releases, API. Use for GitHub in place of gh or curl; local commits: git."
+description: "GitHub pull requests, reviews, CI checks, logs, issues, Projects, repositories, releases and API reads via CLI, SDK or MCP. Use instead of gh or curl; local commits: git."
 ---
 
 # GitHub
@@ -22,9 +22,17 @@ It uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the login of `gh`. Never print, as
 3. **Merge only the commit you verified.** Read `pr view` (`mergeState`, `reviewDecision`, `headSha`) and `pr checks`, then `pr merge <n> --match-head <headSha>`. When the branch has moved, GitHub refuses with `conflict`: read and verify again, never just repeat.
 4. **Do not watch CI with a loop or `sleep`.** `pr wait` and `run wait` do it. Under about four minutes let them run in `bash`; for a longer wait read [references/waiting.md](references/waiting.md) first.
 5. **A write that ends with `server` or `network` may have worked.** It is never repeated for you. Look at the target before you send it again, or it stands there twice.
-6. Change the settings, rules or secrets of a repository only when the user asked for exactly that. A secret's value goes in with `secret set --input <file or ->` only, never on a command line. `repo delete` wants `--confirm owner/name` and the user's word for that repository.
+6. Never change security settings, access, visibility, the default branch, branch protection or rulesets. Never bypass these restrictions. Other settings and Actions secrets require explicit authorization. Never put secrets in variables, fixtures or logs. Filter logs before sharing: arbitrary sensitive text may not be recognized. A secret's value goes in with `secret set --input <file or ->` only, never on a command line. `repo delete` wants `--confirm owner/name` and the user's word for that repository.
 
 Called without a request: find the pull request of the present branch (`pr list --head <branch>`), and report its state, its checks and its open threads. Change nothing.
+
+## Projects, SDK and MCP
+
+Try `project list --owner <login>`, `project view 4 --owner <login>`, `project field-list 4 --owner <login>` and `project item-list 4 --owner <login>`. Item, field, option and content IDs are distinct. For authorized changes see `project --help`. Project deletion requires the exact project title. Check `truncated` before assuming a list is complete.
+
+Import `DIR/scripts/sdk.mjs` by absolute path. Use `client.project.itemList({ owner: "example", number: 4 })`. Inspect `surface.ops.project.itemList.input.json` before calling; always pass `repo` explicitly for repository operations. The default client is read-only. Only with explicit authorization use `createClient({ readOnly: false })` for supported writes. For tests inject `fetch`, `origin` and an async fixture `token` provider.
+
+`node DIR/scripts/github.mjs mcp --read-only` serves JSON-RPC over stdio only, read-only even without the flag. Use `tools/list` for discovery. No raw API, file arguments or write tools. See [coverage and limitations](references/coverage.md) for all groups and remaining gaps.
 
 ## Pull requests
 
@@ -63,7 +71,7 @@ To run somebody's change, fetch it into a worktree of its own: `git fetch origin
 
 ## The repository
 
-`repo view`, `repo create --name`, `repo edit` (description, visibility, default branch, `--allow-merge squash`, `--deny-merge merge`, `--delete-branch`, `--topics`), `repo delete --confirm owner/name`; `label list|create|delete`; `release list|view <tag or latest>|create`; `ruleset list|view|create --definition-file rules.json|delete`; `secret list|set|delete`, `variable list|set|delete` (both with `--environment`); `search repos|issues|code|commits --query ...`. Anything else: `api rest <path>` with `--method`, `--query name=value`, `--body` (JSON), `--paginate`; `api graphql --query ... --variables ...`.
+`repo view`, `repo create --name`, `repo edit` (description, homepage, `--allow-merge squash`, `--deny-merge merge`, `--delete-branch`, `--topics`), `repo delete --confirm owner/name`; `label list|create|delete`; `release list|view <tag or latest>|create`; `ruleset list|view|check`; `secret list|set|delete`, `variable list|set|delete` (both with `--environment`); `search repos|issues|code|commits|users --query ...`. Raw reads only: `api rest <path>` with `--query name=value`, `--paginate`; `api graphql --query ... --variables ...`.
 
 ## Errors
 

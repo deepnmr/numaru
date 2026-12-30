@@ -252,7 +252,7 @@ test("a passed note is not the user's approval, in English and Korean, and decis
 });
 
 test("with no model of its category, the model of the session judges and the person is told once", async () => {
-  const models = { name: "models", setup: (_api: unknown, shared: { provide(name: string, service: unknown): void }) => shared.provide("models", { chain: () => [] }) };
+  const models = { name: "models", setup: (_api: unknown, shared: { provide(name: string, service: unknown): void }) => shared.provide("models", { chain: () => [], excluded: () => undefined }) };
   const feature = createKibitzer((options) => ({ turn: async () => ({ error: undefined, tokens: 0, model: options.model }), steer() {}, abort() {}, close() {} }));
   fake = createFake(models as never, memory, feature);
   fake.shared.service<MemoryService>("memory").save({ name: "deploy-rule", description: "Deploys stop on Fridays", body: "Fridays." });
@@ -261,6 +261,27 @@ test("with no model of its category, the model of the session judges and the per
     await Bun.sleep(15);
   }
   const told = fake.notes.filter((note) => note.message.includes("also judges stored notes"));
+  expect(told).toHaveLength(1);
+  expect(told[0]!.message).toContain("fake/main");
+});
+
+test("a model of the session that the person excluded does not judge in place of the category", async () => {
+  const models = {
+    name: "models",
+    setup: (_api: unknown, shared: { provide(name: string, service: unknown): void }) =>
+      shared.provide("models", { chain: () => [], excluded: (model: { id: string }) => (model.id === "main" ? "*main" : undefined) }),
+  };
+  let started = 0;
+  const feature = createKibitzer(() => (started++, { turn: async () => ({ error: undefined, tokens: 0 }), steer() {}, abort() {}, close() {} }));
+  fake = createFake(models as never, memory, feature);
+  fake.shared.service<MemoryService>("memory").save({ name: "deploy-rule", description: "Deploys stop on Fridays", body: "Fridays." });
+  for (const text of ["deploys on fridays", "more deploys on fridays now"]) {
+    await fake.fire("before_agent_start", { prompt: text, systemPrompt: "" });
+    await Bun.sleep(15);
+  }
+  expect(started).toBe(0);
+  expect(fake.notes.filter((note) => note.message.includes("also judges stored notes"))).toHaveLength(0);
+  const told = fake.notes.filter((note) => note.message.includes("models.exclude"));
   expect(told).toHaveLength(1);
   expect(told[0]!.message).toContain("fake/main");
 });

@@ -118,7 +118,7 @@ test("failed preset installation leaves no active release and permits retry", as
   writeFileSync(bundlePath, tar(files));
   for (let index = 0; index < 2; index++)
     await expect(
-      installTarball(bundlePath, join(dir, "home"), process.execPath),
+      installTarball(bundlePath, join(dir, "home"), process.execPath, { allowUnsigned: true }),
     ).rejects.toThrow("fixture preset failure");
   expect(() =>
     readFileSync(join(dir, "home/.numaru/current-version")),

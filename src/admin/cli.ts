@@ -14,11 +14,12 @@ import { loadPart } from "../core/reinstall.ts";
 
 interface Installer {
   installTarball(
-    tarball: string,
+    tarball: Buffer,
     home: string,
     engine?: string,
+    options?: { allowUnsigned?: boolean; forward?: boolean },
   ): Promise<unknown>;
-  engineForUpgrade(tarball: string, root: string, current: string): string | undefined;
+  engineForUpgrade(tarball: Buffer, root: string, current: string): string | undefined;
   activate(root: string, version: string, engine: string): Promise<void>;
 }
 
@@ -101,28 +102,21 @@ export async function main(
       }
       case "upgrade":
       case "rollback": {
-        const modulePath = fileURLToPath(import.meta.url);
-        const source = join(
-          dirname(modulePath),
-          "../../../scripts/install/install.mjs",
-        );
-        const installed = join(
-          dirname(modulePath),
-          "../../../admin/install.mjs",
-        );
+        // The installer of this release, which was checked when it was installed; nothing beside it is asked.
         const installer = (await import(
-          pathToFileURL(existsSync(source) ? source : installed).href
+          pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "../../../admin/install.mjs")).href
         )) as Installer;
         const engine = readFileSync(join(root, "engine-bin"), "utf8").trim();
         if (args[0] === "upgrade") {
           const at = args.indexOf("--from");
           if (at < 0 || !args[at + 1])
-            throw new Error("Usage: nmr upgrade --from <bundle.tgz>");
-          const bundle = args[at + 1]!;
+            throw new Error("Usage: nmr upgrade --from <bundle.tgz> [--allow-unsigned]");
+          const bundle = readFileSync(args[at + 1]!);
           await installer.installTarball(
             bundle,
             dirname(root),
             installer.engineForUpgrade(bundle, root, engine),
+            { allowUnsigned: args.includes("--allow-unsigned"), forward: true },
           );
         } else {
           const previous = join(root, "previous-version");

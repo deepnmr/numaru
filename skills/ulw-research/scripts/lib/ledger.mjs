@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import { blocks, defect } from "./codes.mjs";
 import { numerals } from "./conversion.mjs";
 import { calculate, datesIn, numbersIn, sameValue, unitSpan } from "./figures.mjs";
+import { refresh, windowFault } from "./capture.mjs";
+import { bindings, chartCsv, plotRows } from "./bindings.mjs";
 import { sourcesOf } from "./keep.mjs";
 import { flat, sentencesOf } from "./report.mjs";
 
@@ -179,7 +181,7 @@ export function addQuote(task, { source: id, match, label: name, cutFrom, cutTo 
 
 const decimals = (raw) => /[.,](\d+)$/.exec(String(raw).replace(/,(?=\d{3}(?!\d))/g, ""))?.[1].length ?? 0;
 /** A row calculated exactly from other rows: `--formula "F3 - F4"`. */
-export function derive(task, { formula, unit, label: name, digits, rationale }) {
+export function derive(task, { formula, unit, label: name, digits, rationale, windowStart, windowEnd }) {
 	const fact = label(name);
 	if (!formula?.trim()) refuse("unresolved_placeholder", "--formula needs ids of rows, numbers, + - * / and brackets");
 	if (unit === undefined) refuse("unresolved_placeholder", "a derived row names its unit with --unit, --unit null for none");
@@ -187,6 +189,9 @@ export function derive(task, { formula, unit, label: name, digits, rationale }) 
 	const ledger = load(task);
 	const ids = [...formula.matchAll(/\bF\d+\b/g)].map((match) => match[0]);
 	const rows = ids.map((id) => ledger.rows.find((row) => row.fact_id === id && row.status === "active") ?? refuse("unresolved_placeholder", `${id} is no active row`));
+	const window = windowStart || windowEnd ? { start: windowStart, end: windowEnd } : undefined;
+	const fault = windowFault(window, rows, ledger);
+	if (fault) refuse(fault.code, fault.message);
 	const tokens = formula.match(/F\d+|\d+(?:\.\d+)?|[-+*/()]|\S/g) ?? [];
 	for (let at = 1; at < tokens.length - 1; at++) {
 		if (tokens[at] !== "+" && tokens[at] !== "-") continue;
@@ -217,6 +222,7 @@ export function derive(task, { formula, unit, label: name, digits, rationale }) 
 		unit_after: named === null ? "" : (like?.unit_after ?? ` ${named}`),
 		formula,
 		derived_from: [...new Set(ids)],
+		snapshot_window: window,
 		...(rationale ? { rationale } : {}),
 		status: "active",
 	};
@@ -250,10 +256,12 @@ function unfit(task, ledger, row, sources, seen = new Set()) {
 	if (row.status !== "active") return defect("unresolved_placeholder", `${row.fact_id} was ${row.status}`);
 	if (row.source_id) {
 		const source = sources.find((one) => one.id === row.source_id);
-		if (!source || source.changed || source.sha256 !== row.snapshot_sha256 || source.text_sha256 !== row.text_sha256) return defect("snapshot_hash_mismatch", `${row.fact_id} rests on ${row.source_id}, which is no longer the copy it was read from`);
+		if (!source || source.changed || source.observed_at !== row.observed_at || source.sha256 !== row.snapshot_sha256 || source.text_sha256 !== row.text_sha256) return defect("snapshot_hash_mismatch", `${row.fact_id} rests on ${row.source_id}, which is no longer the copy it was read from`);
 		if (row.kind === "quote" && !flat(source.text).includes(flat(row.quote))) return defect("quote_not_verbatim", `${row.fact_id} is no longer in ${row.source_id}`);
 	}
 	if ((row.kind === "derived" || row.kind === "assumed") && !ownAllowed(briefValues(task))) return defect("derived_not_allowed", `${row.fact_id} is ${row.kind}, and the brief allows no numbers of your own`);
+	const fault = windowFault(row.snapshot_window, [row], ledger);
+	if (fault) return fault;
 	for (const id of row.derived_from ?? []) {
 		const operand = ledger.rows.find((one) => one.fact_id === id);
 		if (seen.has(id)) continue;
@@ -262,6 +270,24 @@ function unfit(task, ledger, row, sources, seen = new Set()) {
 		if (wrong) return defect(wrong.code, `${row.fact_id} is calculated from ${id}: ${wrong.message}`);
 	}
 	return undefined;
+}
+
+export async function refreshSource(task, options) {
+	const ledger = load(task);
+	const event = await refresh(task, ledger, { ...options, sentences: sentencesIn });
+	save(task, ledger, event);
+	return event;
+}
+
+export function exportChart(task, file) {
+	const ledger = load(task);
+	const sources = sourcesOf(task);
+	const rows = plotRows(ledger);
+	for (const row of rows) {
+		const fault = unfit(task, ledger, row, sources);
+		if (fault) refuse(fault.code, fault.message);
+	}
+	writeFileSync(file, chartCsv(rows));
 }
 
 const QUOTE_MARKS = /["\u201c\u201d\u201e\u00ab\u00bb\u300c\u300d\u300e\u300f]/;
@@ -338,6 +364,12 @@ export function verify(task, file, { page = /\.html?$/i.test(file), figures = []
 	const brief = briefHash(task);
 	if (brief === undefined) defects.push(defect("fidelity_interview_incomplete", "brief.md has no \"## Faithful to\" block"));
 	else if (map && map.brief_sha256 !== brief) defects.push(defect("brief_changed", `${file} was filled under another "## Faithful to" block`));
+	const inspect = (id) => {
+		const row = ledger.rows.find((one) => one.fact_id === id);
+		const fault = row ? unfit(task, ledger, row, sources) : defect("unresolved_placeholder", `Unknown fact ${id}`);
+		if (fault) defects.push(fault);
+	};
+	defects.push(...bindings(task, { file, text, ledger, inspect }));
 	let cursor = 0;
 	for (const entry of map?.entries ?? []) {
 		const row = ledger.rows.find((one) => one.fact_id === entry.id);
@@ -351,6 +383,7 @@ export function verify(task, file, { page = /\.html?$/i.test(file), figures = []
 		spans.push([at, cursor]);
 		const wrong = row ? (row.label === entry.label ? unfit(task, ledger, row, sources) : defect("pointer_label_mismatch", `${entry.id} is now labelled ${row.label}`)) : defect("unresolved_placeholder", `${entry.id} is gone from the ledger`);
 		if (wrong) defects.push(wrong);
+		if (!wrong && row?.relocated) defects.push(defect("relocated", `${entry.id}: byte ${row.relocated}`));
 		if (!row || row.kind === "quote") continue;
 		if (render(row, entry.mode, { before: "", after: "" }) !== entry.text) defects.push(defect("value_mismatch", `${entry.id} now renders as ${render(row, entry.mode, { before: "", after: "" })}, the file shows ${entry.text}`));
 		if (entry.mode === "value" && row.unit) {

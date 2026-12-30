@@ -8,11 +8,15 @@ import { holdsSecret } from "../core/secrets.ts";
 import type { MemoryNote, MemoryService } from "../services.ts";
 import { type AutoIdentity, globalId, identityOf, MemoryError, parseFile, plainFolder, projectKey, renderFile, repoPath, secretLike } from "./files.ts";
 import { seeds } from "./prompts.ts";
+import { WorktreeSnapshot, type Receipt } from "./provenance.ts";
 import { Repo } from "./repo.ts";
 
 const namePattern = /^[a-z0-9-]{2,64}$/;
 export type Scope = "global" | "project";
-export type Memory = Required<MemoryService> & {
+type ReadNote = { readonly note: MemoryNote; readonly body: string; readonly provenance?: string };
+export type Memory = Omit<Required<MemoryService>, "save" | "read"> & {
+  read(name: string): ReadNote | undefined;
+  save(note: Parameters<MemoryService["save"]>[0], receipt?: Receipt): MemoryNote;
   repo(scope: Scope): Repo;
   /** Creates the repository of a scope when there is none. */
   ensure(scope: Scope): Repo;
@@ -27,7 +31,7 @@ export function validName(name: unknown): asserts name is string {
 }
 const words = (text: string): string[] => [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))];
 
-export function parseNote(name: string, scope: Scope, path: string, text: string): { note: MemoryNote; body: string } {
+export function parseNote(name: string, scope: Scope, path: string, text: string): ReadNote {
   const { header, body } = parseFile(text);
   let updatedAt = "";
   try {
@@ -35,7 +39,7 @@ export function parseNote(name: string, scope: Scope, path: string, text: string
   } catch {
     // Written by hand: it simply counts as old.
   }
-  return { note: { name, description: header.description, updatedAt, scope, path }, body };
+  return { note: { name, description: header.description, updatedAt, scope, path }, body, ...(header.extra.provenance && { provenance: header.extra.provenance }) };
 }
 
 export function createMemory(
@@ -80,22 +84,22 @@ export function createMemory(
     let stayed: string[] = [];
     try {
       target.init(first);
-      const theirs = from.texts(head, [...from.tree(head).keys()]);
+      const theirs = new WorktreeSnapshot(from, head);
       // Planned under the lock of the shared memory: a session of the main checkout may have saved since.
       const plan = () => {
         const changes = new Map<string, string>();
         stayed = [];
-        for (const [path, text] of theirs) {
+        for (const [path, text] of theirs.files()) {
           const there = target.read(path);
           if (there === text) continue;
           // A file the shared memory still has as it was made holds nothing of the person yet.
-          if ((there === undefined || there === first.get(path)) && !secretLike(path) && !secretLike(text)) changes.set(path, text);
+          if ((there === undefined || there === first.get(path)) && !secretLike(path) && !secretLike(text) && theirs.allows(path, text)) changes.set(path, text);
           else stayed.push(path);
         }
         taken = changes.size;
         return changes;
       };
-      target.write(plan, "chore: take over the memory of a linked worktree", { "Numaru-Writer": "worktree", "Numaru-Taken-From": own });
+      target.write(plan, "chore: take over the memory of a linked worktree", { "Numaru-Writer": "worktree", "Numaru-Taken-From": own }, theirs);
     } catch (error) {
       moved.push(`The memory this worktree had until now stays in ${from.dir}; it could not be taken over yet: ${error instanceof Error ? error.message : String(error)}`);
       return;
@@ -161,7 +165,7 @@ export function createMemory(
     writePrivateFile(file, `${JSON.stringify(known)}\n`);
   }
 
-  function load(name: string, scope: Scope): { note: MemoryNote; body: string } | undefined {
+  function load(name: string, scope: Scope): ReadNote | undefined {
     const from = repo(scope);
     if (!from.exists()) return undefined;
     const path = `notes/${name}.md`;
@@ -212,7 +216,7 @@ export function createMemory(
     ensure,
     leftOut,
     moved,
-    save(note) {
+    save(note, receipt) {
       validName(note.name);
       if (typeof note.description !== "string" || note.description.length < 1 || note.description.length > 200)
         throw new MemoryError("Description must contain 1 to 200 characters.");
@@ -226,7 +230,7 @@ export function createMemory(
       const updatedAt = new Date(lastTime).toISOString();
       const path = `notes/${note.name}.md`;
       const text = renderFile({ header: { description: note.description, extra: { updatedAt: JSON.stringify(updatedAt) } }, body: note.body });
-      target.write(() => new Map([[path, text]]), `note: ${note.name}`, { "Numaru-Writer": "memory-tool", ...options.trailers?.() });
+      target.write(() => new Map([[path, text]]), `note: ${note.name}`, { "Numaru-Writer": "memory-tool", ...options.trailers?.() }, receipt);
       return { name: note.name, description: note.description, updatedAt, scope, path: join(target.dir, path) };
     },
     read(name) {
@@ -237,7 +241,7 @@ export function createMemory(
         if (text === undefined) throw new MemoryError(`${path} does not exist.`);
         const { header, body } = parseFile(text);
         const file = join(from.dir, path);
-        return { note: { name: path.slice(0, -3), description: header.description, updatedAt: lstatSync(file).mtime.toISOString(), scope: "project", path: file }, body };
+        return { note: { name: path.slice(0, -3), description: header.description, updatedAt: lstatSync(file).mtime.toISOString(), scope: "project", path: file }, body, ...(header.extra.provenance && { provenance: header.extra.provenance }) };
       }
       validName(name);
       return load(name, "project") ?? load(name, "global");

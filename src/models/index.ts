@@ -3,6 +3,7 @@ import type { ChainModel, ModelsService } from "../services.ts";
 import { isRecord } from "../core/private-files.ts";
 import { excludedBy } from "./exclude.ts";
 import { blockReason, limitScope, signedOut } from "./fallback.ts";
+import { newestOfFamily } from "./family.ts";
 import { parseEntry } from "./parse.ts";
 
 interface Settings {
@@ -96,6 +97,12 @@ export const models: FeatureModule = {
       known = context.session.model.list();
       return undefined;
     });
+    const stage = (model: ChainModel, known: readonly ModelRef[]) => {
+      const { exclude } = settings();
+      const offered = known.filter(({ provider, id }) => provider === model.provider && excludedBy(`${provider}/${id}`, exclude) === undefined);
+      const newest = newestOfFamily(model.id, offered);
+      return newest ? { ...model, id: newest.id } : model;
+    };
     const service: ModelsService = {
       chain(category) {
         const configured = categories();
@@ -107,7 +114,8 @@ export const models: FeatureModule = {
         const { exclude } = settings();
         return list
           .map((value) => parseEntry(value, names))
-          .filter((model): model is ChainModel => model !== undefined && excludedBy(`${model.provider}/${model.id}`, exclude) === undefined);
+          .filter((model): model is ChainModel => model !== undefined && excludedBy(`${model.provider}/${model.id}`, exclude) === undefined)
+          .map((model) => stage(model, names));
       },
       categories: () => Object.keys(categories()),
       blockReason,
@@ -123,7 +131,8 @@ export const models: FeatureModule = {
             return;
           }
           list.forEach((value: unknown, index) => {
-            const model = parseEntry(value, known);
+            const entry = parseEntry(value, known);
+            const model = entry && known && key !== "models.mainFallback" ? stage(entry, known) : entry;
             if (
               model === undefined ||
               !(known ?? [model]).some(

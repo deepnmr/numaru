@@ -65,6 +65,7 @@ Then retry only the rejected targets that the table below lets you retry, with t
 - `thread_retract` with the `delivery_id` takes back a message the session has not begun on; once it has, the answer is `too_late` with its status.
 - `thread_interrupt` stops a running turn and the background commands, tasks and helpers that turn started; `background` lists them.
 - `thread_close` closes a session without a terminal that you opened. One with unread messages is refused with `turn_active` and their ids. `graceful: true` lets the running turn end; `force: true` drops the unread ones, so use it only when the user agrees.
+- When the round is over, close the sessions you opened for it, then list again with `children_of: "self"`: a closed session is no longer in the list.
 
 ## Refusals and what to do
 
@@ -84,6 +85,7 @@ Then retry only the rejected targets that the table below lets you retry, with t
 | `sender_not_allowed` | An answer to a question about permission that is not a refusal. | Tell the user: they answer it at a terminal with `nmr thread answer`. |
 | `message_too_large` | The text is too long. | Write it to a file and send its path. |
 | `loop_detected` | You named yourself. | Remove yourself from the targets. |
+| `internal_error` | The call failed on the way, for example a `thread_create` whose answer was lost. | List again: retry once only if nothing was made; never create a session twice without checking. |
 
 Any other code: follow its `next_action`.
 

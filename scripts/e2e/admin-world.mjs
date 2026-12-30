@@ -79,6 +79,7 @@ export async function install(
     tarball,
     "--home",
     world.home,
+    "--allow-unsigned",
   ];
   if (!bundled) args.push("--engine-bin", engineBin());
   const result = await exec(process.execPath, args, {

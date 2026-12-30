@@ -95,7 +95,8 @@ export async function runLogs(gh, { repo, number, job, attempt, allJobs, step, g
 	const one = async (entry) => {
 		const about = { job: entry.id, name: entry.name, conclusion: entry.conclusion ?? null };
 		try {
-			const text = String(await gh.download(`repos/${place.full}/actions/jobs/${entry.id}/logs`));
+			if (!Number.isSafeInteger(entry.id)) throw new GitHubError("invalid_response", "invalid job id");
+			const text = await gh.hide(String(await gh.download(`repos/${place.full}/actions/jobs/${entry.id}/logs`)).replace(colour, ""));
 			if (text.trim() === "") return { ...about, error: "empty_log: GitHub gave an empty log" };
 			const all = text.trimEnd().split(/\r?\n/);
 			const lines = (step ? linesOfStep(all, entry, step) : all).map((line) => line.replace(stamp, "").replace(colour, ""));
@@ -108,7 +109,7 @@ export async function runLogs(gh, { repo, number, job, attempt, allJobs, step, g
 			if (!output) return { ...result, lines: kept.length ? kept.toString().split("\n") : [] };
 			mkdirSync(output, { recursive: true });
 			const file = join(output, `${entry.id}.log`);
-			writeFileSync(file, kept);
+			writeFileSync(file, kept, { mode: 0o600, flag: "wx" });
 			return { ...result, file };
 		} catch (error) {
 			return { ...about, error: `${error.kind ?? "error"}: ${error.message}${error.hint ? ` (${error.hint})` : ""}` };

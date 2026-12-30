@@ -134,7 +134,16 @@ export function createMailbox({ team, receiver, inject, seen, delivered }: Mailb
     if (move(reserved(message.id), processed(message.id))) delivered?.(message);
   };
   async function poll(): Promise<void> {
-    if (busy || !existsSync(dir)) return;
+    if (busy) return;
+    // An idle member may still poll while the lead removes the team. Even a
+    // temporary reader lock can make rmdir fail. Re-read under lock for delivery.
+    try {
+      const names = readdirSync(dir);
+      if (handed.size === 0 && !names.some((name) => pendingName.test(name))) return;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+      throw error;
+    }
     busy = true;
     try {
       await withLock(

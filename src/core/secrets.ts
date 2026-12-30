@@ -6,27 +6,31 @@ interface Rule {
   pattern: RegExp;
 }
 
+// Preserve specific markers for long keys before applying the shorter shared thresholds.
+const shortKeys = /\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,})/g;
+
 const rules: readonly Rule[] = [
   {
     name: "private-key",
     pattern:
       /-----BEGIN (?:[A-Z ]{0,64}PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----[\s\S]*?(?:-----END (?:[A-Z ]{0,64}PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|$)/g,
   },
-  { name: "aws-access-key", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { name: "aws-access-key", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Z])/g },
   {
     name: "github-token",
-    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/g,
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/g,
   },
   {
     name: "provider-key",
-    pattern: /\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{24,}\b/g,
+    pattern: /\bsk-[A-Za-z0-9_-]{24,}/g,
   },
-  { name: "slack-token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g },
-  { name: "google-key", pattern: /\bAIza[A-Za-z0-9_-]{35}\b/g },
+  { name: "slack-token", pattern: /\bxox[aboprs]-[A-Za-z0-9-]{10,}/g },
+  { name: "google-key", pattern: /\bAIza[A-Za-z0-9_-]{35,}/g },
+  { name: "key", pattern: shortKeys },
   { name: "gitlab-token", pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/g },
   { name: "npm-token", pattern: /\bnpm_[A-Za-z0-9]{36,}\b/g },
-  { name: "stripe-token", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
-  { name: "vendor-key", pattern: /\b(?:gsk_|xai-|hf_)[A-Za-z0-9]{20,}\b/g },
+  { name: "stripe-token", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  { name: "vendor-key", pattern: /\b(?:gsk_|xai-|hf_)[A-Za-z0-9]{20,}/g },
   { name: "slack-app-token", pattern: /\bxapp-[A-Za-z0-9-]{20,}\b/g },
   {
     name: "aws-secret-key",
@@ -130,9 +134,4 @@ const environment = /\b([A-Z][A-Z0-9_]*)=([^\s'"]+)/g;
 export const maskEnvironment = (text: string): string =>
   text.replace(environment, (all, name: string) => (/API_KEY|SECRET|TOKEN|PASSWORD|AUTH/.test(name.slice(1)) ? `${name}=[masked:environment]` : all));
 
-/**
- * Shorter keys of the same vendors than the rules above accept. Only for text that an advisor reads and nobody keeps,
- * where masking a word too many costs nothing.
- */
-const shortKeys = /\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[A-Za-z0-9_-]{30,})/g;
 export const maskShortKeys = (text: string): string => text.replace(shortKeys, "[masked:key]");

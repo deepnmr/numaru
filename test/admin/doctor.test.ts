@@ -116,3 +116,10 @@ test("an executable that is a link to a file elsewhere is found; a link to a fol
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("ast-grep is found by the name the code tools run, not by sg, which is also the group command of Linux", () => {
+  fake = createFake(models);
+  const check = (found: string[]) =>
+    doctor({ root: fake.shared.configRoot(), modules: [models], engine, find: (name) => (found.includes(name) ? `/bin/${name}` : undefined) }).find(({ name }) => name === "ast-grep");
+  expect(check(["sg"])?.status).toBe("WARN");
+  expect(check(["ast-grep", "sg"])).toEqual({ name: "ast-grep", status: "OK", message: "ast-grep" });
+});

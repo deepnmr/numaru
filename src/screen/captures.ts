@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { existsSync, readdirSync, rmSync, lstatSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { ensurePrivateDir, writePrivateFile } from "../core/private-files.ts";
@@ -78,6 +79,15 @@ export function sweep(root: string) {
 export class Captures {
   private dir: string;
   private files: string[] = [];
+  private rpcInput: Readable | undefined;
+  private readonly revoke = () => {
+    try {
+      this.close();
+    } catch (error) {
+      // Don't interrupt the engine's EOF handler. Session disposal still calls close.
+      if (!(error instanceof Error)) throw error;
+    }
+  };
   constructor(root: string) {
     this.dir = join(
       root,
@@ -86,7 +96,13 @@ export class Captures {
       process.pid + "-" + randomUUID(),
     );
   }
-  share(data: Output["capture"]) {
+  share(data: Output["capture"], rpcInput?: Readable) {
+    // RPC teardown may stall before session_shutdown reaches the layer.
+    if (rpcInput?.readableEnded) throw Error("Stopped");
+    if (rpcInput && !this.rpcInput) {
+      this.rpcInput = rpcInput;
+      rpcInput.once("end", this.revoke);
+    }
     const image = Buffer.from(data.png64, "base64");
     if (
       image.length > 4194304 ||
@@ -108,6 +124,8 @@ export class Captures {
     return path;
   }
   close() {
+    this.rpcInput?.off("end", this.revoke);
+    this.rpcInput = undefined;
     rmSync(this.dir, { recursive: true, force: true });
   }
 }

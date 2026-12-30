@@ -1,8 +1,10 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   realpathSync,
+  statSync,
   symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +45,7 @@ export default async function scenario(world) {
         home,
         "--engine-bin",
         engineBin(),
+        "--allow-unsigned",
       ],
       { cwd: repoRoot, env: world.env() },
     );
@@ -58,14 +61,17 @@ export default async function scenario(world) {
   const target = join(world.root, "target");
   mkdirSync(linked);
   mkdirSync(target);
+  chmodSync(target, 0o750);
   symlinkSync(target, join(linked, ".numaru"), "dir");
   const rejected = await installAt(linked);
+  const entries = readdirSync(target);
+  const mode = statSync(target).mode & 0o777;
+  check(
+    entries.length === 0 && mode === 0o750,
+    `installer changed link target: mode=${mode.toString(8)}, entries=${entries.join(", ")}`,
+  );
   check(
     rejected.code !== 0 && rejected.stderr.includes("symbolic links"),
     `expected rejection of link inside HOME: ${rejected.stderr}`,
-  );
-  check(
-    !existsSync(join(target, "bin/nmr")),
-    "launcher installed through link",
   );
 }

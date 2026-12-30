@@ -21,7 +21,7 @@ export interface Author {
 }
 export type Origin =
   /** `opened`: the session was made for this message by the one that sent it. `project`: what the sender works on. */
-  | { session: string; opened?: true; project?: string }
+  | { session: string; opened?: true; project?: string; notice?: string }
   | { platform: string; account: string; chat: string; thread: string; message: string; author?: Author; project?: string };
 export interface Message {
   id: string;

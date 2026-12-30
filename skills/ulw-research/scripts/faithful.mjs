@@ -2,6 +2,10 @@
 // Holds a report against copies of its sources.
 //   keep <task folder> <address or file>... [--text <file with its text>] [--replace]     copies become S1, S2, ...
 //   keep <task folder> [--replace] -- <command> [arguments]                                the output of a command is a source
+//   source refresh <task folder> S<n> <original target> [--text <file>] [--observed-at <ISO>]
+//   claims index <task folder>
+//   fact export <task folder> --out <chart.csv>
+//   repair decide <task folder> --defects <file>... [--artifact-bytes <n> --renders <n>]
 //   check <task folder> <report.md or .html>                                              numbers, dates and quotations
 //   read <task folder> <report> --by <who read it> [--tier strong] <answers>...           what a reader found in reading.md
 //   handover <task folder> <file> [--from <checked report>] [--unread "<why>"]            whether this file may go out
@@ -20,12 +24,14 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { indexClaims } from "./lib/bindings.mjs";
+import { repair } from "./lib/repair.mjs";
 import { settled } from "./lib/brief.mjs";
 import { check } from "./lib/check.mjs";
 import { line as defectLine } from "./lib/codes.mjs";
 import { probe } from "./lib/conversion.mjs";
 import { isAddress, keep, Refused, sha256, sourcesOf, take } from "./lib/keep.mjs";
-import { addAssumed, addMeasured, addQuote, derive, fill, hasLedger, LedgerRefusal, load, retract, verify } from "./lib/ledger.mjs";
+import { addAssumed, addMeasured, addQuote, derive, exportChart, refreshSource, fill, hasLedger, LedgerRefusal, load, retract, verify } from "./lib/ledger.mjs";
 import { churn, polish } from "./lib/polish.mjs";
 import { listFor, readingOf, takeAnswers } from "./lib/reading.mjs";
 
@@ -43,11 +49,12 @@ function options(argv) {
 	const found = { plain: [], command: cut < 0 ? undefined : argv.slice(cut + 1) };
 	const own = cut < 0 ? argv : argv.slice(0, cut);
 	for (let index = 0; index < own.length; index++) {
-		const name = /^--(text|by|from|unread|replace|tier|out|source|find|label|unit-expected|assumed|unit|rationale|match|cut-from|cut-to|formula|digits|reason|replacement)$/.exec(own[index])?.[1]?.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+		const name = /^--(text|by|from|unread|replace|tier|out|source|find|label|unit-expected|assumed|unit|rationale|match|cut-from|cut-to|formula|digits|reason|replacement|observed-at|window-start|window-end|defects|artifact-bytes|renders)$/.exec(own[index])?.[1]?.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
 		if (!name && own[index].startsWith("--")) throw new Wrong(`${own[index]} is not understood`);
 		if (!name) found.plain.push(own[index]);
 		else if (name === "replace") found.replace = true;
 		else if (!own[index + 1]?.trim()) throw new Wrong(`${own[index]} needs a value`);
+		else if (name === "defects") (found.defects ??= []).push(own[++index]);
 		else found[name] = own[++index];
 	}
 	return found;
@@ -57,7 +64,7 @@ const present = (path) => {
 	return path;
 };
 
-async function keepAll({ plain: [task, ...targets], text, replace, command }) {
+async function keepAll({ plain: [task, ...targets], text, replace, observedAt, command }) {
 	if (command ? command.length === 0 || targets.length > 0 : targets.length === 0) throw new Wrong("keep needs addresses, files, or -- and a command");
 	if (text && targets.length !== 1) throw new Wrong("--text belongs to one file");
 	if (text) present(text);
@@ -65,7 +72,7 @@ async function keepAll({ plain: [task, ...targets], text, replace, command }) {
 	let code = 0;
 	for (const wanted of command ? [{ command }] : targets.map((target) => ({ target, text })))
 		try {
-			const source = keep(task, await take(wanted), { replace });
+			const source = keep(task, await take(wanted), { replace, observedAt });
 			say(`${source.id}  ${source.origin}  ${source.text.length} characters, ${source.kept}${source.exit ? `; the command ended with ${source.exit}` : ""}`);
 			if (source.altered?.length) {
 				say(`    the conversion of the page changed ${source.altered.length} numbers (sources/${source.id}/conversion.json): ${source.altered.slice(0, 8).map(({ number, line }) => `${number} on line ${line}`).join(", ")}`);
@@ -147,7 +154,7 @@ function handOver({ plain: [task, file], from, unread }) {
 	if (reading.drifted.length) open.push(`${reading.drifted.length} sentences say something else than their source: ${reading.drifted.map(({ number }) => number).join(", ")}`);
 	if (reading.doubted.length) open.push(`${reading.doubted.length} flagged sentences wait for the strong reader: ${reading.doubted.map(({ number }) => number).join(", ")}`);
 	if (reading.unread.length && !unread) open.push(`${reading.unread.length} of ${reading.all} sentences were not read against their sources. Run check, have reading.md answered, or say with --unread why not`);
-	const fidelity = result.counts.numbers + result.counts.quotations > 0 || hasLedger(task) ? verify(task, from ?? file, { figures: result.own }).record : undefined;
+	const fidelity = verify(task, from ?? file, { figures: result.own }).record;
 	if (fidelity && fidelity.counts.blocker + fidelity.counts.major > 0) {
 		const codes = [...new Set(fidelity.defects.filter((one) => one.severity !== "minor").map((one) => one.code))];
 		open.push(`${fidelity.counts.blocker + fidelity.counts.major} fidelity defects (${codes.join(", ")}): run fact verify ${task} ${from ?? file} for each one and its repair${codes.includes("untraceable_number") && !hasLedger(task) ? ". The numbers and quotations of a report come from the ledger: fact add, fact quote, then fact fill" : ""}`);
@@ -228,6 +235,11 @@ function fact({ plain: [op, task, ...rest], ...given }) {
 			say(`${row.fact_id} is ${row.status}. Every report that shows it has to be filled again.`);
 			return 0;
 		}
+		case "export": {
+			if (!given.out) throw new Wrong("fact export needs --out <file.csv>");
+			exportChart(task, given.out);
+			return 0;
+		}
 		case "list": {
 			const { rows } = load(task);
 			say(rows.length ? rows.map((row) => `${row.status === "active" ? "" : `(${row.status}) `}${shownRow(row)}`).join("\n") : "The ledger is empty.");
@@ -269,7 +281,29 @@ function probeConversion({ plain: [page, text] }) {
 	return found.altered.length ? 1 : 0;
 }
 
-const COMMANDS = { keep: [keepAll, 1], check: [checkReport, 2, 2], read: [readReport, 3], handover: [handOver, 2, 2], polish: [polishReport, 3, 3], fact: [fact, 2], probe: [probeConversion, 2, 2] };
+async function sourceCommand({ plain: [op, task, id, target], text, observedAt }) {
+	if (op !== "refresh") throw new Wrong(usage);
+	if (!isAddress(target)) present(target);
+	if (text) present(text);
+	const event = await refreshSource(task, { id, target, text, observedAt });
+	say(`${id}: ${event.moved.length} repinned`);
+	if (!event.unresolved.length) return 0;
+	say(`quote_not_verbatim: ${event.unresolved.join(", ")} not uniquely anchored; old pins retained`);
+	return 1;
+}
+function claimsCommand({ plain: [op, task] }) {
+	if (op !== "index") throw new Wrong(usage);
+	present(join(task, "claims.md"));
+	say(`${indexClaims(task)} claims indexed`);
+	return 0;
+}
+function repairCommand({ plain: [op, task], ...options }) {
+	if (op !== "decide" || !options.defects) throw new Wrong(usage);
+	const decision = repair(task, options);
+	say(JSON.stringify(decision));
+	return decision.action === "block" ? 1 : 0;
+}
+const COMMANDS = { source: [sourceCommand, 4, 4], claims: [claimsCommand, 2, 2], repair: [repairCommand, 2, 2], keep: [keepAll, 1], check: [checkReport, 2, 2], read: [readReport, 3], handover: [handOver, 2, 2], polish: [polishReport, 3, 3], fact: [fact, 2], probe: [probeConversion, 2, 2] };
 export async function main(argv) {
 	const [run, least, most = Number.POSITIVE_INFINITY] = Object.hasOwn(COMMANDS, argv[0] ?? "") ? COMMANDS[argv[0]] : [];
 	try {

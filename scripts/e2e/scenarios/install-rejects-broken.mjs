@@ -28,6 +28,7 @@ export default async function scenario(world) {
         world.home,
         "--engine-bin",
         engineBin(),
+        "--allow-unsigned",
       ],
       { cwd: repoRoot, env: world.env() },
     );

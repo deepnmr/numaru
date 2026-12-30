@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { createConnection, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { withCallSignal } from "../../src/core/call-signal.ts";
-import { listen, request } from "../../src/thread/endpoint.ts";
+import { listen, openStream, request, Stream } from "../../src/thread/endpoint.ts";
 
 let dir = "";
 beforeEach(() => {
@@ -85,4 +85,36 @@ test("a cancelled call does not wait for a session that keeps silent, and does n
     for (const open of held) open.destroy();
     server.close();
   }
+});
+
+test("a stream outlives the time a plain request may stay open, and ends when its reader leaves", async () => {
+  let left = false;
+  const open = await listen(
+    dir,
+    async (type) => {
+      if (type !== "follow") return type;
+      const events = (async function* () {
+        yield "one";
+        await new Promise((done) => setTimeout(done, 400));
+        yield "two";
+      })();
+      return new Stream("first", events, () => void (left = true));
+    },
+    undefined,
+    100,
+  );
+  const silent = createConnection(open.socket);
+  const cut = new Promise((done) => silent.on("close", done));
+  const got: unknown[] = [];
+  const stream = await openStream<string>(open, "follow", {}, (event) => void got.push(event));
+  expect(stream.first).toBe("first");
+  await cut;
+  await stream.ended;
+  expect(got).toEqual(["one", "two"]);
+  const again = await openStream<string>(open, "follow", {}, () => {});
+  again.close();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(left).toBe(true);
+  await expect(openStream(open, "plain", {}, () => {})).rejects.toThrow("without a stream");
+  open.close();
 });

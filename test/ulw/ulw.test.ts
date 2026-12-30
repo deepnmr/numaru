@@ -293,6 +293,15 @@ test("the first todo list of an armed session gets the delegation reminder once"
   expect((await init()).every((value) => value === undefined)).toBe(true);
 });
 
+test("the delegation reminder has a switch of its own", async () => {
+  world();
+  fake.setSettings("ulw", { todoReminder: false });
+  await say("ulw go");
+  const results = await fake.fire("tool_result", { toolName: "todo", toolCallId: "x", input: { op: "init" }, content: [], isError: false });
+  expect(results.every((value) => value === undefined)).toBe(true);
+  expect(fake.sent.at(-1)!.text).toContain("ultrawork");
+});
+
 test("a run goes from goals over proof and checkpoints to a gated end", async () => {
   world();
   const created = await good("create", twoGoals);

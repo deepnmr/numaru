@@ -47,7 +47,7 @@ Background work
 
 Installation and screen control
 
-15. The installer checks that files are undamaged. It does not prove who made the bundle. Install only from the official sources.
+15. `nmr upgrade` proves by a signature that a bundle is one of numaru's own. A first installation with `npx numaru` cannot: the package brings its own keys, so you trust npm and GitHub there. The engine archive on its own, outside a bundle of numaru, is not signed.
 16. On macOS another program of the same account may be able to use the screen helper and the rights you gave it.
 17. On macOS such a program could also replace the helper together with its checksums.
 
@@ -82,7 +82,7 @@ Session history identifies a workspace by path alone. A recorded path that diffe
 
 - If a local record disappears during a read, the skipped-line count may remain. It reveals nothing about other workspaces and is not counted above.
 - Messages between sessions: any program of your account can write to your sessions, also to one started with `--yolo`. The message names its sender, but a model may still follow it. Not available on Windows. A session nobody has written to yet cannot be found again once it is closed. Open in two terminals, a session gets its messages only in the one opened last. A closed session that had no terminal is started again by a message and then uses your model account; `thread.wake` false stops that. One that had a terminal waits for you. A question about permission in a session without a terminal takes only a refusal from a chat or a program; you approve it with `nmr thread answer` at a terminal. A program that opens a pseudo-terminal of its own can imitate that. Sessions may answer each other without a limit on the number of turns; only a rate for each pair and the size of the queue hold them.
-- Claims of a final answer are compared with the checks that ran by fixed rules in English and Korean. They miss claims and flag some wrongly, so by default the result is only recorded (`claims.nudge` turns the notice on).
+- Claims of a final answer are compared with the checks that ran by fixed rules in English and Korean. In an independent measurement on 13 final answers, the rules detected only 1 of 51 claims and flagged only 1 of 40 unsupported claims. They also produced four false positives. We subsequently fixed those four cases on the same sample. The fixes have not been independently tested on a fresh sample. So by default the result is only recorded (`claims.nudge` turns the notice on).
 - `/github` seals a secret with numaru's own code of the published method. It was compared with the published examples, not with the real GitHub.
 - Old proof in `.numaru/` (screenshots, pictures, handoffs, folders of finished work) is deleted after 30 days without a change. `evidence.retentionDays` 0 keeps it.
 - `/agreements` counts a break when the model that extracts facts sees you say so. It can miss one or count one too many; you can reset a count.

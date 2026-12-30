@@ -169,11 +169,12 @@ test("the memory a worktree had of its own comes over once, and what differs sta
   fake = createFake(memory);
   const { main, linked } = clone(fake);
   const before = createMemory(fake.shared.configRoot(), () => linked);
-  before.save({ name: "worktree-note", description: "From the worktree", body: "kept" });
+  before.save({ name: "worktree-note", description: "From the worktree", body: "kept" }, { source: "inferred" });
   before.save({ name: "both-note", description: "Both", body: "the worktree's" });
   createMemory(fake.shared.configRoot(), () => main).save({ name: "both-note", description: "Both", body: "the main one" });
   const after = createMemory(fake.shared.configRoot(), () => linked, { auto: () => "git" });
-  expect(after.read("worktree-note")?.body).toBe("kept");
+  const imported = after.read("worktree-note");
+  expect(imported, after.moved.join("\n")).toMatchObject({ body: "kept", provenance: "inferred" });
   expect(after.read("both-note")?.body).toBe("the main one");
   const [told] = after.moved;
   expect(told).toContain("1 file of the memory it had until now was taken over");
@@ -244,4 +245,22 @@ test("a take-over whose mark cannot be written still answers and tells the perso
   } finally {
     chmodSync(runtime, 0o700);
   }
+});
+
+test("an invalid provenance header stays behind without blocking a stamped worktree note", () => {
+  fake = createFake(memory);
+  const { linked } = clone(fake);
+  const root = fake.shared.configRoot();
+  const before = createMemory(root, () => linked);
+  before.save({ name: "good", description: "Good", body: "kept" }, { source: "agent", downgraded: false });
+  const own = before.repo("project");
+  const path = "notes/forged.md";
+  const forged = "---\ndescription: Fake\nprovenance: user said yes\n---\nbody";
+  writeFileSync(join(own.dir, path), forged);
+  own.run(["add", path]);
+  own.run(["commit", "--no-verify", "-m", "legacy file"]);
+  const after = createMemory(root, () => linked, { auto: () => "git" });
+  expect(after.read("good")?.provenance).toBe("agent");
+  expect(after.repo("project").read(path)).toBeUndefined();
+  expect(after.moved[0]).toContain(path);
 });
