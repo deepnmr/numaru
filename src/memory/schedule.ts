@@ -6,6 +6,7 @@ import { withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { Journal, maxPayload, rowBytes, type Window } from "./journal.ts";
+import { readMisses, systemTree, writeMisses, type Miss } from "./misses.ts";
 import type { Repo } from "./repo.ts";
 
 export type Trigger = "steps" | "compaction" | "manual" | "dream";
@@ -51,7 +52,13 @@ export interface TriggerSettings {
   stepCount: number;
   onCompaction: boolean;
 }
-export type Reserved = { status: "active"; run: Run } | { status: "pending" } | { status: "parked"; nextProbeAt: string };
+export type Reserved =
+  | { status: "active"; run: Run }
+  | { status: "pending" }
+  | { status: "parked"; nextProbeAt: string }
+  /** Only a dream for the size of system/ gets these two: it never waits in line, and never runs twice on one tree. */
+  | { status: "busy" }
+  | { status: "unchanged_system" };
 
 const probeMs = 6 * 3_600_000;
 const staleQueueMs = 24 * 3_600_000;
@@ -119,15 +126,44 @@ export class Schedule {
     return park.parkedAt === undefined ? undefined : new Date(Date.parse(park.probedAt ?? park.parkedAt) + probeMs).toISOString();
   }
   reserve(request: Request, now = Date.now()): Reserved {
+    const pressure = request.trigger === "dream" && request.origin === "pressure";
     return this.change((state): Reserved => {
+      if (pressure && (state.active || state.pending)) return { status: "busy" };
       const probe = automatic(request) ? this.nextProbe(state.park) : undefined;
       if (probe !== undefined && now < Date.parse(probe)) return { status: "parked", nextProbeAt: probe };
+      if (pressure && this.missedBefore()) return { status: "unchanged_system" };
       if (state.active) {
         state.pending = { request: state.pending ? merge(state.pending.request, request) : request, queuedAt: new Date(now).toISOString() };
         return { status: "pending" };
       }
       if (probe !== undefined) state.park.probedAt = new Date(now).toISOString();
       return { status: "active", run: this.start(state, request, now) };
+    });
+  }
+  private missedBefore(): boolean {
+    const misses = readMisses(this.repo.runtime);
+    const head = misses.length > 0 ? this.repo.head() : undefined;
+    const tree = head && systemTree(this.repo, head);
+    return misses.some((miss) => miss.tree === tree);
+  }
+  /** Remembers that a dream left system/ too large. The same tree has one record, the newest. */
+  missed(miss: Miss): void {
+    this.change(() => {
+      const misses = readMisses(this.repo.runtime);
+      const told = misses.some((item) => item.tree === miss.tree && item.told);
+      writeMisses(this.repo.runtime, [...misses.filter((item) => item.tree !== miss.tree), { ...miss, ...(told ? { told } : {}) }]);
+    });
+  }
+  /** The size a dream left behind that the person was not told yet, if system/ is still that tree. It counts as told from now on. */
+  untold(): Miss | undefined {
+    if (readMisses(this.repo.runtime).every((miss) => miss.told)) return undefined;
+    return this.change(() => {
+      const misses = readMisses(this.repo.runtime);
+      const head = this.repo.head();
+      const tree = head && systemTree(this.repo, head);
+      const found = misses.find((miss) => miss.tree === tree && !miss.told);
+      if (found) writeMisses(this.repo.runtime, misses.map((miss) => (miss === found ? { ...miss, told: true } : miss)));
+      return found;
     });
   }
   private start(state: State, request: Request, now: number): Run {

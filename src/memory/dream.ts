@@ -32,7 +32,8 @@ export function dreamRefusal(origin: Origin, settings: DreamSettings, runtime: s
   if (!settings.enabled) return "dreams are turned off";
   if (origin === "shutdown" && !settings.shutdownLaunch) return "dreams at the end of a session are turned off";
   const last = lastDream(runtime);
-  if (last !== undefined && now - last <= (origin === "pressure" ? pressureSpacingMs : settings.minHoursBetween * 3_600_000)) return "the last dream was too recent";
+  // A time ahead of the clock was written before the clock was set back; it says nothing about how long ago that was.
+  if (last !== undefined && last <= now && now - last <= (origin === "pressure" ? pressureSpacingMs : settings.minHoursBetween * 3_600_000)) return "the last dream was too recent";
   if (origin !== "pressure" && conversations(runtime).reduce((sum, name) => sum + new Journal(runtime, name).backlog().bytes, 0) <= minBytes)
     return "too little has happened since";
   return undefined;

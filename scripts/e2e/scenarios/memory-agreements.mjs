@@ -1,4 +1,4 @@
-// A correction in the conversation becomes a counted agreement on the real engine: the extraction of facts records it
+// A correction in the conversation becomes an agreement on the real engine: the extraction of facts records it
 // with the turn it came from, and the session's prompt shows the rule with its count.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ export default async function scenario(world) {
     };
     await turn("You pushed to main again, stop that");
     for (let i = 0; i < 160 && !file().includes("Never push to main"); i++) await new Promise((done) => setTimeout(done, 250));
-    check(/^- \[project\] Never push to main <!-- id: [0-9a-f]{10}; by: agent; n: 1;/m.test(file()), `the agreement was counted: ${file()}`);
+    check(/^- \[project\] Never push to main <!-- id: [0-9a-f]{10}; by: agent; n: 0;/m.test(file()), `the agreement was taken, with no break counted: ${file()}`);
     check(/<!-- counted: [0-9a-f]{64} -->/.test(file()), "the turn it came from is on record");
     const results = world.modelLog().flatMap((row) => row.toolResults ?? []).filter(({ toolName }) => toolName === "record_agreement");
     check(results.length === 1 && results[0].text === "Recorded (1).", `the tool of the job took it: ${JSON.stringify(results)}`);
@@ -55,5 +55,5 @@ export default async function scenario(world) {
     await next.close();
   }
   const prompts = world.modelLog().filter((row) => row.kind === "system").map((row) => row.systemPrompt ?? "");
-  check(prompts.some((text) => text.includes("[project] [agent] [broken x1] Never push to main") && !text.includes("counted:")), "the next prompt shows the rule and its count");
+  check(prompts.some((text) => text.includes("[project] [agent] [recorded x0] Never push to main") && !text.includes("counted:")), "the next prompt shows the rule and its count");
 }

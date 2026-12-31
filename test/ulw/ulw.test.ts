@@ -481,6 +481,74 @@ test("an unfinished run goes on by itself, alone, up to eight times and only whe
   expect(fake.sent.at(-1)!.type).toBe("ulw-continue");
 });
 
+const used = (toolName: string, input: Record<string, unknown> = {}, isError = false) => fake.fire("tool_result", { toolCallId: "c", toolName, input, content: [], isError });
+const continued = () => fake.sent.filter(({ type }) => type === "ulw-continue").length;
+const stops = () => fake.notes.filter(({ message }) => message.startsWith("Ultrawork stopped")).length;
+
+test("a turn that did work goes on although the state of the run is the same, still only eight times", async () => {
+  world();
+  await good("create", twoGoals);
+  await settle();
+  for (let i = 0; i < 12; i++) {
+    await used("edit");
+    await settle();
+  }
+  expect(continued()).toBe(8);
+  expect(stops()).toBe(0);
+});
+
+test("a look at the state and a failed call are no work: the run stops and says so once, until there is work again", async () => {
+  world();
+  fake.hasUI = true;
+  await good("create", twoGoals);
+  await settle();
+  await used("ulw_loop", { op: "status" });
+  await used("ulw_work", { op: "list" });
+  await used("edit", {}, true);
+  await settle();
+  await settle();
+  expect([continued(), stops()]).toEqual([1, 1]);
+  await used("edit");
+  await settle();
+  await settle();
+  expect([continued(), stops()]).toEqual([2, 2]);
+  await say("go");
+  await settle();
+  await settle();
+  expect([continued(), stops()]).toEqual([3, 3]);
+});
+
+test("the stop is not told without a screen, nor while the goal or the todo list carries the session on", async () => {
+  world();
+  await good("create", twoGoals);
+  await settle();
+  await settle();
+  expect(stops()).toBe(0);
+  fake.hasUI = true;
+  fake.shared.service<TodoService>("todo").init([{ phase: "x", items: ["open"] }]);
+  await settle();
+  expect(stops()).toBe(0);
+  fake.shared.service<TodoService>("todo").set("open", "done");
+  fake.shared.service<GoalService>("goal").set("ship");
+  await settle();
+  expect(stops()).toBe(0);
+  fake.shared.service<GoalService>("goal").update("blocked", "why");
+  await settle();
+  expect(stops()).toBe(1);
+});
+
+test("a plan that is followed goes on after work too", async () => {
+  world();
+  put(".numaru/plans/ship.md", "- [ ] a\n");
+  await fake.call("ulw_work", { op: "start", plan: "ship" });
+  await settle();
+  await used("bash");
+  await settle();
+  expect(continued()).toBe(2);
+  await settle();
+  expect(continued()).toBe(2);
+});
+
 test("every turn that is not carried on says why, and a closed session hands nothing on", async () => {
   world();
   const reasons = () => fake.emitted.filter(({ name }) => name === "ulw_continue_skipped").map(({ data }) => (data as { reason: string }).reason);

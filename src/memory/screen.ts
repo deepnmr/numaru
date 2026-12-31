@@ -107,6 +107,40 @@ function shrunk(changed: readonly Change[], before: ReadonlyMap<string, string>,
   return found;
 }
 
+const guarded = (path: string) => /^(?:system|people)\/.*\.md$/s.test(path);
+/** The lines of a note below its header, without what upkeep may change in them: where a link leads, and a remark at the end. */
+function statements(text = ""): Set<string> {
+  const header = headerPattern.exec(text.replace(/\r\n?/g, "\n"));
+  return new Set(
+    [...lines(header ? header[2] : text)].map((line) => {
+      const plain = line.replace(/\[\[[^\]\n]*\]\]/g, "[[]]").replace(/\]\([^)\n]*\)/g, "]()").trim();
+      return plain.replace(/(?:\s*<!--(?:(?!-->).)*-->)+$/, "") || plain;
+    }),
+  );
+}
+/**
+ * Notes about the agent and about people that lost lines in a dream. A line that any note of the memory holds afterwards
+ * was moved, or was there twice. A note that goes back holds its old lines again, not the ones it was given.
+ */
+function robbed(changed: readonly Change[], before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): Map<string, string> {
+  const notes = changed.filter(({ path }) => guarded(path) && before.has(path)).map(({ path }) => ({ path, old: statements(before.get(path)) }));
+  const found = new Map<string, string>();
+  if (notes.length === 0) return found;
+  const now = new Map([...after].map(([path, text]) => [path, statements(text)]));
+  for (let known = -1; known !== found.size; ) {
+    known = found.size;
+    const kept = new Set([...now.values()].flatMap((held) => [...held]));
+    for (const { path, old } of notes) {
+      const lost = found.has(path) ? 0 : [...old].filter((line) => !kept.has(line)).length;
+      if (lost === 0) continue;
+      found.set(path, `${lost} of ${old.size} lines would be gone from the memory; move lines whole or leave them`);
+      now.set(path, old);
+      for (const line of old) kept.add(line);
+    }
+  }
+  return found;
+}
+
 /** Why each changed file of the tip may not stay, judged by what the memory held before. */
 function problems(repo: Repo, base: string, tip: string, kind: Kind, changed: readonly Change[]): Map<string, string> {
   const paths = changed.map(({ path }) => path);
@@ -170,9 +204,11 @@ export function screen(repo: Repo, worktree: string, base: string, start: string
         else if (provenanceLine(text) !== undefined) secrets.set(path, "remove the reserved provenance header");
       }
     const bad = problems(repo, base, tip, kind, changed);
-    if (kind !== "dream" && bad.size === 0 && secrets.size === 0) {
+    if (bad.size === 0 && secrets.size === 0) {
       const paths = changed.map(({ path }) => path);
-      for (const [path, reason] of shrunk(changed, repo.texts(base, paths), repo.texts(tip, paths))) bad.set(path, reason);
+      const before = repo.texts(base, paths);
+      const lost = kind === "dream" ? robbed(changed, before, repo.texts(tip, [...repo.tree(tip).keys()].filter((path) => path.endsWith(".md")))) : shrunk(changed, before, repo.texts(tip, paths));
+      for (const [path, reason] of lost) bad.set(path, reason);
     }
     if (bad.size === 0 && secrets.size === 0) return { tip, paths: changed.map(({ path }) => path), leftOut: list() };
     if (round >= maxRounds) {

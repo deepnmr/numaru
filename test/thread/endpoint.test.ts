@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { createConnection, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { withCallSignal } from "../../src/core/call-signal.ts";
-import { listen, openStream, request, Stream } from "../../src/thread/endpoint.ts";
+import { listen, openStream, request, Stream, Unreached } from "../../src/thread/endpoint.ts";
 
 let dir = "";
 beforeEach(() => {
@@ -53,6 +53,28 @@ test("a taken name in the shared temporary folder does not keep a session from b
   other.close();
   expect(existsSync(dirname(other.socket))).toBe(false);
   expect(readdirSync(long)).toEqual([]);
+});
+
+test("why a session was not reached is told in fixed words, not in those of the system", async () => {
+  const why = (code?: string) => Unreached.from(Object.assign(new Error(`connect ${code} /run/x.sock`), code === undefined ? {} : { code })).reason;
+  expect(["ECONNREFUSED", "ENOENT", "EPERM", "EACCES", "ETIMEDOUT", "ECONNRESET", undefined].map(why)).toEqual([
+    "not_running", "not_running", "permission_denied", "permission_denied", "timeout", "unreachable", "unreachable",
+  ]);
+  const missing = { socket: join(dir, "missing.sock"), secret: "s" };
+  for (const asked of [request(missing, "info"), openStream(missing, "follow", {}, () => {})]) {
+    const error = await asked.then(() => undefined, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(Unreached);
+    expect(error).toMatchObject({ reason: "not_running", message: "The session is not running." });
+  }
+});
+
+test("a session that takes the connection and says nothing counts as out of time", async () => {
+  const socket = join(dir, "silent.sock");
+  const server = createServer(() => {});
+  await new Promise<void>((done) => server.listen(socket, done));
+  await expect(request({ socket, secret: "s" }, "info", {}, 50)).rejects.toMatchObject({ reason: "timeout" });
+  await expect(openStream({ socket, secret: "s" }, "follow", {}, () => {}, 50)).rejects.toMatchObject({ reason: "timeout" });
+  server.close();
 });
 
 test("an answer without an end is cut off", async () => {

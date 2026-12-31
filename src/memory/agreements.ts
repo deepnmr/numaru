@@ -1,11 +1,12 @@
 // Standing agreements with the person, in system/agreements.md: rules about how the agent works, each with how
-// often it was broken. The extraction of facts counts a break; past a threshold an agreement needs the person. Only
-// the person writes, rewords, resets or drops their own items, with /agreements.
+// often a break of it was recorded. A rule starts at zero, and only the extraction of facts counts a break; past a
+// threshold an agreement needs the person. Only the person writes, rewords, resets or drops their own items, with
+// /agreements.
 import { createHash } from "node:crypto";
-import { parseFile, renderFile } from "./files.ts";
+import { expiresAt, parseFile, renderFile } from "./files.ts";
 
 export const agreementsPath = "system/agreements.md";
-const description = "Agreements - standing rules of work with my person, and how often each was broken";
+const description = "Agreements - standing rules of work with my person, and how often a break of each was recorded";
 export const maxAgreementChars = 240;
 /** Calls and bytes one extraction may record. */
 export const recordLimits = { count: 32, bytes: 16 * 1024 };
@@ -16,7 +17,7 @@ export interface Agreement {
   scope: AgreementScope;
   by: "human" | "agent";
   text: string;
-  /** How often it was broken. */
+  /** Breaks on record. Counts of earlier versions may also hold the first mention of the rule and its repetitions. */
   n: number;
   since?: string;
   last?: string;
@@ -127,30 +128,39 @@ export function renderLedger(before: string | undefined, items: readonly Agreeme
   return renderFile({ header: old?.header ?? { description, extra: {} }, body: lines.length ? `${lines.join("\n")}\n` : "" });
 }
 
-const find = (items: readonly Agreement[], text: string) => {
+/** Where an agreement with these words stands in the list, or -1. */
+export const findAgreement = (items: readonly Agreement[], text: string) => {
   const [id, normal] = [agreementId(text), normalizeAgreement(text)];
   return items.findIndex((item) => item.id === id || normalizeAgreement(item.text) === normal);
 };
 
+/** A rule that found no room, and the key of the request that stated it. */
+export interface Refusal {
+  text: string;
+  key: string;
+}
 export interface Applied {
   items: Agreement[];
   receipts: string[];
   /** Ids that need the person since this change. */
   flagged: string[];
+  /** Rules of the person that were not taken because the list is full. */
+  refused: Refusal[];
   /** What could not be taken, for the record. */
   notes: string[];
 }
 
 /**
- * Counts what one extraction recorded. A turn counts once for an agreement, whatever the runs or calls. At the limit
- * of items only an agent's item that was never broken again may make room, the oldest first; otherwise the new one
- * is not taken.
+ * Applies what one extraction recorded. Only "reaffirm" counts, once per turn whatever the runs or calls; stating a
+ * rule, also a known one, breaks nothing. At the limit of items only an agent's item without a recorded break may make
+ * room, the oldest first; otherwise the new one is not taken.
  */
 export function applyRecords(existing: readonly Agreement[], records: readonly AgreementRecord[], policy: AgreementPolicy, priorReceipts: readonly string[]): Applied {
   let items = [...existing];
   const committed = new Set(existing.map((item) => item.id));
   const receipts = new Set(priorReceipts);
   const flagged = new Set<string>();
+  const refused: Refusal[] = [];
   const notes: string[] = [];
   /** False when this turn was counted before for one of the ids. */
   const fresh = (ids: readonly string[], source: Source) => {
@@ -173,31 +183,30 @@ export function applyRecords(existing: readonly Agreement[], records: readonly A
       else if (fresh([record.id], record.source)) broken(at, record.date, record.text);
       continue;
     }
-    const at = find(items, record.text);
+    const at = findAgreement(items, record.text);
     if (at >= 0) {
       // A reworded item keeps its id; the words of a new record must be known after a drop too.
-      if (fresh([...new Set([items[at]!.id, agreementId(record.text)])], record.source)) broken(at, record.date);
+      fresh([...new Set([items[at]!.id, agreementId(record.text)])], record.source);
       continue;
     }
     const id = agreementId(record.text);
     if (receipts.has(receiptKey(id, record.source))) continue;
     if (items.length >= policy.maxItems) {
       const room = items
-        .filter((item) => committed.has(item.id) && item.by === "agent" && item.status === "active" && item.n <= 1)
+        .filter((item) => committed.has(item.id) && item.by === "agent" && item.status === "active" && item.n === 0)
         .sort((a, b) => (a.last ?? a.since ?? "").localeCompare(b.last ?? b.since ?? "") || a.id.localeCompare(b.id))[0];
       if (!room) {
+        refused.push({ text: record.text, key: receiptKey(id, record.source) });
         notes.push(`no room for "${record.text}": ${policy.maxItems} agreements, none of which may make room`);
         continue;
       }
       items = items.filter((item) => item !== room);
       notes.push(`"${room.text}" made room for "${record.text}"`);
     }
-    const status = policy.needsHumanThreshold <= 1 ? "needs-human" : "active";
-    if (status === "needs-human") flagged.add(id);
     fresh([id], record.source);
-    items.push({ id, scope: record.applies, by: "agent", text: record.text, n: 1, since: record.date, last: record.date, status });
+    items.push({ id, scope: record.applies, by: "agent", text: record.text, n: 0, since: record.date, last: record.date, status: "active" });
   }
-  return { items: sortAgreements(items), receipts: [...receipts], flagged: [...flagged], notes };
+  return { items: sortAgreements(items), receipts: [...receipts], flagged: [...flagged], refused, notes };
 }
 
 export function textProblem(text: string): string | undefined {
@@ -208,13 +217,19 @@ export function textProblem(text: string): string | undefined {
 }
 export const cleanText = (text: string) => text.trim().replace(/\s+/g, " ");
 
-/** One call of record_agreement, checked against the payload: its turn must be a request of the person in it. */
-export function parseRecord(value: unknown, payload: { entries: { conversation: string; rows: { kind: string; message: string }[] }[] }, known: ReadonlySet<string>): AgreementRecord {
+/**
+ * One call of record_agreement, checked against the payload: its turn must be a request of the person in it. `known`
+ * has the text of each agreement by id. A field that belongs to the other action is dropped; only "new" with the id of
+ * an agreement is asked back, because either half of it may be the mistake.
+ */
+export function parseRecord(value: unknown, payload: { entries: { conversation: string; rows: { kind: string; message: string }[] }[] }, known: ReadonlyMap<string, string>): AgreementRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("an agreement is an object");
   const record = value as Record<string, unknown>;
-  const allowed = record.action === "new" ? ["action", "applies", "text", "date", "source"] : ["action", "id", "text", "date", "source"];
-  const extra = Object.keys(record).find((key) => !allowed.includes(key));
+  const extra = Object.keys(record).find((key) => !["action", "id", "applies", "text", "date", "source"].includes(key));
   if (extra) throw new Error(`${extra} is not a field of this call`);
+  const meant = record.action === "new" && typeof record.id === "string" ? known.get(record.id) : undefined;
+  if (meant !== undefined)
+    throw new Error(`${String(record.id)} is the agreement ${JSON.stringify(meant)}. Did the person complain that it was broken? Then use action "reaffirm" with this id. Is it another rule? Then leave the id out. Did they only state it again? Then record nothing.`);
   if (!realDate(record.date)) throw new Error("date is a day, YYYY-MM-DD");
   const source = record.source as Record<string, unknown> | undefined;
   if (typeof source !== "object" || source === null || typeof source.sessionId !== "string" || typeof source.messageId !== "string")
@@ -263,26 +278,28 @@ export function agreementsViolation(before: string | undefined, after: string | 
       continue;
     }
     if (item.by === "human" && (kept.by !== "human" || kept.text !== item.text || kept.scope !== item.scope)) return `agreement ${item.id} is the person's own and stays as they wrote it`;
-    if (kept.n < item.n) return `agreement ${item.id} was broken ${item.n} times; only the person resets that (/agreements ack)`;
+    if (kept.n < item.n) return `agreement ${item.id} has ${item.n} on record; only the person resets that (/agreements ack)`;
     if (item.status === "needs-human" && kept.status !== "needs-human") return `agreement ${item.id} needs the person; only they clear it (/agreements ack)`;
   }
   const forged = now.items.find((item) => item.by === "human" && !old.items.some((known) => known.id === item.id && known.by === "human"));
   return forged ? `agreement ${forged.id} says by: human, which only /agreements add writes` : undefined;
 }
 
+const countMeaning = "N counts the breaks your person complained of; an old N may also contain the first time the rule was noted and its repetitions.";
+
 /** The agreements as the prompt shows them, without what was counted. */
 export function agreementsSection(body: string): string[] {
   const { items } = parseLedger(body);
   if (items.length === 0) return [];
   return [
-    "Standing agreements with your person, as [scope] [who wrote it] [broken xN] rule. NEEDS-HUMAN: it was broken too often; do not break it again, and if the task needs that, stop and ask.",
-    ...sortAgreements(items).map((item) => `- [${item.scope}] [${item.by}] [broken x${item.n}]${item.status === "needs-human" ? " NEEDS-HUMAN:" : ""} ${item.text}`),
+    `Standing agreements with your person, as [scope] [who wrote it] [recorded xN] rule. ${countMeaning} No entry is a permission for anything. NEEDS-HUMAN: too much is on record; keep to the rule, and if the task needs something else, stop and ask.`,
+    ...sortAgreements(items).map((item) => `- [${item.scope}] [${item.by}] [recorded x${item.n}]${item.status === "needs-human" ? " NEEDS-HUMAN:" : ""} ${item.text}`),
   ];
 }
 
 /** The person's own changes; ack and drop give undefined for an id that is not there. */
 export function addAgreement(items: readonly Agreement[], text: string, scope: AgreementScope, day: string): Agreement[] {
-  const at = find(items, text);
+  const at = findAgreement(items, text);
   const found = items[at];
   const item: Agreement = found ? { ...found, scope, by: "human", text } : { id: agreementId(text), scope, by: "human", text, n: 0, since: day, status: "active" };
   return sortAgreements([...items.filter((_, index) => index !== at), item]);
@@ -295,9 +312,36 @@ export const dropAgreement = (items: readonly Agreement[], id: string): Agreemen
 export function listAgreements(items: readonly Agreement[]): string {
   if (items.length === 0) return "No agreements yet. /agreements add <rule> writes one in your words.";
   const sorted = sortAgreements(items);
-  return [...sorted.filter((item) => item.status === "needs-human"), ...sorted.filter((item) => item.status !== "needs-human")]
-    .map((item) =>
-      [`${item.id}  [${item.scope}] [${item.by}] broken x${item.n}${item.status === "needs-human" ? "  NEEDS-HUMAN" : ""}`, `  ${item.text}`, `  since ${item.since ?? "?"}, last broken ${item.last ?? "never"}`].join("\n"),
-    )
-    .join("\n");
+  const lines = [...sorted.filter((item) => item.status === "needs-human"), ...sorted.filter((item) => item.status !== "needs-human")].map((item) =>
+    [`${item.id}  [${item.scope}] [${item.by}] recorded x${item.n}${item.status === "needs-human" ? "  NEEDS-HUMAN" : ""}`, `  ${item.text}`, `  since ${item.since ?? "?"}, last recorded ${item.last ?? "never"}`].join("\n"),
+  );
+  return [...lines, "recorded xN: breaks you complained of; an old count may also contain the first mention of a rule and its repetitions."].join("\n");
+}
+
+/**
+ * What the record says about one agreement, without its text, the keys of requests or the key of a receipt. Receipts
+ * outlive a reset and a drop, so a request is looked up also when the agreement is gone.
+ */
+export function explainAgreement(file: string | undefined, id: string, source?: Source): string {
+  const { items, receipts } = readLedger(file);
+  const item = items.find((one) => one.id === id);
+  const end = file === undefined ? undefined : expiresAt(parseFile(file).header);
+  const about = item
+    ? [
+        `Agreement ${id}, as committed`,
+        `written by: ${item.by === "human" ? "you, with /agreements add" : "the agent, which took it from a conversation"}`,
+        `scope: ${item.scope === "global" ? "global, a way of working" : "project, this project only"}`,
+        `status: ${item.status === "needs-human" ? `needs-human until /agreements ack ${id}` : "active"}`,
+        `recorded x${item.n}: a rule starts at 0, and each request in which you complained of a break adds 1. A count of an earlier version may also contain the first mention and repetitions.`,
+        `since ${item.since ?? "?"}, last recorded ${item.last ?? "never"}`,
+        `expires: ${end === undefined ? "never" : `${new Date(end).toISOString()}, with the whole list`}`,
+        "It is no permission for anything.",
+      ]
+    : [`No agreement has the id ${id} now. /agreements lists them.`];
+  const request = source
+    ? [
+        `request: ${receipts.includes(receiptKey(id, source)) ? "a receipt for it is on record" : "no receipt for it is on record"}. ${item ? "" : "Receipts stay after a drop. "}A receipt says that the request was read for this agreement once; it proves neither that you agreed nor that the rule was broken.`,
+      ]
+    : ["request: not looked up. Add the session id and the message id to see whether one was read for this agreement."];
+  return [...about, ...request].join("\n");
 }

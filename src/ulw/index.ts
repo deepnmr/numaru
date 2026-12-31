@@ -7,7 +7,7 @@ import { withCallSignal } from "../core/call-signal.ts";
 import { kibitzerRole } from "../core/launch.ts";
 import { isRecord, readPrivateText } from "../core/private-files.ts";
 import { refused } from "../core/refusal.ts";
-import type { GoalService, SkillsService, UlwService, WaitingService } from "../services.ts";
+import type { GoalService, SkillsService, TodoService, UlwService, WaitingService } from "../services.ts";
 import { brings, type Named, readRequest } from "./keywords.ts";
 import { createLoop, loopOps, runnable } from "./loop.ts";
 import { UlwError } from "./store.ts";
@@ -15,6 +15,9 @@ import { createWorks } from "./work.ts";
 
 const entryType = "ulw-armed";
 const continuationLimit = 8;
+/** Tools that only look at the run or change its recorded state. A change shows in the state itself, so they are no work. */
+const stateTools = new Set(["ulw_loop", "ulw_work"]);
+const stopNotice = "Ultrawork stopped with work left in the plan: the last turn did nothing and the state of the plan is as it was. Send a message to go on.";
 // Every frame is equally wide, so nothing to the right of it moves.
 const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 const frameMs = 90;
@@ -204,6 +207,24 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
     let ended: unknown;
     let count = 0;
     let previous = "";
+    /** Whether a tool did something since the last turn that this feature started. */
+    let worked = false;
+    let stopTold = false;
+    const startOver = () => {
+      ended = undefined;
+      count = 0;
+      previous = "";
+      worked = false;
+      stopTold = false;
+    };
+    /** Whether the goal or the todo feature carries the session on, or tells the user itself why it does not. */
+    const othersSpeak = (): boolean => {
+      if (shared.hasService("goal")) {
+        const goal = shared.service<GoalService>("goal");
+        if (goal.current()?.state === "active") return !goal.progress().paused;
+      }
+      return shared.hasService("todo") && shared.settings<{ continue: boolean }>("todo").continue && shared.service<TodoService>("todo").open().length > 0;
+    };
     /** The turn this feature starts next, or why there is none. */
     function next(session: Session): Open | { skipped: string } {
       if (!settings().continue) return { skipped: "switched-off" };
@@ -214,7 +235,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       if (shared.service<WaitingService>("waiting").pending().total > 0) return { skipped: "background-work-pending" };
       const open = pending(session);
       if (!open) return { skipped: "not-continuable" };
-      return open.key === previous ? { skipped: "stale-signature" } : open;
+      return open.key === previous && !worked ? { skipped: "stale-signature" } : open;
     }
     /** Asked by the goal and todo features too, so only one speaks. */
     const decide = (session: Session): Open | undefined => {
@@ -293,15 +314,11 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       timer = undefined;
       shown = false;
       // A run that ended with the session hands nothing on to the next one.
-      ended = undefined;
-      count = 0;
-      previous = "";
+      startOver();
     });
     api.on("input", (event, context) => {
       if (event.source === "extension") return undefined;
-      count = 0;
-      previous = "";
-      ended = undefined;
+      startOver();
       if (delegated()) return undefined;
       const { session } = context;
       const extra: string[] = [];
@@ -326,6 +343,7 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       if (armed(session)) session.entries.append(entryType, { armed: false });
     });
     api.on("tool_result", (event, context) => {
+      if (!event.isError && !stateTools.has(event.toolName)) worked = true;
       if (["ulw_loop", "goal_set", "goal_update"].includes(event.toolName)) footer(context);
       const op = isRecord(event.input) ? event.input.op : undefined;
       if (event.toolName !== "todo" || event.isError || (op !== "init" && op !== "append") || !settings().todoReminder) return undefined;
@@ -344,9 +362,15 @@ This turn was started automatically: the plan "${item.name}" is not finished. Do
       ended = undefined;
       if (!open || "skipped" in open) {
         if (open) api.emit("ulw_continue_skipped", { reason: open.skipped, count });
+        if (open?.skipped === "stale-signature" && !stopTold && context.ui.hasUI && !othersSpeak()) {
+          stopTold = true;
+          context.ui.notify(stopNotice, "warning");
+        }
         return;
       }
       previous = open.key;
+      worked = false;
+      stopTold = false;
       count++;
       context.session.sendMessage({ type: "ulw-continue", text: open.message, display: false }, { triggerTurn: true });
     });

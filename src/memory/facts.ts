@@ -8,6 +8,7 @@ import { withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { agreementDefaults, agreementsPath, applyRecords, parseRecord, readLedger, renderLedger, type Agreement, type AgreementRecord, type AgreementSettings } from "./agreements.ts";
+import { queueRefusals } from "./agreement-notices.ts";
 import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLike } from "./files.ts";
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
 import { agreementsFile, endedFile, type JobResult, type RunFacts } from "./jobs.ts";
@@ -416,7 +417,7 @@ async function once({ repo, prepare, models, people: limits, agreements: agreein
     try {
       const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
       facts = lines(output).map((line) => parseFact(JSON.parse(line)));
-      const known = new Set((picked.payload.agreements ?? []).map((item) => item.id));
+      const known = new Map((picked.payload.agreements ?? []).map((item) => [item.id, item.text]));
       records = policy.enabled ? lines(agreementsFile(output)).map((line) => parseRecord(JSON.parse(line), picked.payload, known)) : [];
     } catch (error) {
       queue.failed(picked.ranges, run, "invalid_extraction", String(error));
@@ -434,6 +435,8 @@ async function once({ repo, prepare, models, people: limits, agreements: agreein
                 const ledger = readLedger(before);
                 const applied = applyRecords(ledger.items, records, policy, ledger.receipts);
                 changes.set(agreementsPath, renderLedger(before, applied.items, applied.receipts));
+                // Before the commit: after it, a failure here would lose the rule or run the whole batch again.
+                queueRefusals(repo, applied.refused, policy.maxItems);
               }
               return changes;
             },

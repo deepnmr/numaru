@@ -58,6 +58,12 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const pause = (ms: number) => void Atomics.wait(sleeper, 0, 0, ms);
 const settleMs = 300;
 const busyMs = 1000;
+/**
+ * `maintain` runs outside the write lock, and its prune removes object folders that are empty. A writer that has just
+ * found such a folder then fails with this message, and succeeds when it tries again.
+ */
+const folderPruned = /unable to create temporary file: No such file or directory/i;
+const pruneWaitsMs = [25, 50, 100, 200];
 
 export interface GitResult {
   code: number;
@@ -72,6 +78,8 @@ export interface GitOptions {
 }
 const gitEnv = (): NodeJS.ProcessEnv => ({
   ...childEnvironment(),
+  // What git says is compared with English text below.
+  LC_ALL: "C",
   GIT_TERMINAL_PROMPT: "0",
   GIT_CONFIG_NOSYSTEM: "1",
   // Signing, hooks or aliases of the user must not change how memory is kept.
@@ -93,15 +101,23 @@ const elsewhere = /^GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|
 export function git(dir: string, args: readonly string[], options: GitOptions = {}): GitResult {
   const mask = process.umask(0o077);
   try {
-    const done = spawnSync("git", [...always, ...args], {
-      cwd: dir,
-      env: gitEnv(),
-      input: options.input,
-      encoding: "utf8",
-      timeout: options.timeoutMs ?? 30_000,
-      maxBuffer: 256 * 1024 * 1024,
-      windowsHide: true,
-    });
+    const attempt = () =>
+      spawnSync("git", [...always, ...args], {
+        cwd: dir,
+        env: gitEnv(),
+        input: options.input,
+        encoding: "utf8",
+        timeout: options.timeoutMs ?? 30_000,
+        maxBuffer: 256 * 1024 * 1024,
+        windowsHide: true,
+      });
+    let done = attempt();
+    if (args[0] === "add" || args[0] === "commit")
+      for (const ms of pruneWaitsMs) {
+        if (done.error || done.status === 0 || !folderPruned.test(done.stderr)) break;
+        pause(ms);
+        done = attempt();
+      }
     if (done.error) {
       const { code } = done.error as NodeJS.ErrnoException;
       if (code === "ENOENT" && existsSync(dir)) throw new MemoryError("Memory needs git, and git was not found.");

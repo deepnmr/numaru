@@ -6,12 +6,13 @@ import type { ModelRef } from "../contract.ts";
 import { LockTimeout, withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
-import { softPressure, systemFiles, systemSize, writerTrailer } from "./compile.ts";
+import { systemFiles, systemSize, systemTarget, writerTrailer } from "./compile.ts";
 import { guardFile, limitsShown } from "./confine.ts";
 import { audit, readUsage } from "./dream.ts";
 import { colors, failureCause, maskSecrets } from "./files.ts";
 import { Journal } from "./journal.ts";
 import { graceMs, type RunTidy, type Sandbox } from "./jobs.ts";
+import { systemTree } from "./misses.ts";
 import type { PeopleLimits } from "./people.ts";
 import { dreamPersona, reflectionPersona } from "./prompts.ts";
 import { git, type Repo } from "./repo.ts";
@@ -139,7 +140,7 @@ export class Tidy {
       repo.run(["worktree", "add", "--quiet", "-b", branch, worktree, base]);
       const deadlineAt = Date.now() + settings.timeoutMinutes * 60_000;
       const budget = settings.compileWarnTokens;
-      const target = Math.floor(softPressure * budget);
+      const target = systemTarget(budget);
       const dream = request.trigger === "dream";
       writePrivateFile(
         join(dir, "ledger.json"),
@@ -150,7 +151,8 @@ export class Tidy {
           base,
           branch,
           worktree,
-          tokenTarget: dream && request.origin === "pressure" ? target : undefined,
+          // A dream that may change one file only cannot answer for the size of system/.
+          tokenTarget: dream && !request.target ? target : undefined,
           pointer: readFileSync(join(worktree, ".git"), "utf8"),
           config: gitConfig(repo),
           // The outcome must name this worktree and the proof of its last attempt.
@@ -312,13 +314,13 @@ export class Tidy {
     const kind = kindOf(request);
     commitEdits(worktree, kind, this.messageFile(id));
     const made = git(worktree, ["rev-parse", "--verify", "HEAD"]).stdout.trim();
-    if (made === base) return { outcome: "no_changes" };
+    if (made === base) return this.measured(ledger, base, { outcome: "no_changes" });
     if (repo.run(["merge-base", "--is-ancestor", base, made], { accept: "any" }).code !== 0) return refuse("The work of the job does not build on the memory it was given.");
     const screened = screen(repo, worktree, base, made, kind);
     if ("refused" in screened) return refuse(screened.refused);
     const { tip, paths, leftOut } = screened;
     const less = leftOut.length > 0 ? { leftOut: leftOut.length, detail: describeLeftOut(leftOut) } : {};
-    if (paths.length === 0) return { outcome: "no_changes", ...less };
+    if (paths.length === 0) return this.measured(ledger, base, { outcome: "no_changes", ...less });
     if (typeof request.target === "string" && paths.some((path) => path !== request.target)) return refuse(`The job changed more than ${request.target}.`, "invalid_target");
     return this.integrate(ledger, { tip, paths, ...less });
   }
@@ -330,7 +332,7 @@ export class Tidy {
     const { tip, paths } = validated;
     const less = validated.leftOut ? { leftOut: validated.leftOut, detail: validated.detail ?? "" } : {};
     if (!repo.has(tip)) return { outcome: "failed", reason: "take", detail: "The checked branch of the job is gone." };
-    return repo.lock((): Taken => {
+    const taken = repo.lock((): Taken => {
       const known = repo.run(["merge-base", "--is-ancestor", tip, "HEAD"], { accept: "any" }).code === 0;
       if (!known) {
         try {
@@ -345,12 +347,26 @@ export class Tidy {
           return { outcome: conflict ? "merge_conflict" : "failed", reason: conflict ? "merge_conflict" : "merge", detail: conflict || merged.stderr.trim().slice(0, 500) };
         }
       }
-      const sha = repo.head()!;
-      const target = Number(ledger.tokenTarget);
-      const size = target ? systemSize(systemFiles(repo, sha)).total : 0;
-      const large = target && size >= target ? `system/ still has about ${size} tokens; the aim was below ${target}.` : undefined;
-      return { outcome: "merged", sha, paths, ...less, ...(large ? { reason: "budget_not_met", detail: [large, less.detail].filter(Boolean).join(" ") } : {}) };
+      return { outcome: "merged", sha: repo.head()!, paths, ...less };
     });
+    return taken.outcome === "merged" ? this.measured(ledger, tip, taken) : taken;
+  }
+  /** Adds to a good end of a dream that system/ is still too large, and remembers the tree it left. */
+  private measured(ledger: Record<string, unknown>, tip: string, taken: Taken): Taken {
+    const { repo } = this;
+    const target = Number(ledger.tokenTarget);
+    const sha = taken.sha ?? repo.head();
+    if (!target || !sha) return taken;
+    const { total, files } = systemSize(systemFiles(repo, sha));
+    const tree = systemTree(repo, sha);
+    // When somebody else changed system/ meanwhile, its size is not what this dream left.
+    if (total < target || tree === undefined || tree !== systemTree(repo, tip)) return taken;
+    try {
+      this.schedule.missed({ tree, total, target, files: files.slice(0, 3).map(({ path, tokens }) => ({ path, tokens })), at: new Date().toISOString() });
+    } catch (error) {
+      this.o.warn(`The size a dream left could not be recorded: ${String(error)}`);
+    }
+    return { ...taken, reason: "budget_not_met", detail: [`system/ still has about ${total} tokens; the aim was below ${target}.`, taken.detail].filter(Boolean).join(" ") };
   }
 
   /** Writes the result, cleans up, and starts the job that was waiting. */

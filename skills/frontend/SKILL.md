@@ -24,8 +24,10 @@ Before you touch a file, name the texts you will read and for each one the reaso
 | `DESIGN.md` is written or changed | `DIR/references/design-system.md` and `DIR/references/design-lanes.md` |
 | Frontend code, or a check of speed, access or search engines | `DIR/references/quality.md`, with React also `DIR/references/react.md` |
 | Fixed areas and scrolling ones, dashboards, "it breaks when" | `DIR/references/layout.md` |
+| A small tool or table screen: a few filters, a table or list, a total | `DIR/references/tool-screens.md` |
 | Controls that react, transitions, gestures, "make it feel alive" | `DIR/references/interaction.md` |
 | Backgrounds with depth, headlines that arrive, scroll stories, cards with light | `DIR/references/ambience.md` |
+| A scene in layers that moves with scrolling (parallax), and only where it was asked for | `DIR/references/parallax.md`, beside `ambience.md` |
 | Neither of the last two has a pattern; charts; interfaces for AI | `DIR/references/catalogs.md` |
 | A site or address to follow | `DIR/references/from-a-site.md` |
 | PDF, print, pages on paper | `DIR/references/print.md` |

@@ -1,6 +1,6 @@
 ---
 name: visualize
-description: "Makes one offline HTML page (chart, table, diagram, dashboard) to go with a reply, checked in both themes. Use before html_render, or when a page says it faster than prose."
+description: "Makes one offline HTML page (chart, table, diagram, dashboard) for a reply, checked in both themes, or a still PNG for a document. Use before html_render, or when a page says it faster than prose."
 ---
 
 # Visualize
@@ -11,6 +11,11 @@ designed in general is the `frontend` skill's subject, so load that skill for it
 
 `DIR` means the folder of this file, as an absolute path. Everything of one page (the HTML, its query, the pictures) goes
 into `.numaru/visualize/<slug>/`.
+
+**Is it for a document, a paper or a deck instead of a reply?** Then it is a still figure: a canvas of fixed size, fixed
+colors, a PNG made on this computer by `node DIR/scripts/figure.mjs`, and a second, reduced drawing where it must also fit
+a phone. Read [references/figure.md](references/figure.md) and follow that; of the steps below only the first (numbers)
+holds there. Everything else in this file is about the page in a reply and stays as it is.
 
 ## Five steps
 

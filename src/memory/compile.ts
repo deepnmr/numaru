@@ -13,6 +13,8 @@ export interface Limits {
 export const sessionTrailer = "Numaru-Session";
 export const writerTrailer = "Numaru-Writer";
 export const softPressure = 0.8;
+/** From this size of system/ on a dream is started, and below it the dream shall get. */
+export const systemTarget = (warnTokens: number): number => Math.floor(softPressure * warnTokens);
 
 const isSystem = (path: string) => path.startsWith("system/") && path.endsWith(".md");
 /** A note saved by name; those are listed with their description. */
@@ -95,7 +97,7 @@ export function compile(repo: Repo, rev: string, limits: Limits, asOf?: number):
   const block = (path: string, text: string): string[] => {
     try {
       const { header, body } = parseFile(text);
-      // What was counted stays out of the prompt; the rules are shown with how often each was broken.
+      // What was counted stays out of the prompt; the rules are shown with their recorded breaks.
       const shown = path === agreementsPath ? agreementsSection(body) : [body];
       if (shown.length === 0) return [];
       return [`<projection>$MEMORY_DIR/${path}</projection>`, ...(own.includes(path) ? [] : [`<description>${maskSecrets(header.description)}</description>`]), maskSecrets(shown.join("\n")).trimEnd()];

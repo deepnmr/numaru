@@ -36,11 +36,11 @@ const edits =
     return { report: "Summary: Done." };
   };
 
-async function reflect(work: Work, start = "") {
+async function reflect(work: Work, start = "", base = before) {
   const made = world({ work });
   dispose = () => made.fake.dispose();
   made.fake.setSettings("memory", { facts: { enabled: false }, reflection: { trigger: { stepCount: 2 } } });
-  made.repo.init(before);
+  made.repo.init(base);
   await made.turn("one");
   if (start) await made.fake.run("dream", start);
   else await made.turn("two");
@@ -107,6 +107,53 @@ test("a dream may condense a long note, but not empty one or change a protected 
   expect(repo.read("reference/long.md")).toContain("- short");
   expect(repo.read("reference/full.md")).toContain("text");
   expect(repo.read("reference/fixed.md")).toContain("stays");
+});
+
+test("a dream may move the lines of system/ and people/, but a note there that lost one goes back", async () => {
+  const base = new Map([
+    ...before,
+    ["system/cut.md", file("Cut", "- first\n- second\n- third")],
+    ["system/gone.md", file("Gone", "- only here")],
+    ["system/moved.md", file("Moved", "## Part\n- one\n- two")],
+    ["system/whole.md", file("Whole", "- whole")],
+    ["system/twice.md", file("Twice", "- same words\n- its own")],
+    ["system/also.md", file("Also", "- same words\n- other")],
+    ["system/marked.md", file("Marked", "- see [[reference/old.md]] and [it](../reference/old.md)\n- [2026-01-01] seen <!-- status: observed -->")],
+    ["people/kim/card.md", file("Kim", "IDENTITY: Kim\nATTRIBUTE: likes tea")],
+  ]);
+  const { repo, result } = await reflect(
+    edits({
+      "system/cut.md": file("Cut", "- first, second and third"),
+      "system/gone.md": null,
+      "system/moved.md": file("Moved", "See [[reference/part.md]]."),
+      "reference/part.md": file("Part", "## Part\n- one\n- two"),
+      "system/whole.md": null,
+      "reference/whole.md": file("Whole, moved", "- whole"),
+      "system/twice.md": file("Twice", "- its own"),
+      "system/marked.md": file("Marked", "- see [[reference/new.md]] and [it](../reference/new.md)\n- [2026-01-01] seen <!-- status: disconfirmed -->"),
+      "people/kim/card.md": file("Kim", "IDENTITY: Kim"),
+    }),
+    "about notes",
+    base,
+  );
+  expect(result).toMatchObject({ outcome: "merged", leftOut: 3 });
+  expect(result.detail).toContain("system/cut.md (3 of 3 lines would be gone from the memory");
+  for (const path of ["system/cut.md", "system/gone.md", "people/kim/card.md"]) expect(repo.read(path)).toBe(base.get(path));
+  expect(result.paths).toEqual(["reference/part.md", "reference/whole.md", "system/marked.md", "system/moved.md", "system/twice.md", "system/whole.md"]);
+});
+
+test("a line whose new place is refused, or whose two copies both go, is not lost", async () => {
+  const base = new Map([...before, ["system/a.md", file("A", "- kept\n- moves")], ["system/b.md", file("B", "- twin\n- b")], ["system/c.md", file("C", "- twin\n- c")]]);
+  const { repo, result } = await reflect(
+    edits({ "system/a.md": file("A", "- kept"), "reference/bad.md": "no header\n- moves", "system/b.md": file("B", "- b"), "system/c.md": file("C", "- c") }),
+    "about notes",
+    base,
+  );
+  expect(repo.read("system/a.md")).toBe(base.get("system/a.md"));
+  expect(repo.read("reference/bad.md")).toBeUndefined();
+  // One of the two copies is enough.
+  expect([repo.read("system/b.md"), repo.read("system/c.md")].filter((text) => text?.includes("- twin"))).toHaveLength(1);
+  expect(result).toMatchObject({ outcome: "merged", leftOut: 3 });
 });
 
 test("lines that were moved to another note are not lost, and a refused move leaves the note where it was", async () => {

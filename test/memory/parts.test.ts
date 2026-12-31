@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LockTimeout, withLockSync } from "../../src/core/lock.ts";
 import { programIn } from "../../src/core/process.ts";
@@ -8,7 +8,9 @@ import { dreamRefusal } from "../../src/memory/dream.ts";
 import { FactsQueue, factsReport } from "../../src/memory/facts.ts";
 import { unverified } from "../../src/memory/files.ts";
 import { Journal } from "../../src/memory/journal.ts";
+import { missLine, readMisses, systemTree, writeMisses } from "../../src/memory/misses.ts";
 import { dreamPersona, reflectionPersona, reminder, seeds } from "../../src/memory/prompts.ts";
+import type { Repo } from "../../src/memory/repo.ts";
 import { Schedule } from "../../src/memory/schedule.ts";
 import { defaults } from "../../src/memory/settings.ts";
 import { text } from "../support/fake-api.ts";
@@ -48,6 +50,36 @@ test("a job over the memory is told what it may read, and to open a path of the 
   }
 });
 
+test("a dream is told to move and join, in that order, and never to cut text for the size", () => {
+  const steps = ['1. Move notes whose "expires" has passed', "2. Where the very same line stands more than once", "3. Move notes or passages that are not needed every time"].map((step) => dreamPersona.indexOf(step));
+  expect(steps.every((at) => at > 0)).toBe(true);
+  expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+  // The job is started from the target on, so that is where its work on the size has to begin.
+  expect(dreamPersona).toContain("a total at or above $SYSTEM_TOKEN_TARGET");
+  expect(dreamPersona).toContain("Never shorten, summarize or drop text to reach it");
+  expect(dreamPersona).toContain("leave it so and report it");
+  for (const persona of [reflectionPersona, dreamPersona]) {
+    expect(persona).toContain("About 12 lines is the aim, not a limit");
+    expect(persona).not.toMatch(/you must get|no more than 12|, shortened/);
+  }
+});
+
+test("a last dream in the future, left by a clock that was set back, holds no dream up", () => {
+  const { repo } = open();
+  const now = Date.parse("2026-12-31T12:00:00.000Z");
+  const last = (at: number) => {
+    mkdirSync(repo.runtime, { recursive: true });
+    writeFileSync(join(repo.runtime, "dream.json"), JSON.stringify({ lastDreamAt: new Date(at).toISOString() }));
+  };
+  new Journal(repo.runtime, "c").add([{ kind: "user", text: "x".repeat(9000), at: "", line: "x", message: "x" }]);
+  for (const origin of ["pressure", "idle", "shutdown"] as const) {
+    last(now + 30 * 86_400_000);
+    expect(dreamRefusal(origin, defaults.dream, repo.runtime, now)).toBeUndefined();
+    last(now);
+    expect(dreamRefusal(origin, defaults.dream, repo.runtime, now)).toBe("the last dream was too recent");
+  }
+});
+
 test("a dream for a large system folder waits an hour after the last one, and the check comes after every turn", async () => {
   const runtime = join(open().fake.home, "runtime");
   mkdirSync(runtime, { recursive: true });
@@ -69,8 +101,136 @@ test("a dream for a large system folder waits an hour after the last one, and th
   expect([seen.jobs.length, new Schedule(repo).state().pending]).toEqual([1, undefined]);
   await end();
   writeFileSync(join(repo.runtime, "dream.json"), JSON.stringify({ lastDreamAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }));
+  // The dream changed nothing, so another one on the same system/ would find the same.
   await turn("five");
+  expect(seen.jobs).toHaveLength(1);
+  repo.write(() => new Map([["system/more.md", file("More", "new")]]), "more");
+  await turn("six");
   expect(seen.jobs).toHaveLength(2);
+});
+
+const results = (repo: Repo) =>
+  readdirSync(join(repo.runtime, "reflection", "results")).map((name) => JSON.parse(readFileSync(join(repo.runtime, "reflection", "results", name), "utf8")) as Record<string, unknown>);
+const anHourPasses = (repo: Repo) => writeFileSync(join(repo.runtime, "dream.json"), JSON.stringify({ lastDreamAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }));
+
+test("a dream that leaves system/ too large records its tree, sizes and largest files, also when it changed nothing", async () => {
+  for (const changes of [false, true]) {
+    const { fake, repo, turn, end } = open({
+      work: ({ worktree }) => {
+        if (changes) writeFileSync(join(worktree, "reference", "new.md"), file("New", "x"));
+        return {};
+      },
+    });
+    fake.setSettings("memory", { compileWarnTokens: 500, facts: { enabled: false }, reflection: { enabled: false } });
+    repo.init(seeds());
+    await turn("one");
+    await end();
+    expect(results(repo)).toMatchObject([{ outcome: changes ? "merged" : "no_changes", reason: "budget_not_met", detail: expect.stringMatching(/^system\/ still has about \d+ tokens; the aim was below 400\.$/) }]);
+    const [miss, ...rest] = readMisses(repo.runtime);
+    expect(rest).toEqual([]);
+    expect(miss).toMatchObject({ tree: systemTree(repo, "HEAD"), target: 400 });
+    expect(miss!.files).toHaveLength(3);
+    expect(miss!.files[0]!.tokens).toBeGreaterThanOrEqual(miss!.files[1]!.tokens);
+    expect(miss!.total).toBeGreaterThan(400);
+    fake.dispose();
+  }
+});
+
+test("a dream for one file, or one during which others changed system/, records no size", async () => {
+  const { fake, repo, turn, end } = open({ work: () => ({}) });
+  fake.setSettings("memory", { compileWarnTokens: 500, facts: { enabled: false }, reflection: { enabled: false } });
+  await turn("one");
+  repo.init(seeds());
+  await fake.run("dream", "--to reference/plan.md about tests");
+  await end();
+  expect(results(repo)[0]!.reason).toBeUndefined();
+  anHourPasses(repo);
+  await turn("two");
+  repo.write(() => new Map([["system/more.md", file("More", "new")]]), "more");
+  await end();
+  expect(results(repo).map(({ outcome, reason }) => [outcome, reason])).toEqual([["no_changes", undefined], ["no_changes", undefined]]);
+  expect(readMisses(repo.runtime)).toEqual([]);
+});
+
+test("a dream for size never waits in line, and other dreams run on a tree it could not make smaller", () => {
+  const { repo } = open();
+  repo.init(seeds());
+  const schedule = new Schedule(repo);
+  const pressure = { trigger: "dream", origin: "pressure", parts: [] } as const;
+  const settings = { stepCount: 2, onCompaction: true };
+  const run = schedule.reserve({ trigger: "manual", parts: [] });
+  expect(schedule.reserve({ ...pressure, parts: [] })).toEqual({ status: "busy" });
+  expect(schedule.state().pending).toBeUndefined();
+  if (run.status === "active") schedule.complete(run.run.id, "no_changes", undefined, settings);
+  schedule.missed({ tree: systemTree(repo, "HEAD")!, total: 9, target: 8, files: [], at: new Date().toISOString() });
+  expect(schedule.reserve({ ...pressure, parts: [] })).toEqual({ status: "unchanged_system" });
+  expect(schedule.state().active).toBeUndefined();
+  // What changed elsewhere does not make system/ smaller.
+  repo.write(() => new Map([["reference/a.md", file("A", "a")]]), "elsewhere");
+  expect(schedule.reserve({ ...pressure, parts: [] })).toEqual({ status: "unchanged_system" });
+  expect(schedule.reserve({ trigger: "dream", origin: "manual", parts: [] }).status).toBe("active");
+});
+
+test("the person is told once for each tree what a dream could not make smaller, at the good end of a turn they asked for", async () => {
+  const { fake, repo, turn, end } = open({ work: () => ({}) });
+  fake.setSettings("memory", { compileWarnTokens: 500, facts: { enabled: false }, reflection: { enabled: false } });
+  const told = () => fake.notes.filter(({ message }) => message.includes("left system/ at about")).map(({ message }) => message);
+  repo.init(seeds());
+  await turn("one");
+  await end();
+  expect(told()).toEqual([]);
+  await turn("stopped", "", { aborted: true });
+  await fake.fire("input", { text: "go on", source: "extension" });
+  await fake.fire("agent_settled", { aborted: false });
+  await fake.fire("input", { text: "again", source: "interactive" });
+  await fake.fire("agent_end", { messages: [{ role: "assistant", stopReason: "error" }] });
+  await fake.fire("agent_settled", { aborted: false });
+  expect(told()).toEqual([]);
+  await turn("two");
+  const [miss] = readMisses(repo.runtime);
+  const names = miss!.files.map(({ path, tokens }) => `${path} (${tokens})`).join(", ");
+  expect(told()).toEqual([expect.stringContaining(`The dream of ${miss!.at.slice(0, 10)} left system/ at about ${miss!.total} tokens; its aim was below 400. Largest notes: ${names}.`)]);
+  expect(miss!.files).toHaveLength(3);
+  // Neither the next turn, nor another dream over the same tree, nor another session tells it again.
+  await fake.run("dream", "about notes");
+  await end();
+  await fake.fire("session_start", { reason: "startup" });
+  await turn("three");
+  expect(told()).toHaveLength(1);
+  repo.write(() => new Map([["system/more.md", file("More", "new")]]), "more");
+  anHourPasses(repo);
+  await turn("four");
+  await end();
+  await turn("five");
+  expect(told()).toHaveLength(2);
+});
+
+test("a size is not told once system/ has changed, and names of files cannot steer the screen", () => {
+  const { repo } = open();
+  repo.init(seeds());
+  const schedule = new Schedule(repo);
+  schedule.missed({ tree: systemTree(repo, "HEAD")!, total: 9, target: 8, files: [], at: "2026-12-31T00:00:00.000Z" });
+  repo.write(() => new Map([["system/more.md", file("More", "new")]]), "more");
+  expect(schedule.untold()).toBeUndefined();
+  const line = missLine({ tree: "t", total: 9, target: 8, files: [{ path: "system/\u001b[2Ja\nb.md", tokens: 9 }], at: "2026-12-31T00:00:00.000Z" });
+  expect(line).toContain("The dream of 2026-12-31 left");
+  expect(line).not.toMatch(/\p{C}/u);
+});
+
+test("the last eight sizes are kept, one for each tree, and a broken record counts as none", () => {
+  const { repo } = open();
+  const schedule = new Schedule(repo);
+  const miss = (tree: string, total = 9) => ({ tree, total, target: 8, files: [{ path: "system/a.md", tokens: 9 }], at: new Date().toISOString() });
+  for (let i = 0; i < 10; i++) schedule.missed(miss(`t${i}`));
+  schedule.missed(miss("t5", 10));
+  expect(readMisses(repo.runtime).map(({ tree }) => tree)).toEqual(["t2", "t3", "t4", "t6", "t7", "t8", "t9", "t5"]);
+  expect(readMisses(repo.runtime).at(-1)!.total).toBe(10);
+  writeMisses(repo.runtime, [miss("old"), { ...miss("wide"), files: [{ path: "x".repeat(200_000), tokens: 1 }] }, { ...miss("new"), files: [{ path: "x".repeat(100_000), tokens: 1 }] }]);
+  expect(readMisses(repo.runtime).map(({ tree }) => tree)).toEqual(["new"]);
+  for (const broken of ["{", "{}", '[{"tree":1}]']) {
+    writeFileSync(join(repo.runtime, "dream-misses.json"), broken);
+    expect(readMisses(repo.runtime)).toEqual([]);
+  }
 });
 
 test("/facts names what helps before a retry", () => {

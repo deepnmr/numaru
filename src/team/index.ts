@@ -2,7 +2,7 @@
 // and to the lead through mailboxes, and a list of work they share.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FeatureModule, ToolResult } from "../contract.ts";
 import { textResult } from "../contract.ts";
@@ -13,6 +13,7 @@ import { isRecord } from "../core/private-files.ts";
 import { redactSecrets } from "../core/secrets.ts";
 import type { DelegateService, ModelsService, TeamService, WaitingService, WorkerRecord, WorkersService } from "../services.ts";
 import { trustedWorkspace } from "../shared.ts";
+import { clearFolders, removeEmptyFolder } from "./folders.ts";
 import { createMailbox, createSeen, mailEntry, post, type Mailbox } from "./mail.ts";
 import { memberVariable, pollMailbox } from "./member.ts";
 import { leadName, maxMembers, namedSpec, readSpec, type Vocabulary } from "./spec.ts";
@@ -24,6 +25,11 @@ interface Settings {
   maxParallel: number;
   maxMinutes: number;
   teams: Record<string, unknown>;
+}
+/** What the end of a team did: members stopped at work, and their folders that stay. */
+interface Removed {
+  stopped: string[];
+  kept: string[];
 }
 const noticeMs = 250;
 const noticeChars = 2000;
@@ -67,7 +73,7 @@ export const team: FeatureModule = {
     const seen = createSeen(session);
     /** Teams that this process leads, with the lead's mailbox of each. */
     const led = new Map<string, Mailbox>();
-    const deleting = new Map<string, Promise<string[]>>();
+    const deleting = new Map<string, Promise<Removed>>();
 
     const words = (): Vocabulary => {
       const delegate = shared.hasService("delegate") ? shared.service<DelegateService>("delegate") : undefined;
@@ -118,14 +124,23 @@ export const team: FeatureModule = {
       if (existsSync(path) && trees.includes(realpathSync(path))) return path;
       throw new TeamError("INVALID_SPEC", `Member ${member.name}: worktreePath must lie in the project or be a git worktree of it.`);
     }
-    function startMember(state: TeamState, member: TeamMember): WorkerRecord {
+    async function startMember(state: TeamState, member: TeamMember): Promise<WorkerRecord> {
+      const before = member.worktreeCreated;
+      const cwd = folderOf(member, state.cwd);
+      // On record before anything else happens: after an interruption nothing else tells who made the folder.
+      if (member.worktreeCreated !== undefined && member.worktreeCreated !== before) {
+        const made = member.worktreeCreated;
+        await store.change(state.id, (saved) => {
+          for (const item of saved.members) if (item.name === member.name) item.worktreeCreated = made;
+        });
+      }
       return workers().start({
         owner: `team:${state.id}:${member.name}`,
         title: `${state.name}/${member.name}`,
         prompt: memberPrompt(state.name, member),
         ...(member.agent ? { agent: member.agent } : {}),
         ...(member.category ? { category: member.category } : {}),
-        cwd: folderOf(member, state.cwd),
+        cwd,
         tools: ["task_send"],
         env: { [memberVariable]: JSON.stringify({ dir: store.dir(state.id), name: member.name, members: state.members.map((item) => item.name) }) },
         stays: true,
@@ -199,7 +214,7 @@ export const team: FeatureModule = {
             return;
           }
           try {
-            member.workerId = startMember(state, member).id;
+            member.workerId = (await startMember(state, member)).id;
             const worker = await launched(member.workerId);
             if (worker.state === "failed" || worker.state === "cancelled") throw new Error(worker.error ?? worker.state);
           } catch (error) {
@@ -211,8 +226,8 @@ export const team: FeatureModule = {
       await Promise.all(Array.from({ length: Math.min(limits.maxParallel, line.length) }, starter));
       const undo = (error: unknown): never => {
         for (const member of state.members) if (member.workerId) workers().release(member.workerId);
-        store.remove(state.id);
         clear(state);
+        store.remove(state.id);
         throw error;
       };
       if (failure) undo(failure);
@@ -226,17 +241,30 @@ export const team: FeatureModule = {
       return active;
     }
 
-    function clear(state: TeamState): void {
-      for (const { worktreeCreated } of state.members)
-        if (worktreeCreated)
-          try {
-            rmSync(worktreeCreated, { recursive: true, force: true });
-          } catch (error) {
-            api.emit("team_cleanup_failed", { team: state.id, path: worktreeCreated, error: String(error) });
-          }
+    /** Removes the folders the team made. Tells what stays, and names every one that could not be removed. */
+    function clear(state: TeamState): { kept: string[]; failed: string[] } {
+      const { kept, failed } = clearFolders(state.cwd, state.members);
+      if (kept.length > 0) api.emit("team_folders_kept", { team: state.id, paths: kept });
+      for (const { path, error } of failed) api.emit("team_cleanup_failed", { team: state.id, path, error: String(error) });
+      return { kept, failed: failed.map(({ path, error }) => `${path} (${error instanceof Error ? error.message : String(error)})`) };
     }
 
-    function remove(id: string): Promise<string[]> {
+    /** Nobody knows what happened in the folders of a team that was cut off, so only a member's own empty one goes. */
+    function recoverFolders(state: TeamState): void {
+      const kept: string[] = [];
+      for (const { worktreePath, worktreeCreated } of state.members) {
+        if (!worktreePath || !worktreeCreated) continue;
+        const path = resolve(state.cwd, worktreePath);
+        try {
+          if (!removeEmptyFolder(path)) kept.push(path);
+        } catch (error) {
+          api.emit("team_cleanup_failed", { team: state.id, path, error: String(error) });
+        }
+      }
+      if (kept.length > 0) api.emit("team_folders_kept", { team: state.id, paths: kept });
+    }
+
+    function remove(id: string): Promise<Removed> {
       const running = deleting.get(id);
       if (running) return running;
       const work = (async () => {
@@ -251,9 +279,11 @@ export const team: FeatureModule = {
           if (workers().cancel(workerId, `Team ${state.name} was deleted.`)) stopped.push(workerId);
           workers().release(workerId);
         }
+        const { kept, failed } = clear(state);
+        // The record is what a second try works from, so it goes last.
+        if (failed.length > 0) throw new TeamError("CLEANUP_FAILED", `The members of team ${id} are stopped, but not every folder could be removed: ${failed.join("; ")}. Call team_delete again once that is solved.`);
         store.remove(id);
-        clear(state);
-        return stopped;
+        return { stopped, kept };
       })().finally(() => deleting.delete(id));
       deleting.set(id, work);
       return work;
@@ -263,6 +293,7 @@ export const team: FeatureModule = {
     async function adopt(found: TeamState): Promise<void> {
       if (found.status !== "active") {
         for (const { workerId } of found.members) if (workerId) workers().release(workerId);
+        recoverFolders(found);
         store.remove(found.id);
         return;
       }
@@ -276,7 +307,7 @@ export const team: FeatureModule = {
         if (result === "ended") workers().reopen(member.workerId!);
         else if (result === "never_started")
           try {
-            fresh.set(member.name, startMember(state, member).id);
+            fresh.set(member.name, (await startMember(state, member)).id);
           } catch (error) {
             api.context().ui.notify(`Team ${state.name}: ${member.name} could not be started again. ${error instanceof Error ? error.message : String(error)}`, "warning");
           }
@@ -481,8 +512,13 @@ export const team: FeatureModule = {
       execute: (args, { signal }) =>
         answer(signal, async () => {
           const id = String(args.team_run_id);
-          const stopped = await remove(id);
-          return textResult(`Team ${id} is deleted. ${stopped.length === 0 ? "No member was at work." : `Stopped while at work: ${stopped.join(", ")}.`}`, { team_run_id: id, cancelled_task_ids: stopped });
+          const { stopped, kept } = await remove(id);
+          const left = kept.length === 0 ? "" : ` These folders of members stay, because they are not empty or were replaced: ${kept.join(", ")}.`;
+          return textResult(`Team ${id} is deleted. ${stopped.length === 0 ? "No member was at work." : `Stopped while at work: ${stopped.join(", ")}.`}${left}`, {
+            team_run_id: id,
+            cancelled_task_ids: stopped,
+            kept_folders: kept,
+          });
         }),
     });
     const line = (task: TeamTask) =>

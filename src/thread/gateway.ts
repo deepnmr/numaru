@@ -7,7 +7,7 @@ import type { ModelRef } from "../contract.ts";
 import { gone } from "../core/process.ts";
 import { byStart, closest, inScope, isIdStart, projectOf, resolve, workspaceFolders, type Place, type Scope } from "./address.ts";
 import { number, text, type Row, type Store } from "./db.ts";
-import { Refused, request, type Address, type Info } from "./endpoint.ts";
+import { Refused, request, Unreached, type Address, type Info } from "./endpoint.ts";
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { follow, type FollowInput, type Shown } from "./follow.ts";
 import { hostStarter, readLaunch, startHosted, type HostedRequest } from "./hosting.ts";
@@ -232,7 +232,7 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
       return await request<T>(address, type, data, timeoutMs);
     } catch (error) {
       if (error instanceof Refused) throw error;
-      throw new Refusal("host_unavailable", `Session ${thread_id} did not answer: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Refusal("host_unavailable", `Session ${thread_id} did not answer: ${error instanceof Error ? error.message : String(error)}`, error instanceof Unreached ? { reason: error.reason } : undefined);
     }
   };
 

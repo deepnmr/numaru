@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { listen } from "../../src/thread/endpoint.ts";
+import { answer } from "../../src/thread/errors.ts";
 import { createGateway } from "../../src/thread/gateway.ts";
 import { findMessage } from "../../src/thread/messages.ts";
 import { envelope } from "../../src/thread/receiver.ts";
@@ -17,6 +21,27 @@ test("close rejects wait_ms without explicit graceful before looking up a target
     expect(errorOf(await threads.close({ thread: "missing", wait_ms: 100 }))).toMatchObject({ code: "invalid_arguments" });
     expect(errorOf(await threads.close({ thread: "missing", force: true, graceful: false, wait_ms: 1 }))).toMatchObject({ code: "invalid_arguments" });
   } finally {
+    end();
+  }
+});
+
+test("the list and a refusal say why a session was not reached without the words of the socket", async () => {
+  const { threads, store, dir, end } = setup();
+  let asked = 0;
+  const info = { thread_id: "peer", name: "peer", cwd: dir, file: null, surface: "hosted", phase: "idle", turn_id: "0", model: null, thinking: "off", user_is_writing: false, waiting: [] };
+  const open = await listen(dir, async () => {
+    // It answers once and is gone when the next question comes.
+    if (asked++ === 0) rmSync(open.socket, { force: true });
+    return info;
+  });
+  try {
+    await store.write((tx) => tx.run("INSERT INTO sessions (id, holder, socket, secret, pid, surface, cwd, opened_at) VALUES ('peer', 'h', ?, ?, ?, 'hosted', ?, ?)", open.socket, open.secret, process.pid, dir, store.now()));
+    const refused = await answer(() => threads.rename({ thread: "peer", name: "other" }));
+    expect(refused).toMatchObject({ kind: "error", error: { code: "host_unavailable", message: "Session peer did not answer: The session is not running.", details: { reason: "not_running" } } });
+    expect(ok(await threads.list({})).threads).toMatchObject([{ thread_id: "peer", error_note: "Not answering: The session is not running." }]);
+    expect(JSON.stringify([refused, await threads.list({})])).not.toContain(join(dir, "s"));
+  } finally {
+    open.close();
     end();
   }
 });

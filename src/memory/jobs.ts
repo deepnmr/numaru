@@ -37,16 +37,25 @@ export type RunFacts = (spec: { dir: string; input: string; output: string; mode
 const common = ["--print", "--no-extensions", "--extension", "builtin:layers", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve"];
 const modelFlag = (model: ModelRef | undefined) => (model ? ["--model", `${model.provider}/${model.id}`] : []);
 
+/** What nmr is started with to pick facts; the live scenario that measures the extraction starts the same job. */
+export function factsJob({ input, output, persona, model }: { input: string; output: string; persona: string; model: ModelRef | undefined }): { args: string[]; env: Record<string, string> } {
+  // Agreements are counted only when the payload brings them.
+  const tools = (JSON.parse(readFileSync(input, "utf8")) as Payload).agreements === undefined ? "record_fact" : "record_fact,record_agreement";
+  return {
+    args: [...common, "--offline", "--tools", tools, "--system-prompt", persona, ...modelFlag(model), `@${input}`],
+    env: { [memoryRole]: "facts", [outputVariable]: output, [inputVariable]: input },
+  };
+}
+
 /** Picks facts. This job belongs to the session: it ends with it, and the queue keeps the work. */
 export const runFacts: RunFacts = ({ dir, input, output, model, deadlineMs, signal }) => {
   const persona = join(dir, "instructions.md");
   writePrivateFile(persona, factsPersona);
   const { command, args, env } = launchInvocation("off", process.argv, ["--no-session"]);
-  // Agreements are counted only when the payload brings them.
-  const tools = (JSON.parse(readFileSync(input, "utf8")) as Payload).agreements === undefined ? "record_fact" : "record_fact,record_agreement";
-  const child = spawn(command, [...args, ...common, "--offline", "--tools", tools, "--system-prompt", persona, ...modelFlag(model), `@${input}`], {
+  const job = factsJob({ input, output, persona, model });
+  const child = spawn(command, [...args, ...job.args], {
     cwd: dir,
-    env: { ...withoutCredentials(env), [memoryRole]: "facts", [outputVariable]: output, [inputVariable]: input },
+    env: { ...withoutCredentials(env), ...job.env },
     stdio: ["ignore", "ignore", "pipe"],
     shell: false,
   });
@@ -287,25 +296,26 @@ export const memoryJob: FeatureModule = {
     });
     let payload: Payload | undefined;
     let agreements = { count: 0, bytes: 0 };
+    const recorded = new Set<string>();
     api.registerTool({
       name: "record_agreement",
-      description: "Record that the person stated a new standing rule of how the agent works, or corrected the agent again where an agreement of the payload already says so.",
+      description: "Record a rule of the person that also fits other work next week and is not among the agreements of the payload (new), or their complaint that the agent broke one that is (reaffirm). Not for orders that end with one task, pull request or date, nor for reminders.",
       parameters: {
         type: "object",
         additionalProperties: false,
         required: ["action", "date", "source"],
         properties: {
           action: { type: "string", enum: ["new", "reaffirm"] },
-          id: { type: "string", description: "For reaffirm: the id of the agreement in the payload" },
-          applies: { type: "string", enum: ["global", "project"], description: "For new" },
-          text: { type: "string", description: "The rule, one imperative sentence of at most 240 characters" },
+          id: { type: "string", description: "For reaffirm: the id of the agreement in the payload. Leave it out for new" },
+          applies: { type: "string", enum: ["global", "project"], description: "For new: global for a way of working, wherever it was said; project only for what the person limits to this project or what exists only there" },
+          text: { type: "string", description: "The rule, one imperative sentence of at most 240 characters that names no single task, pull request or date" },
           date: { type: "string", description: "YYYY-MM-DD" },
           source: {
             type: "object",
             additionalProperties: false,
             required: ["sessionId", "messageId"],
             properties: {
-              sessionId: { type: "string", description: "conversation of the entry with the person's correction" },
+              sessionId: { type: "string", description: "conversation of the entry with the person's rule or complaint" },
               messageId: { type: "string", description: "message of that request of the person" },
             },
           },
@@ -316,10 +326,12 @@ export const memoryJob: FeatureModule = {
         try {
           payload ??= JSON.parse(readFileSync(process.env[inputVariable] ?? "", "utf8")) as Payload;
           if (!payload.agreements) throw new Error("agreements are turned off.");
-          const record = parseRecord(args, payload, new Set(payload.agreements.map((item) => item.id)));
+          const record = parseRecord(args, payload, new Map(payload.agreements.map((item) => [item.id, item.text])));
           const line = `${JSON.stringify(record)}\n`;
+          if (recorded.has(line)) return textResult(`Recorded before; nothing was added (${agreements.count}).`);
           if (agreements.count >= recordLimits.count || agreements.bytes + Buffer.byteLength(line) > recordLimits.bytes) throw new Error(`one run records at most ${recordLimits.count} agreements.`);
           appendFileSync(agreementsFile(output), line, { mode: 0o600 });
+          recorded.add(line);
           agreements = { count: agreements.count + 1, bytes: agreements.bytes + Buffer.byteLength(line) };
           return textResult(`Recorded (${agreements.count}).`);
         } catch (error) {

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { planEdit, separateArguments, Unchanged } from "../../src/memory/edit.ts";
 import { headerProblem, maskSecrets, parseFile, renderFile, repoPath, secretLike } from "../../src/memory/files.ts";
 import { DirtyMemory, dropAbandoned, git, GitLocked, Repo } from "../../src/memory/repo.ts";
@@ -19,6 +19,53 @@ function fresh() {
   const edit = (op: string, args: Record<string, unknown>) => repo.write(() => planEdit(repo, op, args), "a reason");
   return { base, repo, edit };
 }
+
+/** Runs `work` with a git in front of the real one that fails `times` times at `command`, and returns how often it was asked for that. */
+function failing(base: string, command: string, times: number, message: string, work: () => void): number {
+  const bin = join(base, "bin");
+  const calls = join(base, "calls");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(calls, "");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nfor word in "$@"; do\n  if [ "$word" = ${command} ]; then\n    echo x >> '${calls}'\n    if [ "$(wc -l < '${calls}')" -le ${times} ]; then echo '${message}' >&2; exit 128; fi\n    break\n  fi\ndone\nexec '${Bun.which("git")}' "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  try {
+    work();
+  } finally {
+    process.env.PATH = path;
+  }
+  return readFileSync(calls, "utf8").length / 2;
+}
+const pruned = "error: unable to create temporary file: No such file or directory";
+
+test.each(["add", "commit"])("git %s is tried again when the upkeep has just removed an empty object folder", (command) => {
+  const { base, repo, edit } = fresh();
+  const start = repo.head();
+  const began = Date.now();
+  expect(failing(base, command, 4, pruned, () => edit("create", { file_path: "reference/a.md", description: "A", file_text: "text" }))).toBe(5);
+  expect(Date.now() - began).toBeGreaterThanOrEqual(375);
+  expect(repo.log(`${start}..HEAD`)).toHaveLength(1);
+  expect(repo.status()).toEqual([]);
+});
+
+test("after five failures the change is taken back, and another failure is not tried again", () => {
+  const { base, repo, edit } = fresh();
+  const start = repo.head();
+  const create = () => expect(() => edit("create", { file_path: "reference/a.md", description: "A", file_text: "text" })).toThrow("git add failed");
+  expect(failing(base, "add", 99, pruned, create)).toBe(5);
+  expect(failing(base, "add", 99, "fatal: something else", create)).toBe(1);
+  expect([repo.head(), repo.read("reference/a.md"), repo.status()]).toEqual([start, undefined, []]);
+});
+
+test("changes made by hand are taken over although an object folder was just removed", () => {
+  const { base, repo } = fresh();
+  writeFileSync(join(repo.dir, "reference-note.txt"), "by hand");
+  expect(failing(base, "commit", 1, pruned, () => expect(repo.adopt()?.paths).toEqual(["reference-note.txt"]))).toBe(2);
+});
 
 test("every edit is one commit; read_only files and repeated names are refused", () => {
   const { repo, edit } = fresh();

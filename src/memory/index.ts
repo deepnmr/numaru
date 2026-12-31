@@ -8,10 +8,12 @@ import { workerRole } from "../core/launch.ts";
 import { oneShot } from "../core/notice.ts";
 import { planQueries, rank } from "../core/rank.ts";
 import { isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
+import { tellRefusals } from "./agreement-notices.ts";
 import { agreementsPath, agreementsViolation, readLedger, type Agreement } from "./agreements.ts";
+import { hostedStart } from "../thread/hosting.ts";
 import type { MemoryHealthService, MemoryStateService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
 import { registerCommands } from "./commands.ts";
-import { changeLine, changesSince, compile, expiries, isNote, sessionTrailer, softPressure, soulEdit, soulPaths, touchesSoul, type Limits } from "./compile.ts";
+import { changeLine, changesSince, compile, expiries, isNote, sessionTrailer, soulEdit, soulPaths, systemTarget, touchesSoul, type Limits } from "./compile.ts";
 import { dreamRefusal, pack, rankConversations, UsageCounter } from "./dream.ts";
 import { editOps, planEdit, separateArguments, Unchanged } from "./edit.ts";
 import { extractFacts, FactsQueue } from "./facts.ts";
@@ -23,6 +25,7 @@ import { advice, Tidy, type Result } from "./reflect.ts";
 import { dropAbandoned, type Repo } from "./repo.ts";
 import { retain, retentionDue, runtimeCheck, sweepHost, widest, type RuntimeLimits } from "./retention.ts";
 import { partOf, type Origin, type Part, type Request, type Reserved } from "./schedule.ts";
+import { missLine } from "./misses.ts";
 import { createMemory, parseNote, validName, type Scope } from "./service.ts";
 import { defaults, effective, schema, type Settings } from "./settings.ts";
 
@@ -80,6 +83,10 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       const service = createMemory(shared.configRoot(), cwd, { agent: () => settings().agent, auto: () => settings().autoIdentity, trailers });
       shared.provide<MemoryService>("memory", service);
       const helper = Boolean(process.env[workerRole]);
+      // The engine calls a session without a terminal one with a screen, because its questions travel over RPC.
+      const hosted = hostedStart() !== undefined;
+      /** Somebody sees a notice of this session. Where nobody does, what is told once has to stay untold. */
+      const isWatched = () => !hosted && !oneShot(here()) && here().ui.hasUI;
       const warn = (message: string) => here().ui.notify(message, "warning");
       /** Memory must never keep a session from working: a failure is told once and the turn goes on. */
       const told = new Set<string>();
@@ -141,7 +148,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
             if (shown.project === "") return "";
             const { projection, compileWarnTokens } = settings();
             const { text, tokens } = compile(service.repo("project"), shown.project, projection satisfies Limits, pinned());
-            return tokens < softPressure * compileWarnTokens
+            return tokens < systemTarget(compileWarnTokens)
               ? text
               : `${text}\nsystem/ holds about ${tokens} of ${compileWarnTokens} tokens (${Math.floor((tokens / compileWarnTokens) * 100)}%): shorten it or move parts to reference/, or let /dream do it.`;
           }) ?? "",
@@ -215,40 +222,52 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
           moved = true;
         }
         if (moved) save();
-        for (const item of flaggedSinceTold()) {
-          lines.push(`- Agreement NEEDS-HUMAN (broken x${item.n}): "${item.text}" Do not break it again in this session; if the task needs that, stop and ask your person.`);
-          here().ui.notify(`! Agreement keeps being broken: "${item.text}" was broken ${item.n} times. /agreements ack ${item.id} resets it; /agreements drop ${item.id} removes it.`, "warning");
+        const own = service.repo("project");
+        const agreements = committedAgreements(own);
+        const watched = isWatched();
+        for (const item of agreements ? flaggedSinceTold(own, agreements, watched) : []) {
+          lines.push(`- Agreement NEEDS-HUMAN (recorded x${item.n}): "${item.text}" Keep to it in this session; if the task needs something else, stop and ask your person.`);
+          if (watched) here().ui.notify(`! An agreement needs you: "${item.text}" (recorded x${item.n}). /agreements explain ${item.id} says what that means; /agreements ack ${item.id} resets it; /agreements drop ${item.id} removes it.`, "warning");
         }
+        if (agreements && watched) tellRefusals(own, agreements, (text) => here().ui.notify(text, "warning"));
         if (recall && prompt?.trim()) {
           const found = rank(service.documents(), planQueries([prompt.slice(0, 8000)]), 3);
           if (found.length > 0) lines.push("Possibly relevant to this request:", ...found.map(nameLine));
         }
         return lines.length === 0 ? "" : ["<memory_notice>", ...lines, "</memory_notice>"].join("\n");
       }
-      /**
-       * Agreements that came to need the person since they were last told, each once. One that the person reset leaves
-       * the record, so that it is told again when it is flagged again.
-       */
-      function flaggedSinceTold(): Agreement[] {
-        if (!settings().agreements.enabled || helper) return [];
-        const own = service.repo("project");
+      /** Undefined when there is nothing to tell of them: turned off, a helper, no memory yet, or a broken file. */
+      function committedAgreements(own: Repo): Agreement[] | undefined {
+        if (!settings().agreements.enabled || helper) return undefined;
         const rev = own.exists() ? own.head() : undefined;
-        if (!rev) return [];
-        let flagged: Agreement[];
+        if (!rev) return undefined;
         try {
-          flagged = readLedger(own.show(rev, agreementsPath)).items.filter((item) => item.status === "needs-human");
+          return readLedger(own.show(rev, agreementsPath)).items;
         } catch {
           // A broken file is a matter for /doctor and the commit check.
-          return [];
+          return undefined;
         }
+      }
+      /**
+       * Agreements that came to need the person since they were last told, each once. One that the person reset leaves
+       * the record, so that it is told again when it is flagged again. When nobody watches, the agent alone hears of
+       * them, once in this session, and the record keeps them as untold.
+       */
+      function flaggedSinceTold(own: Repo, items: readonly Agreement[], watched: boolean): Agreement[] {
+        const flagged = items.filter((item) => item.status === "needs-human");
         const file = join(own.runtime, "agreements-flagged.json");
         const saved = readJsonFile(file);
         const told = isRecord(saved) && Array.isArray(saved.told) ? saved.told.filter((id): id is string => typeof id === "string") : [];
         const fresh = flagged.filter((item) => !told.includes(item.id));
-        const now = flagged.map((item) => item.id).sort();
-        if (fresh.length > 0 || JSON.stringify(now) !== JSON.stringify([...told].sort())) writePrivateFile(file, `${JSON.stringify({ told: now })}\n`);
-        return fresh;
+        const now = flagged.map((item) => item.id).filter((id) => watched || told.includes(id)).sort();
+        if (JSON.stringify(now) !== JSON.stringify([...told].sort())) writePrivateFile(file, `${JSON.stringify({ told: now })}\n`);
+        if (watched) return fresh;
+        const unheard = fresh.filter((item) => !heard.has(item.id));
+        for (const { id } of unheard) heard.add(id);
+        return unheard;
       }
+      /** Agreements the agent was warned of in this session while nobody watched. */
+      const heard = new Set<string>();
       const session = new SessionFile();
       api.on("before_agent_start", (event) => {
         clearTimeout(idle);
@@ -269,6 +288,10 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       // --- Background work ---
       /** Set by the first request a person typed in this run: a session that is only opened starts nothing. */
       let used = false;
+      /** The turn at work answers the person, not a message of the program or of another session. */
+      let asked = false;
+      /** The last answer broke off with an error. */
+      let broke = false;
       let settles = 0;
       let first = true;
       let compacted = false;
@@ -426,10 +449,15 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       api.on("input", (event) => {
         if (event.source === "extension" || !event.text.trim()) return;
         used = true;
+        asked = true;
         quietly(() => {
           current().turns++;
           save();
         });
+      });
+      api.on("agent_end", ({ messages }) => {
+        const last = messages?.findLast((message) => isRecord(message) && message.role === "assistant");
+        broke = isRecord(last) && last.stopReason === "error";
       });
       api.on("session_compact", () => {
         compacted = true;
@@ -438,8 +466,11 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       api.on("session_start", (_event, context) => {
         closing = undefined;
         view = undefined;
+        heard.clear();
         first = true;
         used = false;
+        asked = false;
+        broke = false;
         stopped = new AbortController();
         for (const left of quietly(() => (repo(), service.repo("global"), service.leftOut)) ?? []) warn(`An old note was not taken over: ${left}`);
         for (const told of service.moved.splice(0))
@@ -469,6 +500,9 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         if (!signal.aborted) await sweepHost(shared.configRoot(), { hosted: new Set([own.id, globalId]), ...othersLimits(shared.settings<Partial<Settings>>("memory")), signal });
       }
       api.on("agent_settled", (event, context) => {
+        const answered = asked && !broke && !event.aborted;
+        asked = false;
+        broke = false;
         quietly(() => {
           if (!recording(context)) return;
           const journal = record(context);
@@ -488,10 +522,12 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
             alarm();
           }
           first = false;
+          const miss = answered && context.ui.hasUI ? tidy().schedule.untold() : undefined;
+          if (miss) warn(missLine(miss));
           const own = repo();
           const rev = own.head();
           const { active, pending } = tidy().schedule.state();
-          if (!active && !pending && rev && compile(own, rev, projection).tokens >= softPressure * compileWarnTokens) dream("pressure");
+          if (!active && !pending && rev && compile(own, rev, projection).tokens >= systemTarget(compileWarnTokens)) dream("pressure");
           if (journal && compacted) journal.setMark({ pendingCompaction: true });
           compacted = false;
           if (journal && reflection.enabled && !event.aborted) {

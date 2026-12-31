@@ -5,7 +5,7 @@ import type { Api, Context, Shared } from "../contract.ts";
 import { isLocked } from "../core/lock.ts";
 import { isRecord } from "../core/private-files.ts";
 import { cut, foldCase } from "../core/rank.ts";
-import { ackAgreement, addAgreement, agreementsPath, cleanText, dropAgreement, listAgreements, readLedger, renderLedger, textProblem, type Agreement } from "./agreements.ts";
+import { ackAgreement, addAgreement, agreementsPath, cleanText, dropAgreement, explainAgreement, listAgreements, readLedger, renderLedger, textProblem, type Agreement } from "./agreements.ts";
 import { isNote, sessionTrailer, systemFiles, systemSize, writerTrailer } from "./compile.ts";
 import { audit, pack, rankConversations, readUsage, recent } from "./dream.ts";
 import { FactsQueue, factsReport } from "./facts.ts";
@@ -80,6 +80,7 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
       const ended = host.tidy().results().find((item) => item.id === result.run.id);
       return ended && ended.outcome !== "merged" && ended.outcome !== "no_changes" ? `The ${what} could not start: ${ended.detail ?? ended.reason}` : `The ${what} has started in the background (${result.run.id}).`;
     }
+    if (result.status === "busy" || result.status === "unchanged_system") return `No ${what}: ${result.status === "busy" ? "another memory job is at work" : "system/ is as the last one left it"}.`;
     return result.status === "pending" ? `Another memory job is running; the ${what} comes next.` : `Memory jobs are paused until ${result.nextProbeAt}.`;
   };
   const parts = (names: readonly string[]): Part[] =>
@@ -425,10 +426,21 @@ export function registerCommands(api: Api, shared: Shared, host: Host): (args: s
     }
   });
 
-  const agreementsUsage = "Usage: /agreements [list] | add [--project] <rule> | ack <id> | drop <id>";
-  command("agreements", "Standing agreements with you and how often each was broken: list, add [--project] <rule>, ack <id> resets a count, drop <id> removes one.", (args, context) => {
+  const agreementsUsage = "Usage: /agreements [list] | explain <id> [<session-id> <message-id>] | add [--project] <rule> | ack <id> | drop <id>";
+  command("agreements", "Standing agreements with you and how often a break of each was recorded: list, explain <id> [<session-id> <message-id>], add [--project] <rule>, ack <id> resets a count, drop <id> removes one.", (args, context) => {
     const [verb = "list", ...rest] = args.split(/\s+/).filter(Boolean);
     const repo = existing();
+    if (verb === "explain") {
+      const [id = "", sessionId, messageId] = rest;
+      if ((rest.length !== 1 && rest.length !== 3) || !/^[0-9a-f]{10}$/.test(id)) throw new MemoryError(agreementsUsage);
+      const committed = repo.show(repo.head()!, agreementsPath);
+      try {
+        return explainAgreement(committed, id, sessionId && messageId ? { sessionId, messageId } : undefined);
+      } catch {
+        // The error may quote a line of the file.
+        throw new MemoryError("The committed agreements cannot be read. /memory shows which file is damaged.");
+      }
+    }
     const before = repo.read(agreementsPath);
     const items = readLedger(before).items;
     if (verb === "list" && rest.length === 0) return listAgreements(items);

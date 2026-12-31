@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { birthOf } from "../../src/core/process.ts";
@@ -289,6 +289,101 @@ test("deleting a team removes the folders it made for its members, and no folder
   expect([existsSync(join(cwd, "made", "deep", "ana")), existsSync(join(cwd, "kept", "bo"))]).toEqual([true, true]);
   await call("team_delete", { team_run_id: String(result.details.team_run_id) });
   expect([existsSync(join(cwd, "made")), existsSync(join(cwd, "kept")), existsSync(join(cwd, "kept", "bo"))]).toEqual([false, true, false]);
+});
+
+test("deleting a team leaves the files of another team that works beside its folder", async () => {
+  const { call, cwd } = await lead();
+  const start = async (name: string) => {
+    const result = await call("team_create", { inline_spec: { name, members: [{ ...members[0], worktreePath: `wt/${name}` }] } });
+    return String(result.details.team_run_id);
+  };
+  const [one, two] = [await start("one"), await start("two")];
+  writeFileSync(join(cwd, "wt", "two", "work.txt"), "work");
+  expect((await call("team_delete", { team_run_id: one })).details.kept_folders).toEqual([]);
+  expect(existsSync(join(cwd, "wt", "one"))).toBe(false);
+  expect(readFileSync(join(cwd, "wt", "two", "work.txt"), "utf8")).toBe("work");
+  // This folder alone was made for its member, so it goes with what is in it.
+  await call("team_delete", { team_run_id: two });
+  expect(readdirSync(join(cwd, "wt"))).toEqual([]);
+});
+
+test("a member's folder that holds work below new parents stays and is named in the answer", async () => {
+  const { fake, call, cwd } = await lead();
+  const result = await call("team_create", { inline_spec: { name: "one", members: [{ ...members[0], worktreePath: "wt/ana" }, { ...members[1], worktreePath: "wt/bo" }] } });
+  writeFileSync(join(cwd, "wt", "ana", "work.txt"), "work");
+  const ended = await call("team_delete", { team_run_id: String(result.details.team_run_id) });
+  expect(ended.failed).toBe(false);
+  expect(ended.text).toContain(join(cwd, "wt", "ana"));
+  expect(ended.details.kept_folders).toEqual([join(cwd, "wt", "ana")]);
+  expect([existsSync(join(cwd, "wt", "ana", "work.txt")), existsSync(join(cwd, "wt", "bo"))]).toEqual([true, false]);
+  expect(readdirSync(join(fake.home, ".numaru", "teams"))).toEqual([]);
+});
+
+test("a team whose folder cannot be removed can be deleted again", async () => {
+  const { fake, call, cwd } = await lead();
+  mkdirSync(join(cwd, "wt"));
+  const result = await call("team_create", { inline_spec: { name: "one", members: [{ ...members[0], worktreePath: "wt/ana" }] } });
+  const id = String(result.details.team_run_id);
+  const file = join(fake.home, ".numaru", "teams", id, "state.json");
+  const state = readFileSync(file, "utf8");
+  // A name no file system takes makes the look at the folder fail.
+  const long = "x".repeat(5000);
+  writeFileSync(file, state.replace('"worktreePath": "wt/ana"', `"worktreePath": "${long}"`).replace(/"worktreeCreated": "[^"]*"/, `"worktreeCreated": "${long}"`));
+  const ended = await call("team_delete", { team_run_id: id });
+  expect([ended.failed, ended.details.code, existsSync(file)]).toEqual([true, "CLEANUP_FAILED", true]);
+  writeFileSync(file, state);
+  expect((await call("team_delete", { team_run_id: id })).failed).toBe(false);
+  expect([existsSync(file), existsSync(join(cwd, "wt", "ana")), existsSync(join(cwd, "wt"))]).toEqual([false, false, true]);
+});
+
+test("a folder is on record before the member that works in it starts", async () => {
+  const { fake, call, played } = await lead();
+  const root = join(fake.home, ".numaru", "teams");
+  const saved: unknown[] = [];
+  const start = played.push.bind(played);
+  played.push = (...items) => {
+    const [id] = readdirSync(root);
+    saved.push(JSON.parse(readFileSync(join(root, id!, "state.json"), "utf8")).members.map((member: { worktreeCreated?: string }) => member.worktreeCreated));
+    return start(...items);
+  };
+  const result = await call("team_create", { inline_spec: { name: "one", members: [{ ...members[0], worktreePath: "wt/ana" }] } });
+  expect(saved).toEqual([[expect.stringMatching(/wt$/)]]);
+  await call("team_delete", { team_run_id: String(result.details.team_run_id) });
+});
+
+test.each(["creating", "deleting"])("a team cut off while %s loses only the empty folders of its members, and says which stay", async (status) => {
+  const { fake, call, cwd } = await lead();
+  mkdirSync(join(cwd, "own"));
+  const result = await call("team_create", { inline_spec: { name: "one", members: [{ ...members[0], worktreePath: "wt/ana" }, { ...members[1], worktreePath: "own/bo" }] } });
+  const dir = join(fake.home, ".numaru", "teams", String(result.details.team_run_id));
+  writeFileSync(join(cwd, "own", "bo", "work.txt"), "work");
+  await fake.fire("session_shutdown", { reason: "quit" });
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, "state.json"), "utf8")), status }));
+  await fake.fire("session_start", { reason: "resume" });
+  await settled();
+  expect(existsSync(dir)).toBe(false);
+  // The parent stays as well: only the member's own folder is looked at.
+  expect([existsSync(join(cwd, "wt", "ana")), existsSync(join(cwd, "wt")), existsSync(join(cwd, "own", "bo", "work.txt"))]).toEqual([false, true, true]);
+  expect(fake.emitted.filter(({ name }) => name === "team_folders_kept").map(({ data }) => data)).toEqual([{ team: result.details.team_run_id, paths: [join(cwd, "own", "bo")] }]);
+});
+
+test("a folder made anew after a restart is on record too", async () => {
+  const { fake, call, cwd, played } = await lead();
+  const result = await call("team_create", { inline_spec: { name: "one", members: [{ ...members[0], worktreePath: "wt/ana" }] } });
+  const id = String(result.details.team_run_id);
+  const file = join(fake.home, ".numaru", "teams", id, "state.json");
+  await fake.fire("session_shutdown", { reason: "quit" });
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  // As if the session had ended before the member was ever started.
+  delete state.members[0].worktreeCreated;
+  writeFileSync(file, JSON.stringify(state));
+  rmSync(join(cwd, "wt"), { recursive: true });
+  rmSync(played[0]!.options.sessionDir, { recursive: true, force: true });
+  await fake.fire("session_start", { reason: "resume" });
+  await settled();
+  expect(JSON.parse(readFileSync(file, "utf8")).members[0].worktreeCreated).toBe(join(cwd, "wt"));
+  await call("team_delete", { team_run_id: id });
+  expect(existsSync(join(cwd, "wt"))).toBe(false);
 });
 
 test("a member whose process was put to rest is idle: it is not waited for, and a message brings it back", async () => {

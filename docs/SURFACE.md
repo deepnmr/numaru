@@ -83,7 +83,7 @@ xAI 가 연결됐을 때만 X 의 글을 찾는 도구 x_search 와 그 스킬�
 
 | 이름 | 설명 |
 |---|---|
-| `/agreements` | Standing agreements with you and how often each was broken: list, add [--project] <rule>, ack <id> resets a count, drop <id> removes one. |
+| `/agreements` | Standing agreements with you and how often a break of each was recorded: list, explain <id> [<session-id> <message-id>], add [--project] <rule>, ack <id> resets a count, drop <id> removes one. |
 | `/aside` | Ask a side question in a separate process with no tools: it cannot change files or run commands. Use keep to bring the last answer into the next main turn, or close to clear answers. |
 | `/ast-grep` | Work by the ast-grep skill; a request after it is optional. |
 | `/browser` | Work by the browser skill: /browser <request>. |

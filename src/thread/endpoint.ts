@@ -82,6 +82,32 @@ export class Refused extends Error {
   }
 }
 
+const unreached = {
+  not_running: "The session is not running.",
+  permission_denied: "This process has no permission to reach the session.",
+  timeout: "The session did not answer in time.",
+  unreachable: "The session cannot be reached.",
+} as const;
+export type UnreachedReason = keyof typeof unreached;
+const reasons: Readonly<Record<string, UnreachedReason>> = {
+  ECONNREFUSED: "not_running",
+  ENOENT: "not_running",
+  EPERM: "permission_denied",
+  EACCES: "permission_denied",
+  ETIMEDOUT: "timeout",
+};
+/** Nobody answered. The message is one of a fixed few; what the system said, with the path of the socket, is only the cause. */
+export class Unreached extends Error {
+  reason: UnreachedReason;
+  constructor(reason: UnreachedReason, cause?: Error) {
+    super(unreached[reason], { cause });
+    this.reason = reason;
+  }
+  static from(error: NodeJS.ErrnoException): Unreached {
+    return new Unreached(reasons[error.code ?? ""] ?? "unreachable", error);
+  }
+}
+
 /** Removes the sockets of processes that ended without closing them. */
 function sweep(folder: string): void {
   for (const name of readdirSync(folder)) {
@@ -197,8 +223,8 @@ export function openStream<T>({ socket, secret }: Address, type: string, data: R
       if (!opened) failed(error ?? new Error("The session closed the connection."));
       gone();
     };
-    const timer = setTimeout(() => end(new Error("The session does not answer.")), timeoutMs);
-    connection.on("error", (error) => end(error));
+    const timer = setTimeout(() => end(new Unreached("timeout")), timeoutMs);
+    connection.on("error", (error) => end(Unreached.from(error)));
     signal?.addEventListener("abort", cancel, { once: true });
     connection.on("close", () => end());
     connection.on("connect", () => connection.write(`${JSON.stringify({ secret, type, data })}\n`));
@@ -221,7 +247,7 @@ export function openStream<T>({ socket, secret }: Address, type: string, data: R
   });
 }
 
-/** Asks a session. Throws `Refused` when it says no, and an ordinary error when nobody answers in time. */
+/** Asks a session. Throws `Refused` when it says no, and `Unreached` when nobody answers in time. */
 export function request<T>({ socket, secret }: Address, type: string, data: Record<string, unknown> = {}, timeoutMs = probeMs): Promise<T> {
   const signal = callSignal();
   if (signal?.aborted) return Promise.reject(new Error("The call was cancelled before the session was asked."));
@@ -234,9 +260,9 @@ export function request<T>({ socket, secret }: Address, type: string, data: Reco
       connection.destroy();
       if (error) failed(error);
     };
-    const timer = setTimeout(() => end(new Error("The session does not answer.")), timeoutMs);
+    const timer = setTimeout(() => end(new Unreached("timeout")), timeoutMs);
     signal?.addEventListener("abort", cancelled, { once: true });
-    connection.on("error", (error) => end(error));
+    connection.on("error", (error) => end(Unreached.from(error)));
     connection.on("close", () => end(new Error("The session closed the connection.")));
     connection.on("connect", () => connection.write(`${JSON.stringify({ secret, type, data })}\n`));
     let size = 0;
