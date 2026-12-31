@@ -32,7 +32,14 @@ export default async function scenario(world) {
     "warning lines",
   );
   // This home has used opencodex since its first launch, so losing the exporter is reported.
+  // The failed export above left no models.json, so one working sync puts the mark of that use back.
+  fakeOcx(world);
+  check((await world.ask("used again")).code === 0, "renewed launch failed");
+  for (const name of [".models-sync.json", ".models-sync-next"])
+    rmSync(join(world.agentDir(), name), { force: true });
+  // The search path holds the folder of the fake alone: an ocx installed on this machine would stand in for it.
   rmSync(join(world.bin, "ocx"));
+  world.extraEnv.PATH = `${world.bin}:/usr/bin:/bin`;
   const missing = await world.ask("missing exporter");
   check(missing.code === 0, "missing exporter stopped session");
   equal(

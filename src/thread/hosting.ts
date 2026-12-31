@@ -7,15 +7,14 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Api, ModelRef } from "../contract.ts";
 import { inheritedFlags, kibitzerRole, launchInvocation, memoryRole, workerRole } from "../core/launch.ts";
+import { hostedVariables } from "../core/hosted.ts";
 import { ensurePrivateDir, isRecord } from "../core/private-files.ts";
 import { gatewayDir } from "./db.ts";
 import type { Info } from "./endpoint.ts";
 import { Refusal } from "./errors.ts";
 import { hostIdleMs, hostQuestionMs, hostStartMs, requestMs } from "./limits.ts";
 
-const hostedVariable = "NUMARU_THREAD_HOSTED";
-const skillsVariable = "NUMARU_THREAD_SKILLS";
-const openerVariable = "NUMARU_THREAD_OPENED_BY";
+const { hosted: hostedVariable, skills: skillsVariable, opener: openerVariable } = hostedVariables;
 /** Shorter idle time, for tests. */
 const idleVariable = "NUMARU_THREAD_IDLE_MS";
 
@@ -128,20 +127,6 @@ export function wakeHosted(order: WakeOrder): void {
   delete base.MITDOL_OPENED_SESSION_TOKEN_FD;
   const { host } = spawnHost(order.launch, base, { id: order.id, agentDir: order.agentDir, cwd: order.cwd, args: [], skills: [] });
   host.on("error", () => {});
-}
-
-const kept = Symbol.for("numaru.thread.hosted");
-/** What this process was started for. Read once and taken out of the environment: programs it starts are no such sessions. */
-export function hostedStart(): { skills: string[]; openedBy: string | undefined } | undefined {
-  const memory = globalThis as unknown as Record<symbol, { skills: string[]; openedBy: string | undefined } | undefined>;
-  if (process.env[hostedVariable]) {
-    const skills: unknown = JSON.parse(process.env[skillsVariable] ?? "[]");
-    memory[kept] = { skills: Array.isArray(skills) ? skills.filter((name): name is string => typeof name === "string") : [], openedBy: process.env[openerVariable] || undefined };
-    delete process.env[openerVariable];
-    delete process.env[hostedVariable];
-    delete process.env[skillsVariable];
-  }
-  return memory[kept];
 }
 
 /** The session's line to the program that carries it. */
