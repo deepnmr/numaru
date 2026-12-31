@@ -62,9 +62,13 @@ A missing attached engine is no reason to start a headless browser: that browser
 
 ## Only a person can pass
 
-Logins, CAPTCHAs, one-time codes, payment confirmations, consent prompts. ego-browser: `await task.handOff()`, end the
+Logins, one-time codes, payment confirmations, consent prompts. ego-browser: `await task.handOff()`, end the
 round, tell the user what to do, later `takeOverTaskSpace(name)` and read again. Owned browser:
 `requestHuman(page, { prompt, until, timeoutMs: 300_000 })`. A cancel or a timeout stands; never work around it.
+
+A CAPTCHA is yours first, in the owned browser and in ego lite alike: solve it with the methods of
+[references/ladder.md](references/ladder.md) (checkbox, picture tiles, slider). Before giving it to the person, reload
+the page once and, when the site mailed a code instead, read that code. Only two different failed methods pass it on.
 
 ## Never
 

@@ -16,7 +16,8 @@ Row 5 produces a written finding, not a code change on a hunch: a missing permis
 unavailable authenticator cannot be fixed in the script.
 
 In ego lite the rows exist too, with its calls: refs of `page.snapshot()`, pixels through `page.screenshot()` and
-`page.mouse`, and `task.handOff()` where an owned script would attempt the challenge itself.
+`page.mouse`. A challenge is attempted there just as in an owned browser; `task.handOff()` comes only after two
+different methods failed.
 
 ## Coordinates only on a fixed screen
 

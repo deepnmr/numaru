@@ -312,3 +312,14 @@ test("a profile the caller names is kept, a temporary one is not", () => {
   expect(value.refused).toContain("iphone-14");
   expect(statSync(join(dir, "mine")).isDirectory()).toBe(true);
 }, 60_000);
+
+test("a CAPTCHA is attempted first, in both browsers; only two failed methods hand it over", () => {
+  const skill = readFileSync(new URL("../../skills/browser/SKILL.md", import.meta.url), "utf8");
+  expect(skill).toContain("A CAPTCHA is yours first, in the owned browser and in ego lite alike");
+  expect(skill).toMatch(/Only two different failed methods pass it on/);
+  expect(skill.split("## Only a person can pass")[1]).not.toMatch(/CAPTCHAs,/);
+  const ladder = readFileSync(new URL("../../skills/browser/references/ladder.md", import.meta.url), "utf8");
+  expect(ladder).toContain("A challenge is attempted there just as in an owned browser");
+  const attached = readFileSync(new URL("../../skills/browser/references/attached.md", import.meta.url), "utf8");
+  expect(attached).toContain("A CAPTCHA is not on that list: solve it yourself first");
+});

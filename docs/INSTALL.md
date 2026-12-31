@@ -31,11 +31,11 @@ elsewhere. What is not available or not verified on Windows is listed in [known 
 
 ## Build a bundle from source
 
-For numaru 2026.12.30-5, use mitdol 2026.12.30-3 from commit `b43cc8442c8200d92b1208cdf9a832d4e3f9adf0` (`engine.pin`).
-Verify `mitdol-2026.12.30-3.tgz` before bundling: SHA-256 `0b3c1ffd7846cb30bfa72fe013766511f709d625af4f34977e468f75d078bc2a`.
+For numaru 2026.12.31-2, use mitdol 2026.12.31-1 from commit `edffca12b8fdfd9335eba405d73187241cc83ead` (`engine.pin`).
+Verify `mitdol-2026.12.31-1.tgz` before bundling: SHA-256 `78001d2922674276d8d8744ea665381773c30999b198efbf5cad4b0be7dc0903`.
 
 No network access is needed for a local bundle.
-Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.30-3]`.
+Build with `node scripts/pack.mjs --out ./releases [--version 2026.12.31-1]`.
 The optional `--with-engine engine.tgz` embeds an engine distribution and an
 adapter that calls its published release installer. Its own files stay below
 `.numaru/engine/`; all numaru installation files stay below `.numaru/`.

@@ -61,10 +61,15 @@ it, never close it. To enter a space that belongs to the user or has ended, clai
 
 ## When a person must act
 
-Login without credentials from the user, CAPTCHA, one-time code, payment confirmation, consent: call
+Login without credentials from the user, one-time code, payment confirmation, consent: call
 `await task.handOff()`, end the round and tell the user exactly what to do. When they say it is done:
 `const task = await takeOverTaskSpace("<name>"); const page = task.userPage();` and read again. A space in
 `user_control` waits; if the user took over or stopped, stop and do not start another space this turn.
+
+A CAPTCHA is not on that list: solve it yourself first, with the coordinate methods of
+[ladder.md](ladder.md) (checkbox click, tiles read through `page.screenshot()`, slider drag with `page.mouse`).
+Before handing off, reload once, and read a mailed code when the site sent one. Hand off only after two different
+methods failed.
 
 ## Finishing
 
