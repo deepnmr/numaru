@@ -1,0 +1,1588 @@
+diff --git a/docs/OMO-KBSI-DIFF.md b/docs/OMO-KBSI-DIFF.md
+index ce3c506..d234f52 100644
+--- a/docs/OMO-KBSI-DIFF.md
++++ b/docs/OMO-KBSI-DIFF.md
+@@ -57,6 +57,44 @@ numaru도 일을 나눠 전문 역할에 맡긴다. 단일 위임, 병렬 묶음
+ - 작업 층의 범위 밖(배포 채널이 없어 못 하는 새 버전 알림 등)
+ - 엔진 계약이 부족해 넣지 않은 것 1개: 파일을 쓰는 층 도구(여러 파일 패치). 층 도구가 엔진의 쓰기 권한 판정을 받을 방법이 없어 돌아가는 길이 되기 때문이다.
+ 
++## 동기화에서 누마루가 바꾼 것
++
++OMO와 맞추는 동기화에서 따로 시험하고 견주는 것은 numaru가 스스로 추가하거나 바꾼 것뿐이다. OMO에서 온 그대로인 것은 OMO가 고치면 일반 업데이트 경로로 따라가고, 비교 기록이나 별도 판정을 요구하지 않는다. 빌드, 회귀 시험, 안전 검사, 겹침(라이선스) 검사 같은 공통 검사는 모든 판에 그대로 적용한다.
++
++| 항목 | 하는 일 |
++|---|---|
++| OMO만 바꾼 것 (numaru는 OMO 그대로) | 일반 업데이트. 기록 없음. |
++| numaru만 바꾼 것 (`changedBy: numaru`) | 그 항목의 시험을 돌리고, 통과하면 넣는다. 시험이 없거나 실패하면 그 항목만 보류한다. |
++| 양쪽이 다 바꾼 것 (`changedBy: both`) | 그 부분만 견준다. 같은 입력과 예산, 판정 기준, 양쪽 증거로 numaru, omo, 결합(combine), 보류(hold) 가운데 고른다. |
++
++numaru 자체 변경이 들어 있는 판만 기록 하나를 쓰고 `node scripts/omo-diff-gate.mjs check <기록.json> --since-version <판>`으로 확인한다. 그런 변경이 없는 판은 기록을 만들지 않는다.
++
++자체 변경이 있는지는 검사가 지난 판 이후의 커밋에서 가른다. 동기화가 이미 적어 두는 것을 그대로 쓴다: 제목 끝 괄호에 동기화 진행표의 줄 번호(예: `(L30-15)`)를 적은 커밋은 OMO 업데이트이고, 줄 번호 없이 제품 폴더(`src`, `skills`, `agents`, `native`, `third-party`, `bin`)를 고친 커밋은 numaru 자체 변경이다. 문서·시험·판 번호만 고친 커밋은 어느 쪽도 아니다. 자체 변경 커밋이 하나도 없고 기록도 없으면 `ORDINARY`로 통과한다. 자체 변경 커밋이 있는데 기록이 없거나, 기록의 어느 항목도 그 커밋을 `commits`에 적지 않았으면 `STOP`이다. 한 판에 여러 종류가 섞여 있으면 항목별로 나눠 numaru가 바꾼 것만 적는다. 빈 틀은 `node scripts/omo-diff-gate.mjs template`이 찍는다.
++
++| 기록에 적는 것 | 뜻 |
++|---|---|
++| `numaru`, `omo.from`, `omo.to` | numaru 판·커밋과 동기화한 OMO 커밋 구간. |
++| `items[].changedBy` | `numaru` 또는 `both`. |
++| `items[].commits` | 그 항목에 속한 커밋의 짧은 해시. 검사가 자체 변경으로 가른 커밋은 모두 어느 항목엔가 적혀 있어야 한다. |
++| `evidence.numaru`, `evidence.omo` | 다시 볼 수 있는 증거: 결과 파일의 경로, 또는 돌린 명령과 종료 코드. 상대 경로는 기록 파일이 있는 폴더에서, 없으면 검사를 돌린 폴더(저장소 뿌리)에서 찾는다. 메모만으로는 증거가 아니다. `numaru`만 바꾼 항목은 `evidence.numaru`에 그 항목의 시험을 적는다. |
++| `input`, `budget` (`both`만) | 양쪽에 똑같이 준 입력과 예산(모델, 도구 호출 수, 시간). |
++| `criteria` (`both`만) | 정확도(accuracy), 안전(safety), 접근성(accessibility), 비용(cost), 호환성(compatibility) 가운데 판정한 것마다 `numaru`, `omo`, `equal`, `unknown`. |
++| `choice`, `reason` | `numaru`(넣는다·그대로 둔다), `omo`(가져온다), `combine`(둘을 합친다), `hold`(보류)와 그 이유. `numaru`만 바꾼 항목은 `numaru`나 `hold`. |
++| `regression` | `omo`나 `combine`일 때, numaru가 갖고 있던 것을 지키는 시험이나 검사. |
++| `needs` | `hold`일 때, 모자란 것. |
++
++빠진 칸(이름, 설명, 이유, 커밋) 같은 형식 오류 말고 검사가 막는 것은 다음뿐이다. 막힌 항목이 있으면 그 항목을 고치거나 보류(`hold`)로 돌릴 때까지 그 판이 기다리고, 보류로 돌리면 그 항목만 빠진 채 나머지가 나간다.
++
++- numaru만 바꾼 항목에 다시 볼 수 있는 시험이 없거나, 적힌 시험이 실패한 것.
++- 양쪽이 바꾼 부분에서: 양쪽 증거가 다 있지 않은데 `hold`가 아닌 선택, 같은 입력·예산이 적히지 않았거나 판정한 기준이 하나도 없는 선택.
++- 안전에서 앞선 쪽을 버리는 선택(어느 방향이든). 합치거나 보류한다.
++- 판정이 모두 한쪽을 가리키는데 반대쪽을 고른 선택.
++- OMO 것을 넣으면서 회귀 검사가 없는 것.
++
++판정 자체는 사람이나 에이전트가 증거를 보고 내린다. 검사는 판정이 적혀 있고 증거를 다시 볼 수 있으며 선택이 판정과 어긋나지 않는지만 본다. 검사가 가르지 못하는 것은 출력의 `limits`에 적힌다. 줄 번호를 적은 커밋이 사실은 numaru가 전에 스스로 바꿔 둔 부분을 건드린 것(양쪽 변경)인지는 커밋만으로 알 수 없어 기록을 쓰는 쪽이 가린다. 줄 번호를 빠뜨린 OMO 업데이트 커밋은 자체 변경으로 잡히므로 줄 번호를 적거나 `changedBy: omo` 항목의 `commits`에 적는다. 커밋하지 않은 제품 변경이 있거나 지난 판의 "Version ..." 커밋을 찾지 못하면 가르지 않고 `UNCLASSIFIED`로 그 사실만 알린다(막지는 않는다). OMO만 바꾼 것을 `changedBy: omo`로 적어 두면 검사는 그것을 건너뛰고 `ordinary`에 이름만 보인다.
++
++이 저장소가 담는 것은 검사 스크립트와 그 시험(`test/sync/omo-diff-gate.test.ts`)까지다. 동기화를 돌리는 예약, 지시문과 배포 전 확인 순서는 저장소 밖 운영 설정에 있고, 거기서 판마다 이 검사를 부르고, 자체 변경 커밋이 없는 판은 기록 없이 통과한다. 이 검사는 numaru의 것이며 엔진이나 다른 제품의 동기화에는 쓰지 않는다.
++
+ ## 다시 쓴 방법
+ 
+ omo·kbsi의 코드와 프롬프트는 행동을 이해하기 위한 읽기 자료로만 사용한다. 코드·문장·프롬프트는 복사하지 않고 numaru의 공개 계약과 관찰 가능한 결과를 기준으로 다시 쓴다. 이번 초안은 그 읽기 조사로 작성된 두 인벤토리를 읽어 작성했다. 원본 트리를 다시 읽지 않았고 제외된 트리는 열지 않았다.
+diff --git a/scripts/omo-diff-gate.mjs b/scripts/omo-diff-gate.mjs
+new file mode 100644
+index 0000000..6cb7ba9
+--- /dev/null
++++ b/scripts/omo-diff-gate.mjs
+@@ -0,0 +1,259 @@
++#!/usr/bin/env node
++// The gate for what numaru added or changed by itself, when a version is synchronized with OMO.
++// What numaru has unchanged from OMO follows OMO's updates by the ordinary way and is not listed here: a version that
++// takes only such updates has no record, and none is asked for. A record lists the items numaru changed on its own:
++//   changedBy "numaru": OMO did not touch it. It goes in after a test of its own.
++//   changedBy "both":   OMO changed it too. Only that part is compared, and the better side is chosen.
++// An item with changedBy "omo" is passed over and named under `ordinary`: it needed no entry.
++//   node scripts/omo-diff-gate.mjs check <record.json> --since-version <version>
++//       sorts the commits since the last version first: one that names a ledger row of the synchronization is OMO's,
++//       one without a row that touches the product is numaru's own. No own commit and no record: ORDINARY, exit 0.
++//       UNCLASSIFIED, exit 0, when product files are changed but not committed or no earlier version commit is found.
++//       An own commit without a record, or one that no item names under `commits`: STOP, exit 1.
++//   node scripts/omo-diff-gate.mjs check <record.json>     judges a record that is there. 0: go on. 1: problems. 2: unreadable
++//   node scripts/omo-diff-gate.mjs classify --since-version <version>     shows the sorting alone
++//   node scripts/omo-diff-gate.mjs template                prints a record to fill in
++// docs/OMO-KBSI-DIFF.md, "동기화에서 누마루가 바꾼 것", describes the record.
++import { execFileSync } from "node:child_process";
++import { existsSync, readFileSync } from "node:fs";
++import { dirname, isAbsolute, join, resolve } from "node:path";
++import { fileURLToPath } from "node:url";
++
++export const CRITERIA = ["accuracy", "safety", "accessibility", "cost", "compatibility"];
++const SIDES = ["numaru", "omo"];
++const VERDICTS = ["numaru", "omo", "equal", "unknown"];
++const CHOICES = ["numaru", "omo", "combine", "hold"];
++
++export const TEMPLATE = {
++	numaru: "<version and commit of numaru>",
++	omo: { from: "<commit the last synchronization ended at>", to: "<commit synchronized to now>" },
++	items: [
++		{
++			id: "<short name>",
++			what: "<what numaru added or changed by itself>",
++			changedBy: "numaru",
++			commits: ["<short hash of each commit of this item>"],
++			evidence: { numaru: [{ command: "<the test of this item>", exit: 0 }] },
++			choice: "numaru | hold",
++			reason: "<what the test shows>",
++		},
++		{
++			id: "<short name>",
++			what: "<what both numaru and OMO changed, and how they differ>",
++			changedBy: "both",
++			input: "<the one task or input both sides were given>",
++			budget: "<the one budget both sides had: model, tool calls, time>",
++			criteria: { accuracy: "numaru | omo | equal | unknown", safety: "unknown", accessibility: "unknown", cost: "unknown", compatibility: "unknown" },
++			evidence: { numaru: [{ path: "<file with the result>" }], omo: [{ command: "<what was run>", exit: 0 }] },
++			choice: "numaru | omo | combine | hold",
++			reason: "<why this choice follows from the criteria>",
++			regression: "<for omo and combine: the test or check that guards what numaru had>",
++			needs: "<for hold: what is missing>",
++		},
++	],
++};
++
++const filled = (value) => typeof value === "string" && value.trim() !== "" && !/^<.*>$/.test(value.trim());
++
++/** Evidence counts when it can be looked at again: a file that is there, or a command with its exit code. A note alone is a claim. */
++function evidenceOf(items, folder) {
++	const problems = [];
++	let [solid, failed] = [0, 0];
++	for (const item of Array.isArray(items) ? items : []) {
++		if (filled(item?.path)) {
++			if (isAbsolute(item.path) ? existsSync(item.path) : existsSync(join(folder, item.path)) || existsSync(resolve(item.path))) solid++;
++			else problems.push(`evidence file ${item.path} is not there`);
++		} else if (filled(item?.command) && Number.isInteger(item.exit)) {
++			solid++;
++			if (item.exit !== 0) failed++;
++		} else if (!filled(item?.note)) problems.push("an evidence entry is a path, a command with its exit code, or a note");
++	}
++	return { solid, failed, problems };
++}
++
++function judgeOwn(item, folder, say) {
++	if (!["numaru", "hold"].includes(item.choice)) say("choice: what only numaru changed goes in (numaru) or waits (hold); there is no other side to choose");
++	if (item.choice !== "numaru") return;
++	const own = evidenceOf(item.evidence?.numaru, folder);
++	for (const problem of own.problems) say(`evidence.numaru: ${problem}`);
++	if (own.solid === 0) say("evidence.numaru: no test that can be looked at again (a file or a command with its exit code). Untested, it waits on hold");
++	if (own.failed > 0) say("evidence.numaru: a test of this item failed; repair it or put the item on hold");
++}
++
++function judgeBoth(item, folder, say) {
++	const criteria = item.criteria && typeof item.criteria === "object" ? item.criteria : {};
++	for (const [name, verdict] of Object.entries(criteria)) {
++		if (!CRITERIA.includes(name)) say(`criteria.${name}: the criteria are ${CRITERIA.join(", ")}`);
++		else if (!VERDICTS.includes(verdict)) say(`criteria.${name}: one of ${VERDICTS.join(", ")}`);
++	}
++	if (item.choice === "hold") return;
++	for (const side of SIDES) {
++		const found = evidenceOf(item.evidence?.[side], folder);
++		for (const problem of found.problems) say(`evidence.${side}: ${problem}`);
++		if (found.solid === 0) say(`evidence.${side}: nothing that can be looked at again (a file or a command with its exit code). Without evidence of both sides the choice is hold`);
++	}
++	if (!filled(item.input)) say("input: both sides get the same task or input; name it");
++	if (!filled(item.budget)) say("budget: both sides get the same budget; name it");
++	const judged = CRITERIA.filter((name) => VERDICTS.includes(criteria[name]) && criteria[name] !== "unknown");
++	if (judged.length === 0) say("criteria: none is judged. Judge at least one, or put the item on hold");
++	const favours = (side) => judged.filter((name) => criteria[name] === side);
++	const other = item.choice === "numaru" ? "omo" : "numaru";
++	if (item.choice !== "combine") {
++		if (criteria.safety === other) say(`criteria.safety favours ${other}, the choice is ${item.choice}: that gives up safety. Combine the two or hold`);
++		if (judged.length > 0 && favours(item.choice).length === 0 && favours(other).length > 0) say(`every judged criterion that takes a side favours ${other}, the choice is ${item.choice}`);
++	}
++	if (item.choice !== "numaru" && !filled(item.regression)) say("regression: what is taken from omo needs the test or check that guards what numaru had");
++}
++
++function judgeItem(item, folder) {
++	const problems = [];
++	const say = (text) => problems.push(text);
++	if (!filled(item.what)) say("what: say what numaru changed");
++	if (!["numaru", "both"].includes(item.changedBy)) {
++		say("changedBy: numaru (OMO did not touch it) or both");
++		return problems;
++	}
++	if (!CHOICES.includes(item.choice)) {
++		say(`choice: one of ${CHOICES.join(", ")}`);
++		return problems;
++	}
++	if (!filled(item.reason)) say("reason: say why");
++	if (item.choice === "hold" && !filled(item.needs)) say("needs: an item on hold names what is missing");
++	if (item.changedBy === "numaru") judgeOwn(item, folder, say);
++	else judgeBoth(item, folder, say);
++	return problems;
++}
++
++/** Judges a whole record. A relative evidence path is looked for in `folder`, then in the working directory. */
++export function judgeRecord(record, folder) {
++	const problems = [];
++	const chosen = Object.fromEntries(CHOICES.map((choice) => [choice, []]));
++	if (!record || typeof record !== "object" || Array.isArray(record)) return { problems: [{ id: "record", text: "the record is one JSON object" }], chosen };
++	if (!filled(record.numaru)) problems.push({ id: "record", text: "numaru: the version and commit" });
++	if (!filled(record.omo?.from) || !filled(record.omo?.to)) problems.push({ id: "record", text: "omo.from and omo.to: the commits of OMO between which was synchronized" });
++	if (!Array.isArray(record.items)) {
++		problems.push({ id: "record", text: "items: the list of what numaru changed by itself. A version without such changes needs no record at all" });
++		return { problems, chosen };
++	}
++	const seen = new Set();
++	const ordinary = [];
++	for (const [index, item] of record.items.entries()) {
++		const id = filled(item?.id) ? item.id : `#${index + 1}`;
++		if (item?.changedBy === "omo") {
++			ordinary.push(id);
++			continue;
++		}
++		if (!filled(item?.id)) problems.push({ id, text: "id: a short name" });
++		else if (seen.has(id)) problems.push({ id, text: "id: used twice" });
++		seen.add(id);
++		const found = judgeItem(item ?? {}, folder);
++		for (const text of found) problems.push({ id, text });
++		if (found.length === 0) chosen[item.choice].push(id);
++	}
++	return { problems, chosen, ordinary };
++}
++
++/** A ledger row of the nightly synchronization, as its commits name it in brackets at the end of the subject: (L30-15), (O30-1 = H30-11). */
++const ROW = /\b[A-Z]{1,2}\d{2,3}-\d+\b/g;
++const PRODUCT = /^(?:src|skills|agents|native|third-party|bin)\//;
++
++/**
++ * Sorts the commits since the last version by what the nightly synchronization itself wrote down. A commit that names
++ * a ledger row carries an update from OMO. One without a row that touches the product is numaru's own. The rest (docs,
++ * tests, version files) is neither. `since` is the version being made: the range starts at the newest "Version ..."
++ * commit of another version. Returns undefined when git or such a commit is missing.
++ */
++export function classify({ base, since, cwd = process.cwd() }) {
++	const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
++	try {
++		const from =
++			base ??
++			git("log", "--format=%H %s", "--grep=^Version ", "-n", "50")
++				.split("\n")
++				.find((line) => {
++					const version = /^\S+ Version ([0-9][\w.-]*\w)/.exec(line)?.[1];
++					return version !== undefined && version !== since;
++				})
++				?.split(" ")[0];
++		if (!from) return undefined;
++		const commits = [];
++		for (const block of git("log", "--format=%x1e%h%x1f%s%x1f%b%x1f", "--name-only", `${from}..HEAD`).split("\x1e").slice(1)) {
++			const [sha, subject, , files = ""] = block.split("\x1f");
++			const rows = [...new Set([...subject.matchAll(/\(([^)]*)\)/g)].flatMap((group) => group[1].match(ROW) ?? []))];
++			const product = files.split("\n").filter((file) => PRODUCT.test(file));
++			commits.push({ sha, subject, rows, kind: rows.length > 0 ? "omo" : product.length > 0 ? "numaru" : "other" });
++		}
++		const uncommitted = git("status", "--porcelain", "-z", "--untracked-files=all").split("\0").map((line) => line.slice(3)).filter((file) => PRODUCT.test(file));
++		return { from: git("rev-parse", "--short", from).trim(), commits, uncommitted };
++	} catch {
++		return undefined;
++	}
++}
++
++/** The commits of numaru's own that no item of the record names. */
++export function uncovered(sorted, record) {
++	const named = (Array.isArray(record?.items) ? record.items : []).flatMap((item) => (Array.isArray(item?.commits) ? item.commits : [])).filter((sha) => typeof sha === "string" && sha.length >= 7);
++	return sorted.commits.filter((commit) => commit.kind === "numaru" && !named.some((sha) => commit.sha.startsWith(sha) || sha.startsWith(commit.sha)));
++}
++
++const usage = "usage: omo-diff-gate.mjs check <record.json> [--since-version <version> | --base <commit>] | classify (--since-version <version> | --base <commit>) | template";
++
++function main(argv) {
++	const [command, ...rest] = argv;
++	if (command === "template" && rest.length === 0) {
++		console.log(JSON.stringify(TEMPLATE, null, "\t"));
++		return 0;
++	}
++	const range = {};
++	const plain = [];
++	for (let index = 0; index < rest.length; index++) {
++		if (rest[index] === "--since-version" && rest[index + 1]) range.since = rest[++index];
++		else if (rest[index] === "--base" && rest[index + 1]) range.base = rest[++index];
++		else plain.push(rest[index]);
++	}
++	const ranged = range.since !== undefined || range.base !== undefined;
++	if (command === "classify" && ranged && plain.length === 0) {
++		const sorted = classify(range);
++		console.log(JSON.stringify(sorted ?? { classified: false }, null, 2));
++		return sorted ? 0 : 2;
++	}
++	if (command !== "check" || plain.length !== 1) {
++		console.error(usage);
++		return 2;
++	}
++	const [file] = plain;
++	const sorted = ranged ? classify(range) : undefined;
++	const own = sorted ? sorted.commits.filter((commit) => commit.kind === "numaru") : [];
++	const commits = sorted ? { since: sorted.from, omo: sorted.commits.filter((commit) => commit.kind === "omo").length, numaru: own.length, other: sorted.commits.filter((commit) => commit.kind === "other").length, uncommitted: sorted.uncommitted } : undefined;
++	const limits = [];
++	if (ranged && !sorted) limits.push("the commits since the last version could not be sorted (no git, an unknown --base, or no earlier \"Version ...\" commit): whether this version holds changes of numaru's own was not checked");
++	if (sorted?.uncommitted.length) limits.push(`${sorted.uncommitted.length} product file(s) are changed but not committed and belong to no commit that could be sorted`);
++	if (sorted?.commits.some((commit) => commit.kind === "omo")) limits.push("a commit that names a ledger row counts as an update from OMO; whether numaru had changed that part itself before (both changed) is not seen here and stays with the one who writes the record");
++
++	for (const limit of limits) console.error(`limit: ${limit}`);
++
++	if (ranged && !existsSync(file)) {
++		if (own.length === 0) {
++			console.log(JSON.stringify({ record: null, verdict: sorted && sorted.uncommitted.length === 0 ? "ORDINARY" : "UNCLASSIFIED", commits, limits, problems: [] }, null, 2));
++			return 0;
++		}
++		const problems = own.map((commit) => ({ id: commit.sha, text: `"${commit.subject}" changes the product and names no ledger row: it counts as numaru's own. Write ${file} and name the commit in an item (commits); an update from OMO whose commit forgot its row goes into an item with changedBy "omo"` }));
++		console.log(JSON.stringify({ record: null, verdict: "STOP", commits, limits, problems }, null, 2));
++		console.error(`STOP: ${own.length} commit(s) of numaru's own and no record. node scripts/omo-diff-gate.mjs template > ${file}`);
++		return 1;
++	}
++	let record;
++	try {
++		record = JSON.parse(readFileSync(file, "utf8"));
++	} catch (error) {
++		console.error(`${file}: ${error.message}\nWithout --since-version the check takes a record that is there; a version that changes nothing of numaru's own needs none.`);
++		return 2;
++	}
++	const { problems, chosen, ordinary = [] } = judgeRecord(record, dirname(resolve(file)));
++	if (sorted) for (const commit of uncovered(sorted, record)) problems.push({ id: commit.sha, text: `"${commit.subject}" changes the product and names no ledger row, and no item of the record names it (commits); an update from OMO whose commit forgot its row goes into an item with changedBy "omo"` });
++	console.log(JSON.stringify({ record: file, verdict: problems.length > 0 ? "STOP" : "GO", include: chosen.numaru, take: [...chosen.omo, ...chosen.combine], hold: chosen.hold, ordinary, ...(ranged ? { commits, limits } : {}), problems }, null, 2));
++	if (problems.length > 0) console.error(`STOP: ${problems.length} problem(s). The version waits until each item named is settled or put on hold; on hold, that item alone stays out and the rest goes on.`);
++	return problems.length > 0 ? 1 : 0;
++}
++
++if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+diff --git a/skills/frontend/SKILL.md b/skills/frontend/SKILL.md
+index 361d61b..2c0f535 100644
+--- a/skills/frontend/SKILL.md
++++ b/skills/frontend/SKILL.md
+@@ -24,8 +24,10 @@ Before you touch a file, name the texts you will read and for each one the reaso
+ | `DESIGN.md` is written or changed | `DIR/references/design-system.md` and `DIR/references/design-lanes.md` |
+ | Frontend code, or a check of speed, access or search engines | `DIR/references/quality.md`, with React also `DIR/references/react.md` |
+ | Fixed areas and scrolling ones, dashboards, "it breaks when" | `DIR/references/layout.md` |
++| A small tool or table screen: a few filters, a table or list, a total | `DIR/references/tool-screens.md` |
+ | Controls that react, transitions, gestures, "make it feel alive" | `DIR/references/interaction.md` |
+ | Backgrounds with depth, headlines that arrive, scroll stories, cards with light | `DIR/references/ambience.md` |
++| A scene in layers that moves with scrolling (parallax), and only where it was asked for | `DIR/references/parallax.md`, beside `ambience.md` |
+ | Neither of the last two has a pattern; charts; interfaces for AI | `DIR/references/catalogs.md` |
+ | A site or address to follow | `DIR/references/from-a-site.md` |
+ | PDF, print, pages on paper | `DIR/references/print.md` |
+diff --git a/skills/frontend/references/parallax.md b/skills/frontend/references/parallax.md
+new file mode 100644
+index 0000000..be1ead1
+--- /dev/null
++++ b/skills/frontend/references/parallax.md
+@@ -0,0 +1,122 @@
++# A scene in layers that moves with scrolling
++
++Optional, and only where `SKILL.md` allows a showpiece: the request asks for depth, a story told by scrolling, a hero that
++answers the hand. Never for a tool, a dashboard, a report or a figure. It goes beside `ambience.md` (section 3 there holds
++for it too) and `interaction.md`.
++
++This is the offline kind: a few vector layers drawn in the page itself. It needs no image model, no key, no package and no
++request. Layers painted by an image generator, cut out and cleaned are another craft with other costs; this text does not
++cover it, and nothing here asks you to try.
++
++## 1. The construction
++
++- **A stage that stands.** One element, fixed or sticky, as high as the window (`100lvh`), `overflow: hidden`,
++  `aria-hidden="true"`: the scene is decoration, the content says everything without it.
++- **Two to four layers** in it, each an inline `<svg>` or an SVG as a `data:` address: far (sky, horizon), middle, near.
++  More layers add cost, not depth. Each has `preserveAspectRatio="xMidYMid slice"` or `xMidYMax slice`, so it fills any
++  width without distortion.
++- **The position is a function of the place, nothing else.** One number `p` from 0 to 1 says how far the scene's own
++  stretch of the page has been scrolled. The script writes it into one custom property on the stage; CSS computes each
++  layer's `transform` from `p`, its depth and the travel. Nothing is added up from one event to the next, so the way back
++  shows exactly the pictures of the way down, and a jump (a link, a reload in the middle, the keyboard's End) lands right.
++- **Different speeds.** The far layer travels least or stands, the near one most. A ratio of about 1 to 3 to 6 reads as
++  depth; equal speeds read as a flat picture that slides.
++- **Larger than the stage by the travel.** A layer that moves up by 80 pixels is 80 pixels higher than the stage, or its
++  lower edge shows the page behind it at the end. The same holds sideways if it moves sideways.
++- **Only `transform`.** No `top`, no `background-position`, no scroll listener that reads layout. One passive listener and
++  one `requestAnimationFrame` are enough; where `animation-timeline: scroll()` is supported it may replace both, with the
++  script kept as the fallback.
++- **Less motion means none.** Under `prefers-reduced-motion: reduce` every layer stands at its first position: a still
++  picture. Slower is not still.
++- **Without scripts** `p` is 0 and the scene is that same still picture.
++
++## 2. Text over the scene
++
++A scene changes under the words, so no color of ink is safe on it at every place. Text that scrolls over the stage sits
++on a ground of its own (a panel in `--surface`, a band, a solid scrim), with the colors of `DESIGN.md` in both themes.
++Text drawn into a layer is a picture of text: leave it out.
++
++## 3. Widths
++
++- 390: the near layer must not hide the middle of the scene; move its masses to the edges or drop it under a container
++  query. The travel shrinks with the height (`vh` or `lvh` units do this by themselves).
++- 720 and wider: the same file. Check that `slice` does not cut off what the scene is about.
++- The page never scrolls sideways. A layer wider than the stage is cut by the stage's `overflow: hidden`, not by `body`.
++
++## 4. Check
++
++`<visual-qa>` is the folder of that skill beside this one.
++
++```bash
++node <visual-qa>/scripts/scroll.mjs <page> --widths 390,720 --out <folder>
++```
++
++It scrolls down and back in steps and with less motion asked for, and names under `defects`: a layer that is not where it
++was on the way down, layers that all travel alike, a bare edge of the stage, sideways scrolling, motion that goes on under
++reduced motion, and text whose contrast against the pixels really behind it is too low at one of the stops. `read` the
++pictures of the stops as well, above all when `textsNotSampled` is not 0: that counts visible text the check could not
++tell from its ground. The contrast it reports is a sample of those stops in the light theme; the whole page
++still goes through `measure.mjs` and `/visual-qa`, and none of it is a statement of conformance.
++
++## 5. A start
++
++```html
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>Morning over the islands</title>
++<style>
++  :root { color-scheme: light dark; --surface: light-dark(#ffffff, #12161c); --ink: light-dark(#14181d, #eef1f4); --quiet: light-dark(#4d5661, #aab3bd); --sky: light-dark(#cfe3f5, #101a2b); --sun: light-dark(#f6c25b, #d9dee8); --far: light-dark(#8fb0cf, #26374f); --mid: light-dark(#4f7397, #1a2a40); --near: light-dark(#1f3a55, #0b1422); --travel: 12vh; }
++  * { box-sizing: border-box; }
++  body { margin: 0; background: var(--sky); color: var(--ink); font: 17px/1.55 system-ui, sans-serif; }
++  .stage { position: fixed; inset: 0; block-size: 100lvh; overflow: hidden; --p: 0; }
++  .layer { position: absolute; inset-inline: 0; inset-block-start: 0; inline-size: 100%; block-size: calc(100% + var(--depth) * var(--travel)); transform: translate3d(0, calc(var(--p) * var(--depth) * var(--travel) * -1), 0); will-change: transform; }
++  .far { --depth: 1; }
++  .mid { --depth: 3; }
++  .near { --depth: 6; }
++  @media (prefers-reduced-motion: reduce) { .layer { transform: none; will-change: auto; } }
++  main { position: relative; }
++  section { min-block-size: 100lvh; display: grid; align-content: end; padding: 24px 16px 48px; }
++  .panel { max-inline-size: 34rem; margin-inline: auto; padding: 20px 24px; border-radius: 12px; background: var(--surface); }
++  h1, h2 { margin: 0 0 8px; font-size: 1.5rem; line-height: 1.25; }
++  p { margin: 0; color: var(--quiet); }
++</style>
++<div class="stage" data-scroll-stage aria-hidden="true">
++  <svg class="layer far" data-scroll-layer="far" viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice">
++    <rect width="800" height="900" style="fill: var(--sky)"/>
++    <circle cx="470" cy="330" r="64" style="fill: var(--sun)"/>
++    <path d="M0 520 L140 440 L260 500 L420 410 L600 505 L800 450 L800 900 L0 900 Z" style="fill: var(--far)"/>
++  </svg>
++  <svg class="layer mid" data-scroll-layer="mid" viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice">
++    <path d="M0 640 L120 560 L300 650 L470 540 L640 640 L800 580 L800 900 L0 900 Z" style="fill: var(--mid)"/>
++  </svg>
++  <svg class="layer near" data-scroll-layer="near" viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice">
++    <path d="M0 790 L90 720 L210 800 L800 840 L800 900 L0 900 Z" style="fill: var(--near)"/>
++    <path d="M640 900 L700 730 L760 900 Z" style="fill: var(--near)"/>
++  </svg>
++</div>
++<main>
++  <section><div class="panel"><h1>Morning over the islands</h1><p>The far shore hardly moves. The rocks at your feet do.</p></div></section>
++  <section><div class="panel"><h2>Three layers, one number</h2><p>Each position follows from the place on the page alone.</p></div></section>
++  <section><div class="panel"><h2>The way back</h2><p>Scroll up: every picture returns exactly.</p></div></section>
++</main>
++<script>
++  const stage = document.querySelector("[data-scroll-stage]");
++  let waiting = false;
++  function render() {
++    waiting = false;
++    const way = document.documentElement.scrollHeight - innerHeight;
++    stage.style.setProperty("--p", way > 0 ? String(Math.min(1, Math.max(0, scrollY / way))) : "0");
++  }
++  function ask() {
++    if (waiting) return;
++    waiting = true;
++    requestAnimationFrame(render);
++  }
++  addEventListener("scroll", ask, { passive: true });
++  addEventListener("resize", ask);
++  render();
++</script>
++</html>
++```
+diff --git a/skills/frontend/references/tool-screens.md b/skills/frontend/references/tool-screens.md
+new file mode 100644
+index 0000000..ecead89
+--- /dev/null
++++ b/skills/frontend/references/tool-screens.md
+@@ -0,0 +1,113 @@
++# Small tools and table screens
++
++For a screen that is one tool: a few filters, a table or list, a total. A lookup, a report of one data set, an admin
++list, a calculator. The measure of `SKILL.md` holds as it stands; this text says how such a screen meets it at 390 without
++becoming a landing page. `floor.md` stays in force for everything not named here.
++
++## 1. The tool comes first
++
++- The first thing on the screen is the control the visitor came for, with its result under it. No hero, no introduction,
++  no row of summary cards above the table unless the request names them. One line of title is enough.
++- The result is visible without scrolling at 390 by 844, or at least its first rows and the total. If it is not, take away
++  from above it before making anything smaller.
++- Decoration is the last thing added and the first removed: no picture, gradient or icon that the task does without.
++
++## 2. A group of filters that reflows
++
++Choices that exclude each other and are few (up to about eight) are a segmented group, not a row of chips that wraps
++unevenly and not a strip that scrolls sideways.
++
++- Lay the group out as a grid and choose the number of columns so that every row is full: six choices are 3 by 2 on a
++  phone and 6 by 1 where there is room; four are 2 by 2, then 4 by 1; eight are 4 by 2 or 2 by 4. Let the room of the
++  group decide (`@container`), not the window.
++- A count that leaves a rest (five, seven) gets no ragged last row: the choice "All" spans the row, or the group becomes
++  a `<select>`.
++- The segments are joined: one outer edge, lines of one pixel between them, no gaps and no pill for each. The chosen one
++  is told by its ground **and** its weight, never by color alone, and it keeps its box (no thicker edge, no growth).
++- Each segment is a `<button>` with `aria-pressed` inside an element with `role="group"` and a name. Each is at least 44
++  pixels high and wide at every width; a label that does not fit is shortened in words, not in size.
++- More than about eight choices, or choices that combine: a `<select>`, checkboxes in a sheet, or a search field.
++
++## 3. Density without cards
++
++- Rows are separated by lines of one pixel in the border color. A card around every row, or around the table, costs a
++  third of a phone's width and says nothing.
++- Three sizes of type carry such a screen: the title, the body of rows and controls (16 pixels on a phone, never less in
++  a field), and one smaller size for units, captions and the note under the total. A fourth size needs a reason in
++  `DESIGN.md`.
++- Numbers are tabular and right-aligned, with the unit in the head of the column. The total is a row of the table
++  (`<tfoot>`), not a separate panel.
++- At 390 the table stays a table as long as its columns fit. Drop the column that can be derived, then shorten heads,
++  and only then turn rows into stacked pairs. It never scrolls sideways without a visible sign.
++
++## 4. What may not be lost for it
++
++Density is not paid for with access. After every tightening check again:
++
++- targets of 44 by 44 for fingers (`floor.md`, section 2), also for sort heads and row actions;
++- both themes, through the tokens of `DESIGN.md` or `light-dark()`: a dense screen with fixed light colors is a defect;
++- a visible focus on every segment, and the keyboard reaching them in reading order;
++- empty and failed states of the table (`states.md`): "no rows for this filter" with a way back to "All".
++
++Then `node <visual-qa>/scripts/measure.mjs <page>` as in `SKILL.md`; its `defects` stay empty.
++
++## 5. A start
++
++```html
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>Loans by branch</title>
++<style>
++  :root { color-scheme: light dark; --ground: light-dark(#ffffff, #111418); --ink: light-dark(#15181c, #eef1f4); --quiet: light-dark(#59626d, #a3adb8); --line: light-dark(#d5dae0, #343b44); --chosen: light-dark(#e6ecf3, #263241); --focus: light-dark(#0b57c4, #8ab8ff); }
++  * { box-sizing: border-box; }
++  body { margin: 0; padding: 16px; background: var(--ground); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
++  main { max-inline-size: 44rem; margin-inline: auto; container-type: inline-size; }
++  h1 { margin: 0 0 12px; font-size: 1.25rem; line-height: 1.3; }
++  .segments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); gap: 1px; }
++  @container (min-width: 36rem) { .segments { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
++  .segments button { min-block-size: 44px; min-inline-size: 44px; padding: 8px 6px; border: 0; background: var(--ground); color: var(--ink); font: inherit; cursor: pointer; }
++  .segments button[aria-pressed="true"] { background: var(--chosen); font-weight: 650; }
++  .segments button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
++  table { inline-size: 100%; margin-block-start: 16px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
++  th, td { padding: 12px 4px; border-block-end: 1px solid var(--line); text-align: start; font-weight: 400; }
++  thead th { color: var(--quiet); font-size: 0.875rem; }
++  th.number, td.number { text-align: end; }
++  tfoot th, tfoot td { border-block-end: 0; font-weight: 650; }
++  .note { margin: 8px 0 0; color: var(--quiet); font-size: 0.875rem; }
++</style>
++<main>
++  <h1>Loans by branch</h1>
++  <div class="segments" role="group" aria-label="Period">
++    <button type="button" aria-pressed="true">All</button>
++    <button type="button" aria-pressed="false">Q1</button>
++    <button type="button" aria-pressed="false">Q2</button>
++    <button type="button" aria-pressed="false">Q3</button>
++    <button type="button" aria-pressed="false">Q4</button>
++    <button type="button" aria-pressed="false">Dec</button>
++  </div>
++  <table>
++    <thead><tr><th scope="col">Branch</th><th scope="col" class="number">Loans</th><th scope="col" class="number">Share, %</th></tr></thead>
++    <tbody>
++      <tr><th scope="row">Central</th><td class="number">46,800</td><td class="number">47.4</td></tr>
++      <tr><th scope="row">Riverside</th><td class="number">24,100</td><td class="number">24.4</td></tr>
++      <tr><th scope="row">Hillside</th><td class="number">18,700</td><td class="number">18.9</td></tr>
++      <tr><th scope="row">Harbour</th><td class="number">9,200</td><td class="number">9.3</td></tr>
++    </tbody>
++    <tfoot><tr><th scope="row">Total</th><td class="number">98,800</td><td class="number">100.0</td></tr></tfoot>
++  </table>
++  <p class="note">Printed books; renewals are not counted.</p>
++</main>
++<script>
++  const group = document.querySelector(".segments");
++  group.addEventListener("click", (event) => {
++    const chosen = event.target.closest("button");
++    if (!chosen) return;
++    for (const button of group.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button === chosen));
++  });
++</script>
++</html>
++```
++
++The script only moves the mark; in a product the same press filters the rows and the total, and says so when none are left.
+diff --git a/skills/large-research/SKILL.md b/skills/large-research/SKILL.md
+index f0ed9dd..2f312ef 100644
+--- a/skills/large-research/SKILL.md
++++ b/skills/large-research/SKILL.md
+@@ -8,39 +8,53 @@ description: Split a broad investigation into independent delegated questions an
+ Use this procedure when its description matches the current task.
+ Keep the user's requested scope as the boundary of the work.
+ 
++Every line you note carries one of three marks, from the first step to the report:
++
++- **read**: you or a helper opened the source itself and the line quotes or measures it. Give the address or path and the place in it.
++- **summary**: it comes from a search result, a snippet or somebody's retelling. It says where to look; it proves nothing yet.
++- **inferred**: your own conclusion. Name the lines it rests on.
++
++A number, a limit, a date or the wording of a rule counts only as **read**. Until then it stays a **summary**, however many results repeat it.
++
+ ## Frame the question
+ 
+ Define the decision that the investigation must support.
+ Separate observed facts from assumptions.
+-Keep notes concise and connect each claim to its evidence.
++Write down what would change the decision, and the cases at its edge: the value exactly on a threshold, the exception, the old version, the state nobody names.
+ Stop this step when its stated outcome can be checked.
+ 
+ ## Divide the research
+ 
+ Separate questions by evidence source or independently testable claim.
+-Separate observed facts from assumptions.
+-Keep notes concise and connect each claim to its evidence.
++Give each question a budget before it starts: how many searches and how many sources opened. Six searches for one question is a usual size; a question that needs more is two questions.
+ Stop this step when its stated outcome can be checked.
+ 
+ ## Delegate carefully
+ 
+-Give each task a bounded question, allowed files, and a required evidence format.
+-Separate observed facts from assumptions.
+-Keep notes concise and connect each claim to its evidence.
++Give each task a bounded question, allowed files, its budget and a required evidence format.
++The format asks for the three marks, for the exact words of what was read, and for what could not be opened and why.
++A helper that cannot reach a source says so. It does not fill the gap from a summary.
++Cancel a helper that is stuck and go on with what the others returned; note the question as open.
+ Stop this step when its stated outcome can be checked.
+ 
+ ## Combine evidence
+ 
+ Compare findings for contradictions and resolve them using primary sources.
+-Separate observed facts from assumptions.
++Where a source that was read and a summary disagree, the source wins and the summary is dropped.
++Go through the edge cases of the first step. Each has an answer that was read, or stands under unresolved.
+ Keep notes concise and connect each claim to its evidence.
+ Stop this step when its stated outcome can be checked.
+ 
+ ## Close the investigation
+ 
+-Return a supported conclusion with sources and unresolved questions.
+-Separate observed facts from assumptions.
+-Keep notes concise and connect each claim to its evidence.
++Return a supported conclusion with sources and unresolved questions, in this order:
++
++1. Two sentences: the answer, and how far the evidence carries it.
++2. The findings, each with its mark and its source.
++3. Edge cases and what holds there.
++4. **Unresolved**: what stayed a summary, what no source settled, what was out of reach, and who or what could settle it.
++5. The budget that was spent: searches and sources for each question.
++
+ Stop this step when its stated outcome can be checked.
+ 
+ ## Finish
+diff --git a/skills/visual-qa/SKILL.md b/skills/visual-qa/SKILL.md
+index be0d1b1..f2e1855 100644
+--- a/skills/visual-qa/SKILL.md
++++ b/skills/visual-qa/SKILL.md
+@@ -38,6 +38,7 @@ If there is a model to follow (mock-up, the old state, another site), collect it
+ - `--flow name=held|failed|dropped|twice:<part of the address>[ on <selector>]` shows the page while an answer is missing, after a refusal, after a lost connection, and when the control is pressed twice. **Needed when the change touches a request, stored state or steps**: `references/behaviour.md` says which cases, and how to do the two that this tool cannot (switch, come back).
+ - `problems` in its answer names script errors, bad status codes, pages that scroll sideways and requests sent twice. Each one needs an explanation. `scrolling` names what really scrolls, for point A12.
+ - Add the narrowest place a changed part can stand in, and the longest Korean text it may get.
++- A scene whose layers move with scrolling: `node DIR/scripts/scroll.mjs <address or file.html> --widths 390,720 --out <folder>`. It goes down and back in steps and once with less motion asked for. Each of its `defects` is a FAIL: a layer that does not return to its place, layers without different speeds, a bare edge, sideways scrolling, motion under reduced motion, weak contrast at a stop. That contrast is a sample of the stops, not a verdict on the page, and a `textsNotSampled` above 0 means visible text that could not be told from its ground at all: find it in the pictures of the stops; `<frontend>/references/parallax.md` says how such a scene is built.
+ - Pictures for people (chat, report): `--scale 2`.
+ 
+ **Terminal.** `node DIR/scripts/terminal.mjs --out <folder> --cols 80 --rows 24 --wait "Menu" --input "{ArrowDown}" --input "{Enter}" -- <command>`
+diff --git a/skills/visual-qa/scripts/scroll.mjs b/skills/visual-qa/scripts/scroll.mjs
+new file mode 100644
+index 0000000..3fb0f15
+--- /dev/null
++++ b/skills/visual-qa/scripts/scroll.mjs
+@@ -0,0 +1,230 @@
++#!/usr/bin/env node
++// Checks a scene whose layers move with scrolling (parallax), in a real browser:
++// the same place of the page gives the same picture going down and coming back, the layers move at different speeds,
++// the hindmost one and those marked data-scroll-cover fill the stage at every stop, nothing scrolls sideways, nothing
++// moves for people who asked for less motion, and the text that is visible at each stop is told from the pixels behind it.
++//   node scroll.mjs <address or file.html> [--widths 390,720] [--stops 0,0.25,0.5,0.75,1] [--out <folder>]
++// The page marks its stage with data-scroll-stage and each moving layer in it with data-scroll-layer.
++// The contrast is a sample: the texts at these stops and widths, in the light theme. It is no audit of the whole page;
++// textsNotSampled counts visible texts whose letters could not be told from their ground at all.
++// Exit code 0: no defects. 1: defects. 2: called wrongly, or the page has no stage.
++import { existsSync, mkdirSync, writeFileSync } from "node:fs";
++import { join, resolve } from "node:path";
++import { fileURLToPath, pathToFileURL } from "node:url";
++import { launch } from "./browser.mjs";
++import { ratio } from "./measure/contrast.mjs";
++import { readPng } from "./visual-qa.mjs";
++
++const usage = "usage: scroll.mjs <address or file.html> [--widths 390,720] [--stops 0,0.25,0.5,0.75,1] [--out <folder>]";
++const HEIGHTS = { 390: 844, 720: 900 };
++/** Half a pixel: below it two positions are the same to the eye and to rounding. */
++const SAME = 0.5;
++const HIDE = "*,*::before,*::after{-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration-color:transparent!important}svg text,svg text *{fill:transparent!important}";
++
++export function options(argv) {
++	const found = { widths: [390, 720], stops: [0, 0.25, 0.5, 0.75, 1] };
++	for (let index = 0; index < argv.length; index++) {
++		const [arg, value] = [argv[index], argv[index + 1]];
++		if (!arg.startsWith("--")) {
++			if (found.address) throw new Error(usage);
++			found.address = /^(https?|file|data):/.test(arg) ? arg : existsSync(arg) ? pathToFileURL(resolve(arg)).href : undefined;
++			if (!found.address) throw new Error(`${arg}: no such file, and no address`);
++			continue;
++		}
++		if (value === undefined) throw new Error(usage);
++		if (arg === "--widths") found.widths = value.split(",").map(Number);
++		else if (arg === "--stops") found.stops = value.split(",").map(Number);
++		else if (arg === "--out") found.out = value;
++		else throw new Error(`${arg}: not understood\n${usage}`);
++		index++;
++	}
++	if (!found.address) throw new Error(usage);
++	if (found.widths.some((width) => !Number.isInteger(width) || width < 200 || width > 4000)) throw new Error("--widths takes whole numbers from 200 to 4000");
++	if (found.stops.length < 2 || found.stops.some((stop) => !(stop >= 0 && stop <= 1))) throw new Error("--stops takes at least two numbers from 0 to 1");
++	found.stops = [...new Set(found.stops)].toSorted((one, other) => one - other);
++	return found;
++}
++
++/** Runs in the page: goes to a share of the scrolling way, lets the page draw, and reads where everything is. */
++async function stopAt(share) {
++	const way = Math.max(0, document.documentElement.scrollHeight - innerHeight);
++	scrollTo({ top: Math.round(way * share), left: 0, behavior: "instant" });
++	await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
++	await new Promise((settled) => setTimeout(settled, 60));
++	const box = (element) => {
++		const { left, top, right, bottom } = element.getBoundingClientRect();
++		return { left, top, right, bottom };
++	};
++	const stage = document.querySelector("[data-scroll-stage]");
++	return {
++		way,
++		wide: document.documentElement.scrollWidth,
++		stage: stage ? box(stage) : null,
++		layers: [...document.querySelectorAll("[data-scroll-stage] [data-scroll-layer]")].map((layer, index) => ({ name: layer.dataset.scrollLayer || layer.id || `layer ${index + 1}`, cover: index === 0 || layer.hasAttribute("data-scroll-cover"), ...box(layer) })),
++	};
++}
++
++/** Runs in the page: the texts that can be seen now, with their ink. */
++function visibleTexts() {
++	const texts = [];
++	const brush = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
++	// Computed colors come as rgb(), oklch(), color(srgb ...); painting one pixel turns each of them into red, green, blue, alpha.
++	const inkOf = (color) => {
++		brush.clearRect(0, 0, 1, 1);
++		brush.fillStyle = "rgba(0, 0, 0, 0)";
++		brush.fillStyle = color;
++		brush.fillRect(0, 0, 1, 1);
++		return [...brush.getImageData(0, 0, 1, 1).data];
++	};
++	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
++	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++		const holder = node.parentElement;
++		const words = node.nodeValue.trim();
++		if (!words || !holder || holder.closest("script, style, [aria-hidden='true'], [data-measure-ok~='contrast']")) continue;
++		const style = getComputedStyle(holder);
++		const range = document.createRange();
++		range.selectNodeContents(node);
++		const box = range.getBoundingClientRect();
++		if (style.visibility === "hidden" || box.width < 2 || box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) continue;
++		texts.push({ words: words.slice(0, 40), ink: inkOf(style.color).slice(0, 3), alpha: inkOf(style.color)[3] / 255, size: parseFloat(style.fontSize), weight: Number(style.fontWeight) || 400, left: box.left, top: box.top, right: box.right, bottom: box.bottom });
++	}
++	return texts;
++}
++
++/** The contrast that four fifths of a text's letters reach at least, against the pixels drawn behind them. */
++export function sampleContrast(text, shown, bare) {
++	const ratios = [];
++	const [left, right] = [Math.max(0, Math.floor(text.left)), Math.min(bare.width, Math.ceil(text.right))];
++	const [top, bottom] = [Math.max(0, Math.floor(text.top)), Math.min(bare.height, Math.ceil(text.bottom))];
++	for (let y = top; y < bottom; y++)
++		for (let x = left; x < right; x++) {
++			const at = (y * bare.width + x) * 4;
++			const differs = Math.abs(shown.rgba[at] - bare.rgba[at]) + Math.abs(shown.rgba[at + 1] - bare.rgba[at + 1]) + Math.abs(shown.rgba[at + 2] - bare.rgba[at + 2]);
++			if (differs < 6) continue;
++			const ground = [bare.rgba[at], bare.rgba[at + 1], bare.rgba[at + 2]];
++			ratios.push(ratio(ground.map((value, index) => value + (text.ink[index] - value) * text.alpha), ground));
++		}
++	if (ratios.length < 8) return undefined;
++	return ratios.toSorted((one, other) => one - other)[Math.floor(ratios.length / 5)];
++}
++
++async function walk(browser, address, width, stops, { reduced, out }) {
++	const context = await browser.newContext({ viewport: { width, height: HEIGHTS[width] ?? 900 }, colorScheme: "light", reducedMotion: reduced ? "reduce" : "no-preference" });
++	try {
++		const page = await context.newPage();
++		await page.goto(address, { waitUntil: "load" });
++		await page.evaluate(() => document.fonts.ready.then(() => undefined));
++		const down = [];
++		const weak = [];
++		let [sampled, unsampled] = [0, 0];
++		for (const stop of stops) {
++			down.push(await page.evaluate(stopAt, stop));
++			if (reduced) continue;
++			const shoot = async () => readPng(await page.screenshot({ scale: "css", animations: "disabled" }));
++			if (out) await page.screenshot({ path: join(out, `${width}-${String(stop).replace(".", "_")}.png`) });
++			const texts = await page.evaluate(visibleTexts);
++			const shown = await shoot();
++			const cover = await page.addStyleTag({ content: HIDE });
++			const bare = await shoot();
++			await cover.evaluate((style) => style.remove());
++			for (const text of texts) {
++				const reached = sampleContrast(text, shown, bare);
++				if (reached === undefined) {
++					unsampled++;
++					continue;
++				}
++				sampled++;
++				const least = text.size >= 24 || (text.size >= 18.66 && text.weight >= 700) ? 3 : 4.5;
++				if (reached < least) weak.push({ stop, words: text.words, reached: Math.round(reached * 100) / 100, least });
++			}
++		}
++		const back = [];
++		for (const stop of stops.toReversed()) back.unshift(await page.evaluate(stopAt, stop));
++		const jumpTo = stops[Math.floor(stops.length / 2)];
++		await page.evaluate(stopAt, stops[0]);
++		const jump = { stop: jumpTo, at: stops.indexOf(jumpTo), seen: await page.evaluate(stopAt, jumpTo) };
++		return { down, back, jump, weak, sampled, unsampled };
++	} finally {
++		await context.close();
++	}
++}
++
++/** What is wrong at one width, from the positions going down, coming back and with less motion. */
++export function judge(width, stops, moving, still) {
++	const defects = [];
++	const say = (kind, text) => defects.push({ kind, width, text });
++	const first = moving.down[0];
++	if (!first.stage || first.layers.length < 2) {
++		say("no scene", "the page needs one element with data-scroll-stage and at least two with data-scroll-layer inside it");
++		return defects;
++	}
++	if (first.way < 1) say("no way", "the page does not scroll, so nothing can be checked");
++	if ([...moving.down, ...moving.back, ...still.down, ...(moving.jump ? [moving.jump.seen] : [])].some((seen) => !seen.stage || seen.layers.length !== first.layers.length)) {
++		say("no scene", "the stage or the number of its layers changes while scrolling or with less motion; the same layers have to be there throughout");
++		return defects;
++	}
++	// A sticky stage moves with the page once its stretch is over; what counts is where a layer is within its stage.
++	const gone = (layer) => layer.right - layer.left === 0 && layer.bottom - layer.top === 0;
++	const within = (seen, index) => ({ left: seen.layers[index].left - seen.stage.left, top: seen.layers[index].top - seen.stage.top });
++	const far = (one, other) => Math.max(Math.abs(one.left - other.left), Math.abs(one.top - other.top));
++	const travels = first.layers.map((_, index) => Math.round(far(within(first, index), within(moving.down.at(-1), index)) * 10) / 10);
++	if (new Set(travels).size < 2) say("no depth", `all layers travel ${travels[0]}px; depth comes from different speeds`);
++	for (const [at, stop] of stops.entries()) {
++		const [here, again, calm] = [moving.down[at], moving.back[at], still.down[at]];
++		if (here.wide > width) say("sideways", `at ${stop} the page is ${here.wide} wide and scrolls sideways`);
++		for (const [index, layer] of here.layers.entries()) {
++			const off = far(within(here, index), within(again, index));
++			if (off > SAME) say("not reversible", `"${layer.name}" at ${stop}: ${Math.round(off * 100) / 100}px away from where it was on the way down. Compute the position from the scroll position alone, never by adding steps`);
++			const stage = here.stage;
++			if (layer.cover && (layer.left > stage.left + SAME || layer.top > stage.top + SAME || layer.right < stage.right - SAME || layer.bottom < stage.bottom - SAME)) say("uncovered", `"${layer.name}" at ${stop} leaves the stage bare at an edge; make the layer larger than the stage by its travel`);
++			const hidden = still.down.every((seen) => gone(seen.layers[index]));
++			const moved = hidden ? 0 : far(within(calm, index), within(still.down[0], index));
++			if (moved > SAME) say("reduced motion", `"${layer.name}" at ${stop} still moves ${Math.round(moved * 100) / 100}px for people who asked for less motion; it has to stand still`);
++		}
++	}
++	if (moving.jump)
++		for (const [index, layer] of first.layers.entries()) {
++			const off = far(within(moving.jump.seen, index), within(moving.down[moving.jump.at], index));
++			if (off > SAME) say("not reversible", `"${layer.name}" after a jump to ${moving.jump.stop}: ${Math.round(off * 100) / 100}px away from where scrolling there step by step put it`);
++		}
++	for (const { stop, words, reached, least } of moving.weak) say("contrast sample", `"${words}" at ${stop}: ${reached} to 1 against the pixels behind it, below ${least}. Give the text a ground of its own or move it off the scene`);
++	return defects;
++}
++
++async function main() {
++	let chosen;
++	try {
++		chosen = options(process.argv.slice(2));
++	} catch (error) {
++		console.error(error.message);
++		process.exitCode = 2;
++		return;
++	}
++	const out = chosen.out ? resolve(chosen.out) : undefined;
++	if (out) mkdirSync(out, { recursive: true });
++	const browser = await launch();
++	try {
++		const defects = [];
++		const views = [];
++		for (const width of chosen.widths) {
++			const moving = await walk(browser, chosen.address, width, chosen.stops, { reduced: false, out });
++			const still = await walk(browser, chosen.address, width, chosen.stops, { reduced: true });
++			const found = judge(width, chosen.stops, moving, still);
++			defects.push(...found);
++			if (found.some((defect) => defect.kind === "no scene")) continue;
++			views.push({ width, height: HEIGHTS[width] ?? 900, way: moving.down[0].way, layers: moving.down[0].layers.map((layer, index) => ({ name: layer.name, travel: Math.round(Math.abs(layer.top - moving.down[0].stage.top - (moving.down.at(-1).layers[index].top - moving.down.at(-1).stage.top)) * 10) / 10 })), textsSampled: moving.sampled, textsNotSampled: moving.unsampled });
++		}
++		const report = { stops: chosen.stops, views, defects, note: "The contrast is a sample of the texts visible at these stops and widths in the light theme, not a statement about the whole page." };
++		if (out) writeFileSync(join(out, "scroll.json"), JSON.stringify(report, null, 2));
++		console.log(JSON.stringify(report, null, 2));
++		process.exitCode = defects.some((defect) => defect.kind === "no scene") ? 2 : defects.length > 0 ? 1 : 0;
++	} finally {
++		await browser.close();
++	}
++}
++
++if (process.argv[1] === fileURLToPath(import.meta.url))
++	main().catch((error) => {
++		console.error(error.message);
++		process.exitCode = 2;
++	});
+diff --git a/skills/visualize/SKILL.md b/skills/visualize/SKILL.md
+index 97611f5..9a0ceab 100644
+--- a/skills/visualize/SKILL.md
++++ b/skills/visualize/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: visualize
+-description: "Makes one offline HTML page (chart, table, diagram, dashboard) to go with a reply, checked in both themes. Use before html_render, or when a page says it faster than prose."
++description: "Makes one offline HTML page (chart, table, diagram, dashboard) for a reply, checked in both themes, or a still PNG for a document. Use before html_render, or when a page says it faster than prose."
+ ---
+ 
+ # Visualize
+@@ -12,6 +12,11 @@ designed in general is the `frontend` skill's subject, so load that skill for it
+ `DIR` means the folder of this file, as an absolute path. Everything of one page (the HTML, its query, the pictures) goes
+ into `.numaru/visualize/<slug>/`.
+ 
++**Is it for a document, a paper or a deck instead of a reply?** Then it is a still figure: a canvas of fixed size, fixed
++colors, a PNG made on this computer by `node DIR/scripts/figure.mjs`, and a second, reduced drawing where it must also fit
++a phone. Read [references/figure.md](references/figure.md) and follow that; of the steps below only the first (numbers)
++holds there. Everything else in this file is about the page in a reply and stays as it is.
++
+ ## Five steps
+ 
+ Nothing reaches the reader that you did not see in a picture first.
+diff --git a/skills/visualize/references/figure.md b/skills/visualize/references/figure.md
+new file mode 100644
+index 0000000..4a7a79a
+--- /dev/null
++++ b/skills/visualize/references/figure.md
+@@ -0,0 +1,90 @@
++# A still figure for a document or a deck
++
++A page in a reply follows the reader's theme and width. A figure in a report, a paper or on a slide does neither: it is a
++picture of fixed size that somebody places, prints and projects. This text is for that second case only. The page for a
++reply stays as `SKILL.md` describes it, and the two are never mixed: no fixed canvas in a reply, no theme tokens in a figure.
++
++## When, and how many
++
++- A figure earns its place when it shows a comparison, a course over time, a structure or a route that the text beside it
++  would need a paragraph for. A single number, a list or a decoration is no figure.
++- Count before drawing. A short answer has none. A report of a few pages has at most two; a long one a handful, each
++  referred to from the text by its number. Two figures that show the same thing are one too many.
++- One statement per figure. Its title says that statement, as in a page for a reply.
++
++## The canvas
++
++- One file, HTML or SVG, with everything inside it. Default `960x640`, drawn at twice that in pixels. For a slide take the
++  ratio of the deck (`1280x720`), for a column of a paper its width.
++- **Fixed colors are right here**, since paper and projector have no theme: a white ground, near-black text, grays for axes
++  and what recedes, and one accent for what the statement is about. A second accent only for a second series.
++- Values stand at their marks. A legend is needed only when direct labels do not fit; a grid only when a value is read off it.
++- No shadow, gradient, frame or rounded panel around the drawing, and no interaction: hovering and animations do not
++  reach a PNG. Draw in markup, so that the picture does not depend on when a script ran.
++- The numbers come from a saved query, exactly as in step 1 of `SKILL.md`. The source and the day of the data stand in
++  small type at the lower edge of the figure itself, because a picture travels without its document.
++
++## The narrow figure
++
++A figure that also goes into a phone layout or a narrow column gets a second drawing from the same file, not a shrunken
++copy. Under a media query (`@media (max-width: 480px)`) it keeps the title, the values that carry the statement and the
++source, and drops the rest: secondary labels, grid lines, notes, the legend where direct labels do. Marks may stack or
++turn sideways. Text is never set below 12 px there.
++
++## Draw and check
++
++`DIR` is the folder of this skill.
++
++```bash
++node DIR/scripts/figure.mjs <figure.html> --out <figure.png> --size 960x640 --scale 2 --narrow 390x520
++```
++
++It draws the file on this computer with every request refused, writes `<figure>.png`, `<figure>-narrow.png` and the report as `<figure>.json`, and
++names under `problems`: requests, script errors, a drawing larger than its canvas, text that reaches beyond it, text
++below 11 px (12 px on the narrow canvas), an empty drawing. `look` is a hint for your eyes. Repair until `problems` is
++empty, then `read` both pictures: nothing else tells whether the statement is visible at a glance.
++
++The checks of a reply page do not apply: `preview.mjs` would report every fixed color and the fixed width, and it would
++be right for a reply. When it matters that a chart is exact to a tenth, build the marks with the `data-` names of
++[page.md](page.md) in a page first, let `preview.mjs` measure them there, and carry the measured geometry over.
++
++## A start
++
++```html
++<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<title>Loans by branch, 2026</title>
++<style>
++  html, body { margin: 0; background: #ffffff; color: #1a1a1a; font: 15px/1.4 system-ui, sans-serif; }
++  figure { box-sizing: border-box; width: 100vw; height: 100vh; margin: 0; padding: 32px 40px; display: grid; grid-template-rows: auto 1fr auto; gap: 20px; }
++  h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 650; }
++  .rows { display: grid; align-content: center; gap: 14px; }
++  .row { display: grid; grid-template-columns: 9em 1fr; align-items: center; gap: 12px; }
++  .track { display: flex; align-items: center; gap: 8px; }
++  .bar { height: 26px; background: #9aa3ad; }
++  .row.key .bar { background: #0b6bcb; }
++  .row.key { font-weight: 650; }
++  .value { font-variant-numeric: tabular-nums; }
++  .note { color: #5a6470; font-size: 13px; }
++  small { color: #5a6470; font-size: 12px; }
++  @media (max-width: 480px) {
++    figure { padding: 20px 16px; gap: 14px; }
++    h1 { font-size: 19px; }
++    .row { grid-template-columns: 1fr; gap: 2px; }
++    .note, .row.minor { display: none; }
++  }
++</style>
++<figure>
++  <h1>The central branch lends more than the next two together</h1>
++  <div class="rows">
++    <div class="row key"><span>Central</span><span class="track"><span class="bar" style="width: 78%"></span><span class="value">46,800</span></span></div>
++    <div class="row"><span>Riverside</span><span class="track"><span class="bar" style="width: 40%"></span><span class="value">24,100</span></span></div>
++    <div class="row"><span>Hillside</span><span class="track"><span class="bar" style="width: 31%"></span><span class="value">18,700</span></span></div>
++    <div class="row minor"><span>Harbour</span><span class="track"><span class="bar" style="width: 15%"></span><span class="value">9,200</span></span></div>
++    <p class="note">Loans of printed books; renewals are not counted.</p>
++  </div>
++  <small>Source: lending system export, 31 December 2026</small>
++</figure>
++</html>
++```
+diff --git a/skills/visualize/scripts/figure.mjs b/skills/visualize/scripts/figure.mjs
+new file mode 100644
+index 0000000..5d3a209
+--- /dev/null
++++ b/skills/visualize/scripts/figure.mjs
+@@ -0,0 +1,135 @@
++#!/usr/bin/env node
++// Draws a figure for a document or a deck: one HTML or SVG file, a canvas of fixed size, a PNG on this computer.
++// Nothing is fetched; every request besides the file itself is refused and named.
++//   node figure.mjs <figure.html|figure.svg> [--out <file.png>] [--size 960x640] [--scale 2] [--narrow 390x520]
++// --narrow draws the same file a second time on a small canvas, for a phone or a narrow column. The file decides with a
++// media query what stays there; the script only says when the result cannot be read.
++// Exit 0 when nothing is wrong, 1 with problems, 2 on a wrong call.
++import { existsSync, mkdirSync, writeFileSync } from "node:fs";
++import { dirname, resolve } from "node:path";
++import { fileURLToPath, pathToFileURL } from "node:url";
++import { launch } from "../../visual-qa/scripts/browser.mjs";
++
++const usage = "usage: figure.mjs <figure.html|figure.svg> [--out <file.png>] [--size 960x640] [--scale 2] [--narrow 390x520]";
++/** Letters below this many pixels of the canvas are lost once the picture sits in a page or on a slide. */
++export const SMALLEST = { wide: 11, narrow: 12 };
++
++function size(value) {
++	const found = /^(\d+)x(\d+)$/.exec(value ?? "");
++	const [width, height] = found ? [Number(found[1]), Number(found[2])] : [0, 0];
++	if (width < 200 || width > 4000 || height < 100 || height > 4000) throw new Error(`${value}: a size is <width>x<height>, 200x100 to 4000x4000`);
++	return { width, height };
++}
++
++export function options(argv) {
++	const found = { size: size("960x640"), scale: 2 };
++	for (let index = 0; index < argv.length; index++) {
++		const [arg, value] = [argv[index], argv[index + 1]];
++		if (!arg.startsWith("--")) {
++			if (found.file) throw new Error(usage);
++			found.file = arg;
++			continue;
++		}
++		if (value === undefined) throw new Error(usage);
++		if (arg === "--out") found.out = value;
++		else if (arg === "--size") found.size = size(value);
++		else if (arg === "--narrow") found.narrow = size(value);
++		else if (arg === "--scale") found.scale = Number(value);
++		else throw new Error(`${arg}: not understood\n${usage}`);
++		index++;
++	}
++	if (!found.file) throw new Error(usage);
++	if (!/\.(html?|svg)$/i.test(found.file) || !existsSync(found.file)) throw new Error(`${found.file}: no HTML or SVG file`);
++	if (![1, 2, 3].includes(found.scale)) throw new Error("--scale takes 1, 2 or 3");
++	if (found.out && !/\.png$/i.test(found.out)) throw new Error(`${found.out}: --out names a .png file`);
++	return found;
++}
++
++/** Runs in the page: how far the drawing reaches, and each text with the size it has on the canvas. */
++function readFigure() {
++	const root = document.documentElement;
++	const texts = [];
++	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++		const holder = node.parentElement;
++		const words = node.nodeValue.trim();
++		if (!words || !holder || holder.closest("script, style, title, desc, defs")) continue;
++		const style = getComputedStyle(holder);
++		const range = document.createRange();
++		range.selectNodeContents(node);
++		const box = range.getBoundingClientRect();
++		if (style.visibility === "hidden" || box.width === 0 || box.height === 0) continue;
++		// The stretch of an SVG's viewBox changes the size of its letters; the matrix to the screen knows by how much.
++		const matrix = holder instanceof SVGGraphicsElement ? holder.getScreenCTM() : null;
++		const stretch = matrix ? Math.hypot(matrix.b, matrix.d) : 1;
++		texts.push({ words: words.slice(0, 40), px: Math.round(parseFloat(style.fontSize) * stretch * 10) / 10, left: box.left, top: box.top, right: box.right, bottom: box.bottom });
++	}
++	return { wide: Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0), high: Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0), texts };
++}
++
++async function draw(browser, file, { width, height }, scale, out, kind) {
++	const problems = [];
++	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: "light", reducedMotion: "reduce" });
++	try {
++		const address = pathToFileURL(file).href;
++		await context.route("**/*", (route) => {
++			const asked = route.request().url();
++			if (asked === address || asked.startsWith("data:") || asked.startsWith("blob:")) return route.continue();
++			problems.push({ kind: "network", text: `${asked.slice(0, 120)}: refused; put it into the file as text or a data: address` });
++			return route.abort("blockedbyclient");
++		});
++		const page = await context.newPage();
++		page.on("console", (message) => message.type() === "error" && !message.text().includes("ERR_BLOCKED_BY_CLIENT") && problems.push({ kind: "console", text: message.text().slice(0, 300) }));
++		page.on("pageerror", (error) => problems.push({ kind: "console", text: String(error.message).slice(0, 300) }));
++		await page.goto(address, { waitUntil: "load" });
++		await page.evaluate(() => document.fonts.ready.then(() => undefined));
++		await page.waitForTimeout(150);
++		const seen = await page.evaluate(readFigure);
++		const label = `${kind} ${width}x${height}`;
++		if (seen.wide > width || seen.high > height) problems.push({ kind: "canvas", text: `${label}: the drawing is ${seen.wide}x${seen.high}; what lies outside the canvas is cut` });
++		for (const text of seen.texts) {
++			if (text.right > width + 0.5 || text.bottom > height + 0.5 || text.left < -0.5 || text.top < -0.5) problems.push({ kind: "cut", text: `${label}: "${text.words}" reaches beyond the canvas` });
++			else if (text.px < SMALLEST[kind]) problems.push({ kind: "small", text: `${label}: "${text.words}" is ${text.px}px; below ${SMALLEST[kind]}px it cannot be read. ${kind === "narrow" ? "Leave it out there or set it larger; do not shrink the wide figure" : "Set it larger or leave it out"}` });
++		}
++		if (seen.texts.length === 0 && (await page.evaluate(() => document.querySelectorAll("svg *, canvas, img, table").length)) === 0) problems.push({ kind: "empty", text: `${label}: nothing is drawn` });
++		mkdirSync(dirname(out), { recursive: true });
++		await page.screenshot({ path: out, clip: { x: 0, y: 0, width, height }, animations: "disabled" });
++		return { picture: { file: out, kind, width, height, pixels: `${width * scale}x${height * scale}`, texts: seen.texts.length }, problems };
++	} finally {
++		await context.close();
++	}
++}
++
++async function main() {
++	let chosen;
++	try {
++		chosen = options(process.argv.slice(2));
++	} catch (error) {
++		console.error(error.message);
++		process.exitCode = 2;
++		return;
++	}
++	const file = resolve(chosen.file);
++	const out = resolve(chosen.out ?? file.replace(/\.(html?|svg)$/i, ".png"));
++	const browser = await launch();
++	try {
++		const views = [await draw(browser, file, chosen.size, chosen.scale, out, "wide")];
++		if (chosen.narrow) views.push(await draw(browser, file, chosen.narrow, chosen.scale, out.replace(/\.png$/i, "") + "-narrow.png", "narrow"));
++		const pictures = views.map((view) => view.picture);
++		const problems = views.flatMap((view) => view.problems);
++		// A narrow figure that says as much as the wide one was not reduced to what matters; that is for the eyes, not a fault.
++		const look = chosen.narrow && pictures[1].texts >= pictures[0].texts && pictures[0].texts > 6 ? [`the narrow figure keeps all ${pictures[0].texts} texts of the wide one; keep the title, the values that carry the finding and the source`] : [];
++		const report = { pictures, problems, look };
++		writeFileSync(out.replace(/\.png$/i, "") + ".json", JSON.stringify(report, null, 2));
++		console.log(JSON.stringify(report, null, 2));
++		process.exitCode = problems.length > 0 ? 1 : 0;
++	} finally {
++		await browser.close();
++	}
++}
++
++if (process.argv[1] === fileURLToPath(import.meta.url))
++	main().catch((error) => {
++		console.error(error.message);
++		process.exitCode = 2;
++	});
+diff --git a/test/skills/figures-scenes.test.ts b/test/skills/figures-scenes.test.ts
+new file mode 100644
+index 0000000..6fad4f1
+--- /dev/null
++++ b/test/skills/figures-scenes.test.ts
+@@ -0,0 +1,209 @@
++import { afterEach, beforeEach, expect, test } from "bun:test";
++import { spawnSync } from "node:child_process";
++import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { fileURLToPath } from "node:url";
++import { browserExecutable } from "../browser/support.ts";
++// @ts-expect-error the picture tools are plain JavaScript without type declarations
++import { launch } from "../../skills/visual-qa/scripts/browser.mjs";
++// @ts-expect-error the picture tools are plain JavaScript without type declarations
++import { judge } from "../../skills/visual-qa/scripts/scroll.mjs";
++
++process.env.NUMARU_BROWSER ??= browserExecutable();
++
++const skills = fileURLToPath(new URL("../../skills/", import.meta.url));
++const text = (path: string) => readFileSync(join(skills, path), "utf8");
++const start = (path: string) => /```html\n([\s\S]*?)```/.exec(text(path))![1]!;
++
++let dir: string;
++beforeEach(() => {
++  dir = realpathSync(mkdtempSync(join(tmpdir(), "numaru-figures-")));
++});
++afterEach(() => rmSync(dir, { recursive: true, force: true }));
++
++type Finding = { kind: string; text: string };
++type Picture = { file: string; kind: string; pixels: string; width: number; texts: number };
++type View = { width: number; textsSampled: number; textsNotSampled: number; layers: { travel: number }[] };
++type Report = { problems: Finding[]; defects: Finding[]; pictures: Picture[]; views: View[]; note: string };
++function run(script: string, ...args: string[]) {
++  const done = spawnSync("node", [join(skills, script), ...args], { encoding: "utf8", cwd: dir, timeout: 90_000 });
++  return { code: done.status, error: done.stderr, out: done.stdout, value: done.stdout.startsWith("{") ? (JSON.parse(done.stdout) as Report) : undefined };
++}
++function page(name: string, html: string) {
++  writeFileSync(join(dir, name), html);
++  return join(dir, name);
++}
++const kinds = (found: Finding[]) => [...new Set(found.map((item) => item.kind))].sort();
++
++test("the figure of the reference is drawn at its fixed size, and its narrow drawing keeps less", () => {
++  const { code, value } = run("visualize/scripts/figure.mjs", page("figure.html", start("visualize/references/figure.md")), "--narrow", "390x520");
++  expect(value!.problems).toEqual([]);
++  expect(code).toBe(0);
++  expect(value!.pictures.map((picture) => [picture.kind, picture.pixels])).toEqual([
++    ["wide", "1920x1280"],
++    ["narrow", "780x1040"],
++  ]);
++  for (const picture of value!.pictures) expect(readFileSync(picture.file).readUInt32BE(16)).toBe(picture.width * 2);
++  expect(value!.pictures[1]!.texts).toBeLessThan(value!.pictures[0]!.texts);
++  expect(existsSync(join(dir, "figure.json"))).toBe(true);
++}, 90_000);
++
++test("a figure that fetches, spills, or is only shrunk for the phone is named; an SVG's letters are measured as drawn", () => {
++  const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:15px sans-serif}.wide{width:1200px}</style>
++    <img src="https://cdn.example.com/logo.png" alt=""><p class="wide">A line that is wider than its canvas</p><p style="font-size:9px">fine print</p>`;
++  const spilled = run("visualize/scripts/figure.mjs", page("bad.html", html));
++  expect(spilled.code).toBe(1);
++  expect(kinds(spilled.value!.problems)).toEqual(["canvas", "network", "small"]);
++
++  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640"><rect width="960" height="640" fill="#fff"/><text x="40" y="80" font-size="24">Title</text><text x="40" y="140" font-size="14">a label</text></svg>`;
++  const wide = run("visualize/scripts/figure.mjs", page("figure.svg", svg));
++  expect([wide.code, wide.value!.problems]).toEqual([0, []]);
++  const shrunk = run("visualize/scripts/figure.mjs", page("figure.svg", svg), "--narrow", "390x260");
++  expect(shrunk.code).toBe(1);
++  expect(shrunk.value!.problems.map((problem) => problem.kind)).toEqual(["small", "small"]);
++  expect(shrunk.value!.problems[0]!.text).toContain("narrow 390x260");
++
++  const hidden = run("visualize/scripts/figure.mjs", page("hidden.html", `<!doctype html><meta charset="utf-8"><div aria-hidden="true" style="font:8px sans-serif">a label the picture still shows</div>`));
++  expect([hidden.code, kinds(hidden.value!.problems)]).toEqual([1, ["small"]]);
++
++  for (const args of [[], ["missing.html"], [join(dir, "figure.svg"), "--size", "10x10"], [join(dir, "figure.svg"), "--scale", "7"], [join(dir, "figure.svg"), "--out", join(dir, "figure.jpg")]]) expect(run("visualize/scripts/figure.mjs", ...args).code).toBe(2);
++}, 120_000);
++
++test("the visualize skill sends documents and decks to the figure and leaves the reply page as it was", () => {
++  const skill = text("visualize/SKILL.md");
++  expect(skill).toContain("references/figure.md");
++  expect(skill).toContain("DIR/scripts/figure.mjs");
++  for (const kept of ["--widths 720,390 --themes light,dark", "**The host's theme.**", "**Scripts optional.**"]) expect(skill).toContain(kept);
++});
++
++test("the tool screen of the reference passes the guard and the measurement, and its filters are 3 by 2 on a phone", async () => {
++  const file = page("tool.html", start("frontend/references/tool-screens.md"));
++  expect(run("frontend/scripts/draft-guard.mjs", file).code).toBe(0);
++  const measured = run("visual-qa/scripts/measure.mjs", file);
++  expect([measured.code, measured.value!.defects]).toEqual([0, []]);
++
++  const browser = await launch();
++  try {
++    for (const [width, columns, rows] of [
++      [390, 3, 2],
++      [320, 3, 2],
++      [1440, 6, 1],
++    ] as const) {
++      for (const colorScheme of ["light", "dark"] as const) {
++        const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme });
++        const view = await context.newPage();
++        await view.goto(`file://${file}`);
++        const seen: { lefts: number; tops: number; least: number; ground: string; wide: number } = await view.evaluate(() => {
++          const boxes = [...document.querySelectorAll(".segments button")].map((button) => button.getBoundingClientRect());
++          return { lefts: new Set(boxes.map((box) => Math.round(box.left))).size, tops: new Set(boxes.map((box) => Math.round(box.top))).size, least: Math.min(...boxes.flatMap((box) => [box.width, box.height])), ground: getComputedStyle(document.body).backgroundColor, wide: document.documentElement.scrollWidth };
++        });
++        expect([width, seen.lefts, seen.tops]).toEqual([width, columns, rows]);
++        expect(seen.least).toBeGreaterThanOrEqual(44);
++        expect(seen.wide).toBeLessThanOrEqual(width);
++        expect(seen.ground).toBe(colorScheme === "dark" ? "rgb(17, 20, 24)" : "rgb(255, 255, 255)");
++        await view.click(".segments button:nth-child(5)");
++        expect(await view.getAttribute(".segments button:nth-child(5)", "aria-pressed")).toBe("true");
++        expect(await view.getAttribute(".segments button:nth-child(1)", "aria-pressed")).toBe("false");
++        await context.close();
++      }
++    }
++  } finally {
++    await browser.close();
++  }
++}, 120_000);
++
++test("the scene of the reference comes back exactly, has three speeds, stands still on request and is free of the guard's findings", () => {
++  const file = page("scene.html", start("frontend/references/parallax.md"));
++  expect(run("frontend/scripts/draft-guard.mjs", file).code).toBe(0);
++  const { code, value } = run("visual-qa/scripts/scroll.mjs", file, "--out", join(dir, "stops"));
++  expect(value!.defects).toEqual([]);
++  expect(code).toBe(0);
++  expect(value!.views.map((view) => view.width)).toEqual([390, 720]);
++  for (const view of value!.views) {
++    const [far, mid, near] = view.layers.map((layer) => layer.travel) as [number, number, number];
++    expect(far).toBeGreaterThan(0);
++    expect(mid / far).toBeCloseTo(3, 1);
++    expect(near / far).toBeCloseTo(6, 1);
++    expect(view.textsSampled).toBeGreaterThan(0);
++    expect(view.textsNotSampled).toBe(0);
++  }
++  expect(existsSync(join(dir, "stops", "390-0_5.png"))).toBe(true);
++  expect(value!.note).toContain("sample");
++}, 120_000);
++
++test("a scene that adds up steps, ignores reduced motion, shows a bare edge, scrolls sideways or puts pale text on the picture is named", () => {
++  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
++      body{margin:0;background:#dfe9f3} .stage{position:fixed;inset:0;overflow:hidden} .layer{position:absolute;inset:0}
++      .far{background:#e8eef4} .near{background:linear-gradient(#e8eef4 60%,#c9d6e2 60%)} main{position:relative} section{height:100vh}
++      p{margin:0;padding:40vh 16px 0;color:#f4f6f8;font:16px sans-serif} .wide{width:900px;height:1px}
++    </style>
++    <div class="stage" data-scroll-stage><div class="layer far" data-scroll-layer="far"></div><div class="layer near" data-scroll-layer="near"></div></div>
++    <main><section><p>Pale words on the picture</p></section><section><div class="wide"></div></section><section></section></main>
++    <script>
++      let [last, far, near] = [0, 0, 0];
++      const layers = document.querySelectorAll("[data-scroll-layer]");
++      addEventListener("scroll", () => {
++        const step = scrollY - last; last = scrollY;
++        far = Math.max(-40, far - step * 0.05); near = Math.max(-90, near - step * 0.3);
++        layers[0].style.transform = "translateY(" + far + "px)"; layers[1].style.transform = "translateY(" + near + "px)";
++      });
++    </script>`;
++  const { code, value } = run("visual-qa/scripts/scroll.mjs", page("bad.html", html), "--widths", "390");
++  expect(code).toBe(1);
++  expect(kinds(value!.defects)).toEqual(["contrast sample", "not reversible", "reduced motion", "sideways", "uncovered"]);
++
++  const flat = html.replace("step * 0.3", "step * 0.05").replace("-90", "-40");
++  expect(kinds(run("visual-qa/scripts/scroll.mjs", page("flat.html", flat), "--widths", "390").value!.defects)).toContain("no depth");
++
++  const sticky = start("frontend/references/parallax.md").replace(".stage { position: fixed; inset: 0;", ".stage { position: sticky; inset-block-start: 0;").replace("main { position: relative; }", "main { position: relative; margin-block-start: -100lvh; } body::after { content: ''; display: block; block-size: 60lvh; }").replace("color: var(--quiet); }", "color: oklch(0.42 0.02 250); }");
++  expect(sticky).toContain("position: sticky");
++  const stuck = run("visual-qa/scripts/scroll.mjs", page("sticky.html", sticky), "--widths", "390");
++  expect([stuck.code, stuck.value!.defects, stuck.value!.views[0]!.textsNotSampled]).toEqual([0, [], 0]);
++
++  const none = run("visual-qa/scripts/scroll.mjs", page("none.html", "<!doctype html><p>no scene here</p>"), "--widths", "390");
++  expect([none.code, kinds(none.value!.defects)]).toEqual([2, ["no scene"]]);
++  const shrinking = html.replace("</script>", "addEventListener('scroll', () => scrollY > 100 && layers[1].remove());</script>");
++  const shrunk = run("visual-qa/scripts/scroll.mjs", page("shrinking.html", shrinking), "--widths", "390");
++  expect([shrunk.code, kinds(shrunk.value!.defects)]).toEqual([2, ["no scene"]]);
++  for (const args of [[], ["missing.html"], [join(dir, "bad.html"), "--stops", "0.5"], [join(dir, "bad.html"), "--widths", "9"]]) expect(run("visual-qa/scripts/scroll.mjs", ...args).code).toBe(2);
++}, 120_000);
++
++test("the verdict on a scene follows from the positions alone", () => {
++  const stage = { left: 0, top: 0, right: 390, bottom: 844 };
++  const at = (far: number, near: number, wide = 390) => ({ way: 1000, wide, stage, layers: [{ name: "far", cover: true, left: 0, top: far, right: 390, bottom: 944 + far }, { name: "near", cover: false, left: 0, top: near, right: 390, bottom: 1444 + near }] });
++  const good = { down: [at(0, 0), at(-100, -600)], back: [at(0, 0), at(-100, -600)], jump: { stop: 1, at: 1, seen: at(-100, -600) }, weak: [], sampled: 0 };
++  const still = { down: [at(0, 0), at(0, 0)], back: [at(0, 0), at(0, 0)], weak: [], sampled: 0 };
++  expect(judge(390, [0, 1], good, still)).toEqual([]);
++  expect(judge(390, [0, 1], { ...good, back: [at(0.4, 0), at(-100, -600)] }, still)).toEqual([]);
++  expect(kinds(judge(390, [0, 1], { ...good, back: [at(-3, 0), at(-100, -600)] }, still))).toEqual(["not reversible"]);
++  expect(kinds(judge(390, [0, 1], { ...good, down: [at(0, 0), at(-101, -600)], back: [at(0, 0), at(-101, -600)], jump: { stop: 1, at: 1, seen: at(-101, -600) } }, still))).toEqual(["uncovered"]);
++  expect(kinds(judge(390, [0, 1], good, { ...still, down: [at(0, 0), at(0, -12)] }))).toEqual(["reduced motion"]);
++  expect(kinds(judge(390, [0, 1], { ...good, down: [at(0, 0), at(-100, -600, 400)] }, still))).toEqual(["sideways"]);
++  expect(judge(390, [0, 1], { ...good, jump: { stop: 1, at: 1, seen: at(-100, -590) } }, still).map((defect: Finding) => defect.text)).toEqual([expect.stringContaining("after a jump to 1: 10px away")]);
++  const hiddenNear = (seen: ReturnType<typeof at>) => ({ ...seen, layers: [seen.layers[0]!, { ...seen.layers[1]!, left: 0, top: 0, right: 0, bottom: 0 }] });
++  expect(judge(390, [0, 1], good, { ...still, down: [hiddenNear(at(0, 0)), hiddenNear(at(0, 0))] })).toEqual([]);
++  expect(kinds(judge(390, [0, 1], good, { ...still, down: [hiddenNear(at(0, 0)), at(0, -40)] }))).toEqual(["reduced motion"]);
++  const scrolledAway = (seen: ReturnType<typeof at>) => ({ ...seen, stage: { ...stage, top: -300, bottom: 544 }, layers: seen.layers.map((layer) => ({ ...layer, top: layer.top - 300, bottom: layer.bottom - 300 })) });
++  expect(judge(390, [0, 1], { ...good, down: [at(0, 0), scrolledAway(at(-100, -600))], back: [at(0, 0), scrolledAway(at(-100, -600))], jump: { stop: 1, at: 1, seen: scrolledAway(at(-100, -600)) } }, { ...still, down: [at(0, 0), scrolledAway(at(0, 0))] })).toEqual([]);
++});
++
++test("frontend and visual-qa lead to the two new texts, and the scene stays optional and offline", () => {
++  const frontend = text("frontend/SKILL.md");
++  expect(frontend).toContain("`DIR/references/tool-screens.md`");
++  expect(frontend).toContain("`DIR/references/parallax.md`");
++  expect(text("visual-qa/SKILL.md")).toContain("DIR/scripts/scroll.mjs");
++  const scene = text("frontend/references/parallax.md");
++  expect(scene).toContain("Optional");
++  expect(scene).toContain("no image model, no key, no package");
++  expect(scene).not.toMatch(/https?:\/\//);
++  const tool = text("frontend/references/tool-screens.md");
++  for (const kept of ["3 by 2", "44", "both themes"]) expect(tool).toContain(kept);
++});
++
++test("large-research tells what was read from what was summarized or inferred, and closes with what stayed open", () => {
++  const skill = text("large-research/SKILL.md");
++  for (const mark of ["**read**", "**summary**", "**inferred**"]) expect(skill).toContain(mark);
++  for (const rule of ["cases at its edge", "budget", "Two sentences", "**Unresolved**", "the source wins"]) expect(skill).toContain(rule);
++  expect(skill.split("\n").length).toBeLessThanOrEqual(120);
++});
+diff --git a/test/sync/omo-diff-gate.test.ts b/test/sync/omo-diff-gate.test.ts
+new file mode 100644
+index 0000000..0bb60a5
+--- /dev/null
++++ b/test/sync/omo-diff-gate.test.ts
+@@ -0,0 +1,214 @@
++import { afterEach, beforeEach, expect, test } from "bun:test";
++import { spawnSync } from "node:child_process";
++import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { fileURLToPath } from "node:url";
++// @ts-expect-error the gate is plain JavaScript without type declarations
++import { judgeRecord, TEMPLATE } from "../../scripts/omo-diff-gate.mjs";
++
++const gate = fileURLToPath(new URL("../../scripts/omo-diff-gate.mjs", import.meta.url));
++
++let dir: string;
++beforeEach(() => {
++  dir = realpathSync(mkdtempSync(join(tmpdir(), "numaru-omo-gate-")));
++  writeFileSync(join(dir, "numaru.log"), "numaru: 12 of 12 cases\n");
++  writeFileSync(join(dir, "omo.log"), "omo: 9 of 12 cases\n");
++});
++afterEach(() => rmSync(dir, { recursive: true, force: true }));
++
++type Item = Record<string, unknown>;
++const numaruOnly = (over: Item = {}): Item => ({ id: "still-figure", what: "a still PNG figure for documents, which OMO does not have", changedBy: "numaru", evidence: { numaru: [{ command: "bun test test/skills/figures-scenes.test.ts", exit: 0 }] }, choice: "numaru", reason: "its tests pass", ...over });
++const bothChanged = (over: Item = {}): Item => ({
++  id: "retry-limit",
++  what: "numaru retries a failed fetch three times, OMO now five times",
++  changedBy: "both",
++  input: "the same twelve addresses, four of them failing",
++  budget: "one run each, the same model, 60 seconds",
++  criteria: { accuracy: "numaru", cost: "equal" },
++  evidence: { numaru: [{ path: "numaru.log" }], omo: [{ path: "omo.log" }] },
++  choice: "numaru",
++  reason: "more cases right at the same cost",
++  ...over,
++});
++const record = (items: Item[]) => ({ numaru: "2026.12.31-2 @ 2f47930", omo: { from: "374893ae", to: "5c0ffee1" }, items });
++const texts = (value: unknown) => judgeRecord(value, dir).problems.map((problem: { id: string; text: string }) => `${problem.id}: ${problem.text}`);
++function check(value: unknown, name = "record.json") {
++  writeFileSync(join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
++  const done = spawnSync("node", [gate, "check", join(dir, name)], { encoding: "utf8" });
++  return { code: done.status, error: done.stderr, value: done.stdout ? (JSON.parse(done.stdout) as { record: string; verdict: string; include: string[]; take: string[]; hold: string[]; ordinary: string[]; problems: unknown[] }) : undefined };
++}
++
++test("an update of what numaru has unchanged from OMO needs no record and has no place in one", () => {
++  const missing = spawnSync("node", [gate, "check", join(dir, "none.json")], { encoding: "utf8" });
++  expect(missing.status).toBe(2);
++  expect(missing.stderr).toContain("a version that changes nothing of numaru's own needs none");
++  expect(check(record([]))).toMatchObject({ code: 0, value: { verdict: "GO", include: [], take: [], hold: [], problems: [] } });
++  const listed = check(record([{ id: "upstream", what: "OMO renamed a flag", changedBy: "omo" }, numaruOnly()]));
++  expect(listed).toMatchObject({ code: 0, value: { verdict: "GO", include: ["still-figure"], ordinary: ["upstream"], problems: [] } });
++  expect(texts(record([{ id: "x", what: "something", changedBy: "someone", choice: "numaru", reason: "r" }]))).toEqual(["x: changedBy: numaru (OMO did not touch it) or both"]);
++});
++
++test("what only numaru changed goes in on a test of its own, without any comparison, and waits when untested or failing", () => {
++  expect(check(record([numaruOnly()]))).toMatchObject({ code: 0, value: { verdict: "GO", include: ["still-figure"], take: [], hold: [] } });
++  expect(texts(record([numaruOnly({ evidence: { numaru: [{ path: "numaru.log" }] } })]))).toEqual([]);
++  expect(texts(record([numaruOnly({ evidence: { numaru: [{ path: "package.json" }] } })]))).toEqual([]);
++  expect(texts(record([numaruOnly({ evidence: { numaru: [{ note: "looked fine" }] } })]))).toEqual(["still-figure: evidence.numaru: no test that can be looked at again (a file or a command with its exit code). Untested, it waits on hold"]);
++  expect(texts(record([numaruOnly({ evidence: undefined })]))).toHaveLength(1);
++  expect(texts(record([numaruOnly({ evidence: { numaru: [{ command: "bun test", exit: 1 }] } })]))).toEqual(["still-figure: evidence.numaru: a test of this item failed; repair it or put the item on hold"]);
++  expect(texts(record([numaruOnly({ evidence: { numaru: [{ path: "gone.log" }] } })]))).toEqual(["still-figure: evidence.numaru: evidence file gone.log is not there", expect.stringContaining("Untested, it waits on hold")]);
++  expect(texts(record([numaruOnly({ choice: "omo" })]))).toEqual(["still-figure: choice: what only numaru changed goes in (numaru) or waits (hold); there is no other side to choose"]);
++  expect(texts(record([numaruOnly({ choice: "hold", evidence: undefined, needs: "a run on Linux" })]))).toEqual([]);
++  expect(texts(record([numaruOnly({ choice: "hold", evidence: undefined })]))).toEqual(["still-figure: needs: an item on hold names what is missing"]);
++});
++
++test("where both changed, either side can win, both can be combined, or the part waits; a mixed record names each once", () => {
++  const omoWins = bothChanged({ id: "symlink-check", criteria: { safety: "omo", compatibility: "equal" }, evidence: { numaru: [{ command: "bun test test/guard", exit: 0 }], omo: [{ path: "omo.log" }] }, choice: "omo", reason: "OMO refuses a link out of the workspace that numaru follows", regression: "bun test test/guard" });
++  const combined = bothChanged({ id: "contrast-floor", criteria: { accessibility: "omo", safety: "numaru" }, choice: "combine", reason: "OMO's threshold with numaru's refusal of unknown colors", regression: "bun test test/skills/measure.test.ts" });
++  const waits = { id: "prompt-cache", what: "both changed how the system prompt is cached", changedBy: "both", choice: "hold", reason: "no run on the numaru side yet", needs: "the same ten turns on both, with the token counts" };
++  const { code, value } = check(record([numaruOnly(), bothChanged(), omoWins, combined, waits]));
++  expect(value).toEqual({ record: join(dir, "record.json"), verdict: "GO", include: ["still-figure", "retry-limit"], take: ["symlink-check", "contrast-floor"], hold: ["prompt-cache"], ordinary: [], problems: [] });
++  expect(code).toBe(0);
++});
++
++test("a part both changed is not decided without evidence of both sides, the same input and budget, and a judged criterion", () => {
++  for (const choice of ["numaru", "omo", "combine"]) {
++    const criteria = { accuracy: choice === "combine" ? "omo" : choice };
++    expect(texts(record([bothChanged({ choice, regression: "bun test", criteria, evidence: { numaru: [{ path: "numaru.log" }], omo: [{ note: "looked better in their README" }] } })]))).toEqual(["retry-limit: evidence.omo: nothing that can be looked at again (a file or a command with its exit code). Without evidence of both sides the choice is hold"]);
++    expect(texts(record([bothChanged({ choice, regression: "bun test", criteria, evidence: { omo: [{ path: "omo.log" }] } })]))[0]).toContain("evidence.numaru: nothing that can be looked at again");
++  }
++  expect(texts(record([bothChanged({ input: "", budget: "<the one budget both sides had>" })]))).toEqual(["retry-limit: input: both sides get the same task or input; name it", "retry-limit: budget: both sides get the same budget; name it"]);
++  expect(texts(record([bothChanged({ criteria: { accuracy: "unknown" } })]))).toEqual(["retry-limit: criteria: none is judged. Judge at least one, or put the item on hold"]);
++  expect(texts(record([bothChanged({ criteria: { speed: "omo", accuracy: "better" } })]))).toEqual(["retry-limit: criteria.speed: the criteria are accuracy, safety, accessibility, cost, compatibility", "retry-limit: criteria.accuracy: one of numaru, omo, equal, unknown", expect.stringContaining("none is judged")]);
++});
++
++test("safety is not given up by a choice, whichever side holds it, and a choice does not contradict its own judgment", () => {
++  const takesOmo = bothChanged({ choice: "omo", regression: "bun test", criteria: { cost: "omo", safety: "numaru" } });
++  expect(texts(record([takesOmo]))).toEqual(["retry-limit: criteria.safety favours numaru, the choice is omo: that gives up safety. Combine the two or hold"]);
++  expect(texts(record([bothChanged({ criteria: { cost: "numaru", safety: "omo" } })]))).toEqual(["retry-limit: criteria.safety favours omo, the choice is numaru: that gives up safety. Combine the two or hold"]);
++  expect(texts(record([{ ...takesOmo, choice: "combine" }]))).toEqual([]);
++  expect(texts(record([{ ...takesOmo, choice: "hold", needs: "a run that shows the cost with numaru's check kept" }]))).toEqual([]);
++
++  expect(texts(record([bothChanged({ criteria: { accuracy: "omo", cost: "omo" } })]))).toEqual(["retry-limit: every judged criterion that takes a side favours omo, the choice is numaru"]);
++  expect(texts(record([bothChanged({ choice: "omo", regression: "bun test", criteria: { accuracy: "numaru" } })]))).toEqual(["retry-limit: every judged criterion that takes a side favours numaru, the choice is omo"]);
++  expect(texts(record([bothChanged({ choice: "omo", regression: "bun test", criteria: { accuracy: "equal" } })]))).toEqual([]);
++  expect(texts(record([bothChanged({ criteria: { accuracy: "equal" } })]))).toEqual([]);
++  expect(texts(record([bothChanged({ choice: "omo", criteria: { accuracy: "omo" } })]))).toEqual(["retry-limit: regression: what is taken from omo needs the test or check that guards what numaru had"]);
++});
++
++test("one bad item stops the record and is left out of what goes in; the others keep their verdict", () => {
++  const bad = bothChanged({ id: "unjudged", choice: "omo", evidence: {}, regression: "bun test" });
++  const { code, value, error } = check(record([numaruOnly(), bad]));
++  expect(code).toBe(1);
++  expect([value!.verdict, value!.include, value!.take]).toEqual(["STOP", ["still-figure"], []]);
++  expect(error).toContain("on hold, that item alone stays out and the rest goes on");
++  expect(check(record([numaruOnly(), { ...bad, choice: "hold", needs: "evidence of both sides" }]))).toMatchObject({ code: 0, value: { verdict: "GO", include: ["still-figure"], hold: ["unjudged"] } });
++  expect(texts(record([numaruOnly(), numaruOnly()]))).toEqual(["still-figure: id: used twice"]);
++  expect(texts(record([{ what: "no name", changedBy: "both", choice: "later" }]))).toEqual(["#1: id: a short name", "#1: choice: one of numaru, omo, combine, hold"]);
++});
++
++test("a broken record stops with exit 2, and the template is not a record until it is filled in", () => {
++  expect(check("{ not json").code).toBe(2);
++  expect(spawnSync("node", [gate], { encoding: "utf8" }).status).toBe(2);
++  expect(spawnSync("node", [gate, "classify"], { encoding: "utf8" }).status).toBe(2);
++  expect(texts([])).toEqual(["record: the record is one JSON object"]);
++  expect(texts({ items: "none" })).toHaveLength(3);
++
++  const printed = spawnSync("node", [gate, "template"], { encoding: "utf8" });
++  expect(JSON.parse(printed.stdout)).toEqual(TEMPLATE);
++  const unfilled = check(printed.stdout, "template.json");
++  expect(unfilled.code).toBe(1);
++  expect(unfilled.value!.problems.length).toBeGreaterThan(2);
++});
++
++function repository(commits: [subject: string, file: string][], name = "repo") {
++  const repo = join(dir, name);
++  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
++  mkdirSync(repo);
++  git("init", "-q");
++  for (const [subject, file] of [["Version 1.0.0-1", "package.json"], ...commits] as [string, string][]) {
++    mkdirSync(join(repo, file, ".."), { recursive: true });
++    appendFileSync(join(repo, file), `${subject}\n`);
++    git("add", "-A");
++    git("commit", "-q", "-m", subject);
++  }
++  const short = (subject: string) => git("log", "--format=%h", `--grep=${subject}`, "-n", "1").stdout.trim();
++  const gateIn = (...args: string[]) => {
++    const done = spawnSync("node", [gate, ...args], { cwd: repo, encoding: "utf8" });
++    return { code: done.status, error: done.stderr, value: JSON.parse(done.stdout) as { verdict: string; include?: string[]; commits: { since?: string; omo: number; numaru: number; other: number; uncommitted: string[] }; limits: string[]; problems: { id: string; text: string }[] } };
++  };
++  return { repo, short, gateIn };
++}
++/** A repository whose only change since the last version is a product file nobody committed. */
++function repository2() {
++  const made = repository([], "edited");
++  mkdirSync(join(made.repo, "src", "core"), { recursive: true });
++  writeFileSync(join(made.repo, "src", "core", "a file.ts"), "export {};\n");
++  return made;
++}
++const ownItem = (commits: string[]) => ({ id: "still-figure", what: "a still PNG figure", changedBy: "numaru", commits, evidence: { numaru: [{ command: "bun test test/skills", exit: 0 }] }, choice: "numaru", reason: "its tests pass" });
++
++test("a version of OMO's updates alone passes without a record, whatever it touches", () => {
++  const { gateIn } = repository([
++    ["bg_kill waits two seconds at most (L30-15)", "src/background/kill.ts"],
++    ["The gh hint goes to the model once (O30-1 = H30-11)", "src/guard/gh.ts"],
++    ["Version 1.0.0-2 and generated docs", "docs/SURFACE.md"],
++    ["A flaky test waits for its child", "test/background/kill.test.ts"],
++  ]);
++  const { code, value } = gateIn("check", ".numaru/omo-diff/1.0.0-2.json", "--since-version", "1.0.0-2");
++  expect(code).toBe(0);
++  expect(value).toMatchObject({ record: null, verdict: "ORDINARY", commits: { omo: 2, numaru: 0, other: 2 }, problems: [] });
++});
++
++test("a commit of numaru's own stops the version while no record names it, alone or mixed with OMO's updates", () => {
++  const { repo, short, gateIn } = repository([
++    ["bg_kill waits two seconds at most (L30-15)", "src/background/kill.ts"],
++    ["visualize: a still PNG figure for documents", "skills/visualize/references/figure.md"],
++    ["Version 1.0.0-2", "package.json"],
++  ]);
++  const own = short("visualize: a still PNG figure");
++  const file = ".numaru/omo-diff/1.0.0-2.json";
++  const missing = gateIn("check", file, "--since-version", "1.0.0-2");
++  expect(missing.code).toBe(1);
++  expect(missing.value).toMatchObject({ record: null, verdict: "STOP", commits: { omo: 1, numaru: 1, other: 1 } });
++  expect(missing.value.problems.map((problem) => problem.id)).toEqual([own]);
++  expect(missing.error).toContain("1 commit(s) of numaru's own and no record");
++
++  mkdirSync(join(repo, ".numaru", "omo-diff"), { recursive: true });
++  const write = (items: unknown[]) => writeFileSync(join(repo, file), JSON.stringify(record(items as Item[])));
++  write([ownItem(["0000000"])]);
++  const unnamed = gateIn("check", file, "--since-version", "1.0.0-2");
++  expect([unnamed.code, unnamed.value.verdict, unnamed.value.problems.map((problem) => problem.id)]).toEqual([1, "STOP", [own]]);
++
++  write([ownItem([own])]);
++  appendFileSync(join(repo, "src/background/kill.ts"), "an edit nobody committed\n");
++  const named = gateIn("check", file, "--since-version", "1.0.0-2");
++  expect([named.code, named.value.verdict, named.value.include, named.value.commits.omo]).toEqual([0, "GO", ["still-figure"], 1]);
++  expect(named.value.limits.join(" ")).toContain("not committed");
++  expect(named.value.limits.join(" ")).toContain("both changed");
++
++  write([{ id: "from-omo", what: "an update whose commit forgot its row", changedBy: "omo", commits: [own] }]);
++  expect(gateIn("check", file, "--since-version", "1.0.0-2").value.verdict).toBe("GO");
++});
++
++test("the version being made is told from the one before, however its commit words it, and a row counts only in brackets", () => {
++  const { gateIn } = repository([
++    ["Version 1.0.0-2: sessions may answer each other", "package.json"],
++    ["visualize: a still figure, a follow-up to M30-9", "skills/visualize/SKILL.md"],
++    ["Version 1.0.0-3: a still figure", "package.json"],
++  ]);
++  const { code, value } = gateIn("check", "none.json", "--since-version", "1.0.0-3");
++  expect([code, value.verdict, value.commits]).toEqual([1, "STOP", { since: expect.any(String), omo: 0, numaru: 1, other: 1, uncommitted: [] }]);
++  expect(value.problems[0]!.text).toContain('goes into an item with changedBy "omo"');
++});
++
++test("where the commits cannot be sorted, the gate says so instead of guessing", () => {
++  const outside = spawnSync("node", [gate, "check", join(dir, "none.json"), "--since-version", "1.0.0-2"], { cwd: dir, encoding: "utf8" });
++  expect(outside.status).toBe(0);
++  expect(JSON.parse(outside.stdout)).toMatchObject({ verdict: "UNCLASSIFIED", limits: [expect.stringContaining("could not be sorted")] });
++  const { gateIn } = repository([["visualize: a still figure", "skills/visualize/SKILL.md"]]);
++  expect(gateIn("check", "none.json", "--since-version", "1.0.0-1").value.verdict).toBe("UNCLASSIFIED");
++  expect(gateIn("classify", "--base", "HEAD~1").value.commits).toMatchObject([{ kind: "numaru", rows: [] }]);
++  const edited = repository2();
++  expect(edited.gateIn("check", "none.json", "--since-version", "1.0.0-2").value).toMatchObject({ verdict: "UNCLASSIFIED", commits: { numaru: 0, uncommitted: ["src/core/a file.ts"] }, limits: [expect.stringContaining("not committed")] });
++});
