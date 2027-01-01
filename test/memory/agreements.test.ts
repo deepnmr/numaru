@@ -111,7 +111,7 @@ test("other writers may count and add agent items, never change the person's, lo
 });
 
 test("a recorded agreement names a request of the person in the payload", () => {
-  const payload = { entries: [{ conversation: "s1", rows: [{ kind: "user", message: "m1" }, { kind: "assistant", message: "m2" }] }] };
+  const payload = { entries: [{ conversation: "s1", rows: [{ kind: "user", message: "m1", origin: "person" }, { kind: "assistant", message: "m2" }] }] };
   const known = new Map([["0123456789", "Ask before a deploy"]]);
   expect(parseRecord({ action: "new", applies: "global", text: "  Ask   first ", date: "2026-03-04", source: { sessionId: "s1", messageId: "m1" } }, payload, known)).toMatchObject({ text: "Ask first" });
   // A field of the other action is dropped, not refused.

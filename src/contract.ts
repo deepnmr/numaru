@@ -227,7 +227,7 @@ export interface HookResults {
 
 export interface HookEvents {
 	message_start: { type: "message_start"; message: { role: string; customType?: string; details?: unknown } };
-	message_end: { type: "message_end"; message: { role: string; content?: unknown; usage?: Usage } };
+	message_end: { type: "message_end"; message: { role: string; content?: unknown; usage?: Usage; timestamp?: number } };
 	session_info_changed: { type: "session_info_changed"; name: string | undefined };
 	session_before_compact: { type: "session_before_compact" };
 	session_compact_failed: { type: "session_compact_failed" };
@@ -238,6 +238,8 @@ export interface HookEvents {
 	tool_execution_start: { type: "tool_execution_start"; toolCallId: string; toolName: string; args: unknown };
 	tool_execution_end: { type: "tool_execution_end"; toolCallId: string; toolName: string; result: unknown; isError: boolean };
 	session_compact: { type: "session_compact" };
+	/** The person moved to another branch of the conversation with /tree. */
+	session_tree: { type: "session_tree"; newLeafId?: string | null; oldLeafId?: string | null };
 	tool_call: { type: "tool_call"; toolName: string; toolCallId: string; input: Record<string, unknown> };
 	tool_result: { type: "tool_result"; toolName: string; toolCallId: string; input?: unknown; content: TextPart[]; isError: boolean };
 	agent_before_settle: { type: "agent_before_settle"; continue: boolean; outcome?: string; entries?: unknown[] };

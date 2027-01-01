@@ -48,9 +48,13 @@ interface State {
   /** Highest number given to a run. */
   count: number;
 }
+/** Whether dreams nobody asked for may go on; "hold" when the settings cannot tell. */
+export type DreamSwitch = "on" | "off" | "hold";
 export interface TriggerSettings {
   stepCount: number;
   onCompaction: boolean;
+  /** Left out: on. */
+  dreams?: DreamSwitch;
 }
 export type Reserved =
   | { status: "active"; run: Run }
@@ -69,6 +73,9 @@ const maxPendingBytes = 4 * 1024 * 1024;
 const weight = ({ trigger, origin }: Request): number =>
   trigger === "dream" ? { idle: 1.5, pressure: 1.5, shutdown: 2.5, manual: 3 }[origin ?? "manual"] : { steps: 1, compaction: 2, manual: 3 }[trigger];
 export const automatic = ({ trigger, origin }: Request): boolean => trigger !== "manual" && !(trigger === "dream" && origin === "manual");
+/** What keeps this request from going on now: only dreams nobody asked for can be turned off. */
+export const stopFor = (request: Request, { dreams = "on" }: TriggerSettings): "off" | "hold" | undefined =>
+  request.trigger === "dream" && automatic(request) && dreams !== "on" ? dreams : undefined;
 export const partOf = ({ rows, ...window }: Window): Part => ({ ...window, bytes: rows.reduce((sum, row) => sum + rowBytes(row), 0) });
 
 /** Two waiting requests become one: the stronger one gives the kind, both give their conversations. */
@@ -196,8 +203,8 @@ export class Schedule {
       if (active?.id === id) Object.assign(active, { supervisor, deadlineAt });
     });
   }
-  /** Books the end of a run, and returns the waiting one when it is still wanted. `nothingKept`: every change was refused, which says neither that jobs work nor that they fail. */
-  complete(id: string, outcome: Outcome, failure: JobFailure | undefined, settings: TriggerSettings, now = Date.now(), nothingKept = false): { next: Run | undefined; parkedNow: boolean } {
+  /** Books the end of a run, and returns the waiting one when it is still wanted. `nothingKept`: every change was refused, which says neither that jobs work nor that they fail. `putBackAt`: the commit the notes stood at when a dream had changes put back. */
+  complete(id: string, outcome: Outcome, failure: JobFailure | undefined, settings: TriggerSettings, now = Date.now(), nothingKept = false, putBackAt?: string): { next: Run | undefined; parkedNow: boolean } {
     const good = outcome === "merged" || outcome === "no_changes";
     return this.change((state) => {
       const run = state.active;
@@ -211,7 +218,7 @@ export class Schedule {
         } else if (request.trigger === "steps" || request.trigger === "compaction") journal.failed(now);
       }
       if (good && request.trigger === "dream")
-        writePrivateFile(join(this.repo.runtime, "dream.json"), `${JSON.stringify({ lastDreamAt: new Date(now).toISOString(), lastRun: id })}\n`);
+        writePrivateFile(join(this.repo.runtime, "dream.json"), `${JSON.stringify({ lastDreamAt: new Date(now).toISOString(), lastRun: id, ...(putBackAt ? { putBackAt } : {}) })}\n`);
       const wasParked = state.park.parkedAt !== undefined;
       if (good) state.park = nothingKept ? state.park : { streak: 0 };
       else {
@@ -221,15 +228,45 @@ export class Schedule {
         if (!wasParked && state.park.streak >= (failure?.retryable === false ? parkAfter.lasting : parkAfter.passing)) state.park.parkedAt = at;
       }
       delete state.active;
-      const waiting = state.pending?.request;
-      delete state.pending;
-      const parkedNow = !wasParked && state.park.parkedAt !== undefined;
-      if (!waiting || (automatic(waiting) && state.park.parkedAt !== undefined) || !this.wanted(waiting, settings)) return { next: undefined, parkedNow };
-      return { next: this.start(state, waiting, now), parkedNow };
+      return { next: this.promote(state, settings, now), parkedNow: !wasParked && state.park.parkedAt !== undefined };
     });
   }
+  /**
+   * Takes a run off the books as if it had never been asked for, and returns the waiting one when it is still wanted.
+   * Its conversations stay open for a later run, and it counts neither as a dream nor as a failure.
+   */
+  discard(id: string, settings: TriggerSettings, now = Date.now()): Run | undefined {
+    return this.change((state) => {
+      if (state.active?.id !== id) return undefined;
+      delete state.active;
+      return this.promote(state, settings, now);
+    });
+  }
+  /** Looks at the waiting request again: a dream that was turned off goes, and one that was on hold starts once it may. */
+  review(settings: TriggerSettings, now = Date.now()): Run | undefined {
+    const settled = ({ active, pending }: State) => {
+      const stop = pending && stopFor(pending.request, settings);
+      return !pending || stop === "hold" || (active !== undefined && stop === undefined);
+    };
+    if (settled(this.state())) return undefined;
+    return this.change((state) => {
+      if (settled(state)) return undefined;
+      if (!state.active) return this.promote(state, settings, now);
+      delete state.pending;
+      return undefined;
+    });
+  }
+  /** Starts the waiting request, drops it when nobody wants it any more, or leaves it waiting when that cannot be told. */
+  private promote(state: State, settings: TriggerSettings, now: number): Run | undefined {
+    const waiting = state.pending?.request;
+    if (!waiting) return undefined;
+    const parked = automatic(waiting) && state.park.parkedAt !== undefined;
+    if (!parked && stopFor(waiting, settings) === "hold") return undefined;
+    delete state.pending;
+    return parked || !this.wanted(waiting, settings) ? undefined : this.start(state, waiting, now);
+  }
   private wanted(request: Request, settings: TriggerSettings): boolean {
-    if (request.trigger === "manual" || request.trigger === "dream") return true;
+    if (request.trigger === "manual" || request.trigger === "dream") return stopFor(request, settings) === undefined;
     return request.parts.some((part) => {
       const journal = new Journal(this.repo.runtime, part.conversation);
       if (request.trigger === "compaction") return settings.onCompaction && journal.mark().pendingCompaction;

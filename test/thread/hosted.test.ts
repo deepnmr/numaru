@@ -93,6 +93,13 @@ test("a question about permission is listed as one, and a chat may refuse it but
   expect(handed).toEqual([{ request_id: "r-shell", confirmed: false }]);
 });
 
+test("the list shows the hint of a field, with secrets masked in every part of a question", async () => {
+  const key = `sk-ant-${"b".repeat(30)}`;
+  await ask([{ request_id: "r-field", kind: "input", title: `Replace ${key}?`, placeholder: `like ${key}` }]);
+  const [row] = ok(await outside.list()).threads as { waiting: object[] }[];
+  expect(row!.waiting).toEqual([{ request_id: "r-field", kind: "input", title: "Replace [masked:provider-key]?", placeholder: "like [masked:provider-key]" }]);
+});
+
 test("every yes-or-no question of a session, and every question that asks for approval, takes only a refusal from a chat", async () => {
   // Titles numaru asks with that once were missing from the list: opening an app, sharing a capture, reading with gh.
   const questions = [

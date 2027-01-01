@@ -405,7 +405,7 @@ export interface ThreadsService {
 				/** Replaces the earlier message of this caller under the same key that the session has not read yet. Not with binding_id. */
 				collapse_key?: string | undefined;
 			},
-	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean; collapsed?: true; woken?: true }>>;
+	): Promise<ThreadOutcome<{ delivery_id: string; delivery: { kind: "started" | "steered" | "queued" | "queued_offline" }; deduplicated: boolean; collapsed?: true; woken?: true; not_woken?: { reason: "folder_missing"; path: string } | { reason: "start_failed"; path: string; message: string } }>>;
 	/** Stops the running turn and the background work it started. */
 	interrupt(
 		input: ThreadScope & ThreadKey & { thread: string; turn_id?: string | undefined },

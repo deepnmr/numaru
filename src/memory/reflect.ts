@@ -17,7 +17,7 @@ import type { PeopleLimits } from "./people.ts";
 import { dreamPersona, reflectionPersona } from "./prompts.ts";
 import { git, type Repo } from "./repo.ts";
 import { commitEdits, describeLeftOut, screen, type Kind } from "./screen.ts";
-import { Schedule, type JobFailure, type Outcome, type Request, type Reserved, type Run, type TriggerSettings } from "./schedule.ts";
+import { Schedule, stopFor, type JobFailure, type Outcome, type Request, type Reserved, type Run, type TriggerSettings } from "./schedule.ts";
 
 const orphanMs = 15 * 60_000;
 /** How long a checked branch waits for the memory to be committed before the run counts as failed. */
@@ -31,7 +31,11 @@ interface Held {
   detail?: string;
   since: number;
 }
-type Taken = Partial<Result> & Pick<Result, "outcome"> & { validated?: Omit<Held, "since"> };
+/** `stop`: dreams were turned off, or the settings broke, before the merge. */
+type Taken = Partial<Result> & Pick<Result, "outcome"> & { validated?: Omit<Held, "since">; stop?: ReturnType<typeof stopFor> };
+/** Reason of a dream that was thrown away because dreams were turned off. It says nothing about whether jobs work. */
+const staleDream = "stale_dream";
+export const heldDream = "A dream is on hold: the settings file has an error, so it does not say whether dreams are on. Once it is corrected, the dream goes on or is dropped.";
 const keptRuns = 20;
 const keptResults = 100;
 const staleMs = 7 * 86_400_000;
@@ -250,6 +254,10 @@ export class Tidy {
         const ledger = readJsonFile(join(dir, "ledger.json"));
         const outcome = this.outcome(id);
         const startedAt = isRecord(ledger) ? String(ledger.startedAt) : new Date().toISOString();
+        const request = this.requestOf(id, ledger);
+        const before = this.stopped(request);
+        // What is merged already stays, and is only booked.
+        if (before && !(isRecord(ledger) && this.published(ledger))) return this.halt(id, startedAt, before);
         if (!isRecord(ledger) || !outcome) {
           this.settle(id, startedAt, { outcome: "failed", reason: "interrupted", detail: "The job was cut off before it could report." });
           return;
@@ -273,6 +281,8 @@ export class Tidy {
           if (error instanceof LockTimeout) throw error;
           taken = { outcome: "failed", reason: "take", detail: error instanceof Error ? error.message : String(error) };
         }
+        const stop = taken.stop ?? (taken.outcome === "merged" ? undefined : this.stopped(request));
+        if (stop) return this.halt(id, startedAt, stop);
         // Changes somebody left in the memory are no fault of the job: its checked branch waits, and only the merge is tried again.
         const since = held?.since ?? Date.now();
         if (taken.outcome === "parent_dirty" && taken.validated && Date.now() - since < holdMs) {
@@ -289,6 +299,26 @@ export class Tidy {
       },
       { waitMs: 2000 },
     );
+  }
+
+  private requestOf(id: string, ledger: unknown): Request | undefined {
+    const { active } = this.schedule.state();
+    return active?.id === id ? active.request : isRecord(ledger) && isRecord(ledger.request) ? (ledger.request as unknown as Request) : undefined;
+  }
+  /** Read anew each time: the person may turn dreams off while one is being checked. */
+  private stopped = (request: Request | undefined) => request && stopFor(request, this.o.settings().trigger);
+  /** The branch of the job is part of the memory: a session merged it and ended before it could say so. */
+  private published({ base, branch, held }: Record<string, unknown>): boolean {
+    const { repo } = this;
+    if (!repo.exists()) return false;
+    const tip = isRecord(held) ? String(held.tip) : repo.run(["rev-parse", "--verify", "--quiet", `refs/heads/${String(branch)}`], { accept: "any" }).stdout.trim();
+    return tip !== "" && tip !== base && repo.run(["merge-base", "--is-ancestor", tip, "HEAD"], { accept: "any" }).code === 0;
+  }
+  /** Throws a dream away that was turned off, or leaves it as it is until the settings can be read again. */
+  private halt(id: string, startedAt: string, stop: "off" | "hold"): void {
+    if (stop === "off") return this.settle(id, startedAt, { outcome: "no_changes", reason: staleDream, detail: "Automatic dreams were turned off before this one was merged." });
+    this.o.warn(heldDream);
+    this.watch(id);
   }
 
   private messageFile = (id: string) => join(this.runDir(id), "tmp", "commit-message.txt");
@@ -312,15 +342,19 @@ export class Tidy {
     if (!(ledger.bound === true ? limitsShown(guard, outcome.proof) : existsSync(guard))) return refuse("The limits of the job were not in force, so nothing it changed was kept.", "unlimited");
     const request = isRecord(ledger.request) ? ledger.request : {};
     const kind = kindOf(request);
+    const nothing = (less: Partial<Result> = {}): Taken => {
+      const stop = this.stopped(this.requestOf(id, ledger));
+      return stop ? { outcome: "no_changes", stop } : this.measured(ledger, base, { outcome: "no_changes", ...less });
+    };
     commitEdits(worktree, kind, this.messageFile(id));
     const made = git(worktree, ["rev-parse", "--verify", "HEAD"]).stdout.trim();
-    if (made === base) return this.measured(ledger, base, { outcome: "no_changes" });
+    if (made === base) return nothing();
     if (repo.run(["merge-base", "--is-ancestor", base, made], { accept: "any" }).code !== 0) return refuse("The work of the job does not build on the memory it was given.");
     const screened = screen(repo, worktree, base, made, kind);
     if ("refused" in screened) return refuse(screened.refused);
     const { tip, paths, leftOut } = screened;
     const less = leftOut.length > 0 ? { leftOut: leftOut.length, detail: describeLeftOut(leftOut) } : {};
-    if (paths.length === 0) return this.measured(ledger, base, { outcome: "no_changes", ...less });
+    if (paths.length === 0) return nothing(less);
     if (typeof request.target === "string" && paths.some((path) => path !== request.target)) return refuse(`The job changed more than ${request.target}.`, "invalid_target");
     return this.integrate(ledger, { tip, paths, ...less });
   }
@@ -335,6 +369,8 @@ export class Tidy {
     const taken = repo.lock((): Taken => {
       const known = repo.run(["merge-base", "--is-ancestor", tip, "HEAD"], { accept: "any" }).code === 0;
       if (!known) {
+        const stop = this.stopped(this.requestOf(id, ledger));
+        if (stop) return { outcome: "no_changes", stop };
         try {
           repo.requireClean();
         } catch (error) {
@@ -373,8 +409,7 @@ export class Tidy {
   private settle(id: string, startedAt: string, found: Partial<Result> & Pick<Result, "outcome">): void {
     const dir = this.runDir(id);
     const ledger = readJsonFile(join(dir, "ledger.json"));
-    const active = this.schedule.state().active;
-    const request = active?.id === id ? active.request : isRecord(ledger) && isRecord(ledger.request) ? (ledger.request as unknown as Request) : undefined;
+    const request = this.requestOf(id, ledger);
     const result: Result = {
       id,
       trigger: request?.trigger ?? "manual",
@@ -395,7 +430,13 @@ export class Tidy {
       result.outcome === "merged" || result.outcome === "no_changes"
         ? undefined
         : { reason: result.reason ?? "failed", detail: result.detail ?? "", retryable: retryable(result.outcome, result.reason ?? "", result.detail ?? "") };
-    const { next, parkedNow } = this.schedule.complete(id, result.outcome, failure, this.o.settings().trigger, undefined, result.outcome === "no_changes" && result.leftOut !== undefined);
+    const { trigger } = this.o.settings();
+    // Without a merge the dream saw the notes of its base; what came in since is news to the next one.
+    const putBackAt = result.leftOut ? (result.sha ?? (isRecord(ledger) ? String(ledger.base) : undefined)) : undefined;
+    const { next, parkedNow } =
+      result.reason === staleDream
+        ? { next: this.schedule.discard(id, trigger), parkedNow: false }
+        : this.schedule.complete(id, result.outcome, failure, trigger, undefined, result.outcome === "no_changes" && result.leftOut !== undefined, putBackAt);
     writePrivateFile(join(dir, "final.json"), `${JSON.stringify({ id, outcome: result.outcome })}\n`);
     // The input was a copy of conversations.
     for (const name of ["transcript.json", "session", "tmp"]) rmSync(join(dir, name), { recursive: true, force: true });
@@ -404,7 +445,13 @@ export class Tidy {
       this.o.onResult(result, parkedNow);
       writePrivateFile(file, `${JSON.stringify({ ...result, seen: true })}\n`);
     }
-    if (next) this.start(next);
+    this.goOn(next);
+  }
+  /** Starts what was waiting, or says that it has to wait for the settings. */
+  private goOn(next: Run | undefined): void {
+    if (next) return this.start(next);
+    const { active, pending } = this.schedule.state();
+    if (!active && pending && stopFor(pending.request, this.o.settings().trigger) === "hold") this.o.warn(heldDream);
   }
   private discard(worktree: string, branch: string): void {
     if (!this.repo.exists()) return;
@@ -429,6 +476,7 @@ export class Tidy {
         if (existsSync(join(dir, "final.json")) && this.schedule.state().active?.id === active.id) this.schedule.complete(active.id, "failed", undefined, this.o.settings().trigger);
       } else this.watch(active.id);
     }
+    this.goOn(this.schedule.review(this.o.settings().trigger, now));
     this.sweep(now);
   }
   private watch(id: string): void {
@@ -486,7 +534,7 @@ export class Tidy {
   }
   /** Failures since the last success. An old series says nothing about today. */
   streak(now = Date.now()): number {
-    const results = this.results();
+    const results = this.results().filter((result) => result.reason !== staleDream);
     const end = results.findIndex((result) => result.outcome === "merged" || (result.outcome === "no_changes" && !result.leftOut));
     const failed = (end < 0 ? results : results.slice(0, end)).filter((result) => result.outcome === "failed");
     return failed[0] && now - Date.parse(failed[0].finishedAt) <= staleMs ? failed.length : 0;

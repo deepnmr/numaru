@@ -11,6 +11,7 @@ import { createClient } from "./client.ts";
 import type { Shown } from "./follow.ts";
 import { openStore } from "./db.ts";
 import { fail } from "./errors.ts";
+import type { NotWoken } from "./messages.ts";
 
 const usage = `Usage:
   nmr thread list [--query <text>] [--state <a,b>] [--children-of <session>] [--limit <n>] [--all-scope]
@@ -333,7 +334,9 @@ function show(name: string, result: Record<string, unknown>): string {
   if (name === "send") {
     const delivery = result.delivery as { kind: string };
     const said: Record<string, string> = { started: "The session has started on it.", steered: "It has entered the running turn.", queued: "It waits until the session can take it.", queued_offline: "The session is closed and gets it at its next start." };
-    return `${said[delivery.kind] ?? delivery.kind} (${String(result.delivery_id)})`;
+    const failed = result.not_woken as NotWoken | undefined;
+    const why = failed && (failed.reason === "folder_missing" ? `its folder ${lineForTerminal(failed.path)} is missing` : lineForTerminal(failed.message));
+    return `${said[delivery.kind] ?? delivery.kind}${why ? ` It could not be started now: ${why}.` : ""} (${String(result.delivery_id)})`;
   }
   if (name === "bindings") return rows("bindings").map((row) => [row.binding_id, `r${String(row.revision)}`, row.status, row.platform, row.chat_id, row.thread_id, row.session_durable_id].join("  ")).join("\n") || "No bindings.";
   if (name === "outbox") return rows("rows").map((row) => `${String(row.cursor)}  ${String(row.event)}  ${String(row.text)}`).join("\n") || "Nothing waits.";

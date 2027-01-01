@@ -24,12 +24,12 @@ export default async function scenario(world) {
   world.script([
     {
       model: "second",
-      match: '"primaryHuman"',
+      match: '"primaryHuman"[\\s\\S]*?"conversation": "([^"]+)"[\\s\\S]*?"message": "([^"]+)"',
       times: 1,
       toolCalls: [
-        { name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05" } },
-        { name: "record_fact", arguments: { scope: "person", person: { name: "human", aliases: [] }, text: "Prefers short answers", date: "2026-01-05" } },
-        { name: "record_fact", arguments: { scope: "project", text: "bad date", date: "tomorrow" } },
+        { name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05", source: { sessionId: "$1", messageId: "$2" } } },
+        { name: "record_fact", arguments: { scope: "person", person: { name: "human", aliases: [] }, text: "Prefers short answers", date: "2026-01-05", source: { sessionId: "$1", messageId: "$2" } } },
+        { name: "record_fact", arguments: { scope: "project", text: "bad date", date: "tomorrow", source: { sessionId: "$1", messageId: "$2" } } },
       ],
     },
     {

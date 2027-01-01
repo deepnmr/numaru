@@ -9,6 +9,7 @@ export function maskQuestions(questions: Readonly<Info["waiting"]>): Info["waiti
     ...question,
     title: mask(question.title),
     ...(question.options ? { options: question.options.map(mask) } : {}),
+    ...(question.placeholder === undefined ? {} : { placeholder: mask(question.placeholder) }),
   }));
 }
 

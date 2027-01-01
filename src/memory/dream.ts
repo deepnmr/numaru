@@ -7,7 +7,8 @@ import { withLockSync } from "../core/lock.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { headerPattern, headerProblem, underContract } from "./files.ts";
 import { conversations, Journal, type Row } from "./journal.ts";
-import { partOf, type Origin, type Part } from "./schedule.ts";
+import type { Repo } from "./repo.ts";
+import { partOf, type DreamSwitch, type Origin, type Part } from "./schedule.ts";
 
 export interface DreamSettings {
   enabled: boolean;
@@ -26,9 +27,18 @@ export function lastDream(runtime: string): number | undefined {
   const at = isRecord(saved) ? Date.parse(String(saved.lastDreamAt)) : NaN;
   return Number.isFinite(at) ? at : undefined;
 }
+/**
+ * What the settings say about dreams nobody asked for. A file that was not taken over, or has an error at or above the
+ * switch, does not tell what the person wants, and the value in its place would be a guess.
+ */
+export function dreamSwitch({ enabled }: Pick<DreamSettings, "enabled">, { found, kept }: { found: readonly string[]; kept: boolean }): DreamSwitch {
+  if (kept || found.some((problem) => !problem.startsWith("$.") || /^\$\.memory(?::|\.dream\b|\.projects\b)/.test(problem))) return "hold";
+  return enabled ? "on" : "off";
+}
 /** Why an automatic dream does not run now. A dream the person asks for always may. */
-export function dreamRefusal(origin: Origin, settings: DreamSettings, runtime: string, now = Date.now()): string | undefined {
+export function dreamRefusal(origin: Origin, settings: DreamSettings, repo: Repo, now = Date.now()): string | undefined {
   if (origin === "manual") return undefined;
+  const { runtime } = repo;
   if (!settings.enabled) return "dreams are turned off";
   if (origin === "shutdown" && !settings.shutdownLaunch) return "dreams at the end of a session are turned off";
   const last = lastDream(runtime);
@@ -36,7 +46,22 @@ export function dreamRefusal(origin: Origin, settings: DreamSettings, runtime: s
   if (last !== undefined && last <= now && now - last <= (origin === "pressure" ? pressureSpacingMs : settings.minHoursBetween * 3_600_000)) return "the last dream was too recent";
   if (origin !== "pressure" && conversations(runtime).reduce((sum, name) => sum + new Journal(runtime, name).backlog().bytes, 0) <= minBytes)
     return "too little has happened since";
+  if (sameSincePutBack(repo)) return "the last dream had changes put back, and the notes are the same since";
   return undefined;
+}
+/**
+ * A dream whose changes were put back would end the same way on the same notes. A state without the commit, or one git
+ * cannot compare, holds nothing up.
+ */
+function sameSincePutBack(repo: Repo): boolean {
+  const saved = readJsonFile(join(repo.runtime, "dream.json"));
+  const at = isRecord(saved) ? saved.putBackAt : undefined;
+  if (typeof at !== "string" || !/^[0-9a-f]{40,64}$/.test(at) || !repo.exists()) return false;
+  try {
+    return repo.run(["diff", "--quiet", at, "HEAD", "--"], { accept: "any", timeoutMs: 5000 }).code === 0;
+  } catch {
+    return false;
+  }
 }
 
 export interface Choice {

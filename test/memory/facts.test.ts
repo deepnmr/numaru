@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { agreementDefaults, agreementsPath, readLedger } from "../../src/memory/agreements.ts";
 import { extractFacts, FactsQueue, parseFact, planFacts, selectBatch, type Failure, type Range } from "../../src/memory/facts.ts";
 import { Journal, shorten, type Row } from "../../src/memory/journal.ts";
-import type { JobResult } from "../../src/memory/jobs.ts";
+import { agreementsFile, type JobResult } from "../../src/memory/jobs.ts";
 import { addExplicit, findPerson, newPerson, parseCard, people } from "../../src/memory/people.ts";
 import { seeds } from "../../src/memory/prompts.ts";
 import { file, good, world } from "./support.ts";
@@ -16,7 +17,7 @@ function open(options?: Parameters<typeof world>[0]) {
   return made;
 }
 const limits = { enabled: true, maxEntries: 40, maxEntryChars: 200 };
-const row = (id: string, text: string): Row => ({ kind: "user", text, at: "2026-01-01T00:00:00.000Z", line: `${id}:user`, message: id });
+const row = (id: string, text: string): Row => ({ kind: "user", origin: "person", text, at: "2026-01-01T00:00:00.000Z", line: `${id}:user`, message: id });
 const range = (conversation: string, from: number, to: number, at = "2026-01-02T00:00:00.000Z"): Range => ({ conversation, from, to, at });
 
 test("facts are extracted every fourth answer, each part of the conversation once, as one commit", async () => {
@@ -145,7 +146,7 @@ test("a job that fails, is cut off or cannot write leaves the queue as it was; t
       run: async (spec) => {
         used.push(spec.model?.id);
         const result = results.shift() ?? good;
-        if (result === good) writeFileSync(spec.output, `${JSON.stringify({ scope: "project", text: "Kept", date: "2026-01-01" })}\n`);
+        if (result === good) writeFileSync(spec.output, `${JSON.stringify({ scope: "project", text: "Kept", date: "2026-01-01", source: { sessionId: "c", messageId: "a" } })}\n`);
         return result;
       },
     });
@@ -171,6 +172,37 @@ test("a job that fails, is cut off or cannot write leaves the queue as it was; t
   stop.abort();
   expect(await run(stop.signal)).toBe("empty");
   expect(await run()).toBe("committed");
+  expect([queue.pending(), queue.failures()]).toEqual([[], []]);
+});
+
+test("a record that rests on words of a program costs itself, not the batch", async () => {
+  const { repo } = open();
+  repo.init(seeds());
+  const journal = new Journal(repo.runtime, "c");
+  const { origin: _origin, ...old } = row("old", "from an earlier version");
+  journal.add([row("a", "hello"), { ...row("b", "skill text"), origin: "agent" }, old]);
+  const queue = new FactsQueue(repo);
+  queue.add(journal);
+  const source = (messageId: string) => ({ source: { sessionId: "c", messageId } });
+  const outcome = await extractFacts({
+    repo,
+    prepare: () => {},
+    models: () => [],
+    people: () => limits,
+    agreements: () => ({ ...agreementDefaults, enabled: true }),
+    signal: new AbortController().signal,
+    run: async ({ output }) => {
+      const put = (path: string, items: object[]) => writeFileSync(path, items.map((item) => `${JSON.stringify(item)}\n`).join(""));
+      const fact = { scope: "project", date: "2026-01-01" };
+      put(output, [{ ...fact, text: "By a program", ...source("b") }, { ...fact, text: "Of old", ...source("old") }, { ...fact, text: "Without a source" }, { ...fact, text: "By the person", ...source("a") }]);
+      const rule = { action: "new", applies: "global", date: "2026-01-01" };
+      put(agreementsFile(output), [{ ...rule, text: "Rule of a program", ...source("b") }, { ...rule, text: "Rule of the person", ...source("a") }]);
+      return good;
+    },
+  });
+  expect(outcome).toBe("committed");
+  expect(repo.read("notes/facts/2026-01.md")).toEndWith("---\n- [2026-01-01] By the person\n");
+  expect(readLedger(repo.read(agreementsPath)).items.map(({ text }) => text)).toEqual(["Rule of the person"]);
   expect([queue.pending(), queue.failures()]).toEqual([[], []]);
 });
 
@@ -262,4 +294,24 @@ test("an extraction that the end of the session stops is not a failure and leave
   expect(existsSync(join(queue.dir, "running.json"))).toBe(false);
   expect(await outcome).toBe("skipped");
   expect([queue.failures().length, queue.pending().length]).toEqual([0, 1]);
+});
+
+test("a run that cannot even make its folder gives the queue back, and the next one works", async () => {
+  const { repo } = open();
+  repo.init(seeds());
+  const journal = new Journal(repo.runtime, "c");
+  journal.add([row("a", "hello")]);
+  const queue = new FactsQueue(repo);
+  queue.add(journal);
+  const blocker = join(queue.dir, "runs");
+  writeFileSync(blocker, "a file where the folder belongs");
+  const run = () => extractFacts({ repo, prepare: () => {}, models: () => [], people: () => limits, signal: new AbortController().signal, run: async () => good });
+  expect(await run()).toBe("failed");
+  expect(existsSync(join(queue.dir, "running.json"))).toBe(false);
+  expect(queue.failures()).toMatchObject([{ reason: "other", state: "backoff", streak: 1 }]);
+  expect(queue.pending()).toHaveLength(1);
+  rmSync(blocker);
+  queue.retry();
+  expect(await run()).toBe("none");
+  expect(queue.pending()).toEqual([]);
 });

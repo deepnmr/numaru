@@ -49,8 +49,8 @@ function onRecord(record) {
   else if (record.type === "agent_settled") working = false;
   else if (record.type === "layer_event" && record.layer === "numaru" && record.name === "thread_host") return onEvent(record.data);
   else if (record.type === "extension_ui_request" && asking.has(record.method)) {
-    const { id, method, title, message, options } = record;
-    const entry = { request_id: id, kind: method, title: [title, message].filter(Boolean).join("\n").slice(0, 2000), ...(options ? { options } : {}) };
+    const { id, method, title, message, options, placeholder } = record;
+    const entry = { request_id: id, kind: method, title: [title, message].filter(Boolean).join("\n").slice(0, 2000), ...(options ? { options } : {}), ...(placeholder ? { placeholder: placeholder.slice(0, 2000) } : {}) };
     // Nobody may be there to answer. Taking the question back counts as "no".
     questions.set(id, { entry, timer: setTimeout(() => close(id, { cancelled: true }), spec.questionMs) });
     tell({ waiting: waiting() });

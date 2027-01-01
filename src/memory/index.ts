@@ -7,6 +7,7 @@ import { textResult, type Context, type FeatureModule, type ModelRef } from "../
 import { workerRole } from "../core/launch.ts";
 import { hostedStart } from "../core/hosted.ts";
 import { oneShot } from "../core/notice.ts";
+import { settingsOf } from "../core/settings.ts";
 import { planQueries, rank } from "../core/rank.ts";
 import { isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
 import { tellRefusals } from "./agreement-notices.ts";
@@ -14,14 +15,15 @@ import { agreementsPath, agreementsViolation, readLedger, type Agreement } from 
 import type { MemoryHealthService, MemoryStateService, MemoryService, ModelsService, ReflectionService } from "../services.ts";
 import { registerCommands } from "./commands.ts";
 import { changeLine, changesSince, compile, expiries, isNote, sessionTrailer, soulEdit, soulPaths, systemTarget, touchesSoul, type Limits } from "./compile.ts";
-import { dreamRefusal, pack, rankConversations, UsageCounter } from "./dream.ts";
+import { dreamRefusal, dreamSwitch, pack, rankConversations, UsageCounter } from "./dream.ts";
 import { editOps, planEdit, separateArguments, Unchanged } from "./edit.ts";
 import { extractFacts, FactsQueue } from "./facts.ts";
 import { globalId, identityOf, MemoryError, shortSha, unverified } from "./files.ts";
 import { runFacts, runTidy, type RunFacts, type RunTidy } from "./jobs.ts";
 import { Journal, SessionFile } from "./journal.ts";
+import { observeOrigins } from "./origin.ts";
 import { observeReplies, resolveReceipt } from "./provenance.ts";
-import { advice, Tidy, type Result } from "./reflect.ts";
+import { advice, heldDream, Tidy, type Result } from "./reflect.ts";
 import { dropAbandoned, type Repo } from "./repo.ts";
 import { retain, retentionDue, runtimeCheck, sweepHost, widest, type RuntimeLimits } from "./retention.ts";
 import { partOf, type Origin, type Part, type Request, type Reserved } from "./schedule.ts";
@@ -268,7 +270,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       }
       /** Agreements the agent was warned of in this session while nobody watched. */
       const heard = new Set<string>();
-      const session = new SessionFile();
+      const session = new SessionFile(observeOrigins(api));
       api.on("before_agent_start", (event) => {
         clearTimeout(idle);
         const content = quietly(() => notice(event.prompt));
@@ -320,6 +322,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         const model = { provider: wanted.slice(0, cut), id: wanted.slice(cut + 1) };
         return here().session.model.list().some((item) => item.provider === model.provider && item.id === model.id) ? [model] : undefined;
       }
+      const dreams = () => dreamSwitch(settings().dream, settingsOf(api).problems());
       function tidy(): Tidy {
         const own = repo();
         if (tidyFor?.repo !== own) {
@@ -332,7 +335,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
               models: () => models(settings().reflection.category),
               settings: () => {
                 const { reflection, people, compileWarnTokens } = settings();
-                return { trigger: reflection.trigger, timeoutMinutes: reflection.timeoutMinutes, sandbox: reflection.sandbox, people, compileWarnTokens };
+                return { trigger: { ...reflection.trigger, dreams: dreams() }, timeoutMinutes: reflection.timeoutMinutes, sandbox: reflection.sandbox, people, compileWarnTokens };
               },
               run: jobs.tidy,
               agentDir: shared.agentDir(),
@@ -404,9 +407,11 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
       }
       function dream(origin: Origin, options: { focus?: string; parts?: Part[]; target?: string } = {}): string | Reserved {
         const { dream: wanted } = settings();
-        const { runtime } = repo();
-        const refusal = dreamRefusal(origin, wanted, runtime);
+        const own = repo();
+        const { runtime } = own;
+        const refusal = dreamRefusal(origin, wanted, own);
         if (refusal) return refusal;
+        if (origin !== "manual" && dreams() === "hold") return "the settings do not say whether dreams are on";
         const parts = options.parts ?? (origin === "pressure" ? [] : pack(rankConversations(runtime, wanted, sessionId(), options.focus), wanted));
         if (parts.length === 0 && origin !== "pressure") return "there is no conversation left to work on";
         return tidy().request({ trigger: "dream", origin, parts, ...(options.focus ? { focus: options.focus } : {}), ...(options.target ? { target: options.target } : {}) });
@@ -467,6 +472,7 @@ export function createMemoryFeature(jobs: { facts: RunFacts; tidy: RunTidy } = {
         closing = undefined;
         view = undefined;
         heard.clear();
+        announced.delete(heldDream);
         first = true;
         used = false;
         asked = false;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { withLockSync } from "../core/lock.ts";
 import { ensurePrivateDir, isRecord, writePrivateFile } from "../core/private-files.ts";
 import { maskSecrets } from "./files.ts";
+import { attributed, textOf, type Attribute, type Origin, type Sender } from "./origin.ts";
 
 export const maxPayload = 131_072;
 const maxArguments = 300;
@@ -22,6 +23,9 @@ export interface Row {
   line: string;
   /** Message the row belongs to. */
   message: string;
+  /** Who wrote a row of kind "user". Rows of earlier versions have none, which counts as unknown. */
+  origin?: Origin;
+  sender?: Sender;
 }
 export interface Mark {
   /** Rows up to this one were reflected on. */
@@ -44,12 +48,6 @@ export interface Window {
   backlogRemaining: number;
 }
 
-const texts = (content: unknown): string[] =>
-  typeof content === "string"
-    ? [content]
-    : Array.isArray(content)
-      ? content.flatMap((part: unknown) => (isRecord(part) && part.type === "text" && typeof part.text === "string" && part.text.trim() ? [part.text] : []))
-      : [];
 export function shorten(text: string, limit = maxResult): string {
   if (text.length <= limit) return text;
   const head = Math.ceil((limit * 3) / 4);
@@ -62,6 +60,11 @@ export class SessionFile {
   private offset = 0;
   private entries = new Map<string, { parent: string | undefined; type: string; kept: string | undefined; rows: Row[]; result?: { call: string; text: string; ok: boolean } }>();
   private last: string | undefined;
+  private attribute: Attribute;
+  /** Without `attribute`, as for the file of another session, nobody is proven to have written anything. */
+  constructor(attribute: Attribute = () => undefined) {
+    this.attribute = attribute;
+  }
 
   private follow(path: string): void {
     if (path !== this.path) {
@@ -112,9 +115,13 @@ export class SessionFile {
     };
     this.entries.set(id, record);
     if (entry.type !== "message" || !isRecord(entry.message)) return;
-    const { role, content, errorMessage, toolCallId, isError } = entry.message;
-    const text = maskSecrets(texts(content).join("\n"));
-    if (role === "user" && text.trim()) record.rows.push(row("user", "user", { text }));
+    const { role, content, errorMessage, toolCallId, isError, timestamp } = entry.message;
+    const plain = textOf(content);
+    const text = maskSecrets(plain);
+    if (role === "user" && text.trim()) {
+      const { origin, sender, typed } = attributed(plain, this.attribute(timestamp, plain));
+      record.rows.push(row("user", "user", { text: typed === undefined ? text : maskSecrets(typed), origin, ...(sender ? { sender: { id: maskSecrets(sender.id) } } : {}) }));
+    }
     if (role === "toolResult" && typeof toolCallId === "string")
       Object.assign(record, { result: { call: toolCallId, text: shorten(text), ok: isError !== true } });
     if (role !== "assistant") return;

@@ -39,6 +39,8 @@ export function observeReplies(api: Api) {
   api.on("session_start", clear);
   api.on("session_shutdown", clear);
   api.on("session_compact", clear);
+  // The proposal stays on the branch that was left; an answer on the new one is not about it.
+  api.on("session_tree", clear);
   api.on("agent_settled", ({ aborted }) => {
     const proposal = last;
     clear();

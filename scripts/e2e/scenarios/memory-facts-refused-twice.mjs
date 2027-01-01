@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { check, equal } from "../lib.mjs";
 import { rpc } from "./plan-work-verify.mjs";
 
-const bad = { name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Fridays", date: "someday" } };
+const bad = { name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Fridays", date: "someday", source: { sessionId: "s", messageId: "m" } } };
 
 export default async function scenario(world) {
   world.settings({ kibitzer: { enabled: false }, models: { categories: { quick: ["script/second"] } }, memory: { facts: { debounceSettles: 1 }, reflection: { enabled: false }, dream: { enabled: false } } });
   world.script([
-    { model: "second", match: '"primaryHuman"', times: 1, toolCalls: [{ name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05" } }, bad] },
+    { model: "second", match: '"primaryHuman"[\\s\\S]*?"conversation": "([^"]+)"[\\s\\S]*?"message": "([^"]+)"', times: 1, toolCalls: [{ name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05", source: { sessionId: "$1", messageId: "$2" } } }, bad] },
     { model: "second", onTool: "record_fact", toolCalls: [bad] },
     { model: "main", text: "Noted." },
   ]);

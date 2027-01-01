@@ -29,7 +29,7 @@ Send one `thread_send` per target. Put all of them in one batch of tool calls; t
 - A status you send again and again gets a `collapse_key`: it replaces your earlier one that the session has not read yet.
 - Say who you are and what you need. The receiver sees your session as `sender_session` and answers with its own `thread_send`, which reaches you as a `THREAD_MESSAGE`.
 - `delivery: "auto"` (the default) starts an idle session and enters a running turn; `follow_up` waits for the end of the running turn.
-- A closed session without a terminal is started again by the message (`woken: true`); one with a terminal takes it at its next start (`queued_offline`).
+- A closed session without a terminal is started again by the message (`woken: true`); one with a terminal takes it at its next start (`queued_offline`). When the start fails the answer carries `not_woken` with the reason - `folder_missing` names a working folder that is gone - and the message waits for a later start.
 
 Limits that apply per target:
 
@@ -72,7 +72,8 @@ Then retry only the rejected targets that the table below lets you retry, with t
 | Code | When | Do |
 |---|---|---|
 | `not_found` | No session has that id or name. | List again and use a `thread_id` from it. |
-| `ambiguous_target` | Several sessions match the name. | Use the `thread_id` from `details.candidates`. |
+| `unreadable` | A saved session is there but could not be read (permissions, a damaged file). | Fix what `details.path` names, then try again. |
+| `ambiguous_target` | Several sessions match the name, or two saved files carry the same id. | Use the `thread_id` from `details.candidates`, or remove the stale copy. |
 | `scope_denied` | The session is in another workspace. | Add `all_scope: true` if the user asked for it; else skip it. |
 | `not_resumable` | Nothing runs that session, or the message expired, was replaced or withdrawn. | List again. Send once more only if it still matters. |
 | `host_unavailable` | The session did not answer the request. | Retry that target once later. |

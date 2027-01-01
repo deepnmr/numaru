@@ -54,6 +54,20 @@ test("role alone, indirect inputs, intervening messages, negation and secret quo
   expect(repo.run(["log", "-p"]).stdout).not.toContain(secret);
 });
 
+test("an answer after a move to another branch is not tied to the proposal that was left behind", async () => {
+  const { fake, repo, propose, reply, save } = setup();
+  await propose();
+  await fake.fire("session_tree", { newLeafId: "m1", oldLeafId: "m2" });
+  await reply("yes");
+  await save("yes");
+  expect(repo.read("notes/theme.md")).toContain("provenance: agent");
+  // A proposal made on the new branch counts again.
+  await propose();
+  await reply("yes");
+  await save("yes");
+  expect(repo.log("HEAD", ["-1"])[0]?.trailers["Numaru-Claim-Source"]).toBe("user");
+});
+
 test("memory journal excludes free-form receipt evidence", () => {
   const { fake } = setup();
   const call = { type: "toolCall", id: "id", name: "memory", arguments: { source: "user", user_quote: "private input" } };

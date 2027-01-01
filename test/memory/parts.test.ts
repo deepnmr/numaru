@@ -50,7 +50,7 @@ test("a job over the memory is told what it may read, and to open a path of the 
   }
 });
 
-test("a dream is told to move and join, in that order, and never to cut text for the size", () => {
+test("a dream is told to move, in that order, and never to cut text for the size", () => {
   const steps = ['1. Move notes whose "expires" has passed', "2. Where the very same line stands more than once", "3. Move notes or passages that are not needed every time"].map((step) => dreamPersona.indexOf(step));
   expect(steps.every((at) => at > 0)).toBe(true);
   expect([...steps].sort((a, b) => a - b)).toEqual(steps);
@@ -64,6 +64,17 @@ test("a dream is told to move and join, in that order, and never to cut text for
   }
 });
 
+test("a dream is told to keep each line in every folder, to archive word for word and to leave skills in place", () => {
+  expect(dreamPersona).toContain("each line of each note, in every folder, has to stand in the notes as often as before");
+  expect(dreamPersona).toContain('"## notes/facts/2026-03.md". Only when the full text stands there, remove the original.');
+  expect(dreamPersona).toContain("leave every copy and name the line in the report");
+  expect(dreamPersona).toContain("Its folder and its text stay.");
+  expect(dreamPersona).not.toMatch(/summarize them|Remove its folder|keep the best wording|Merge copies|Correct that step only/);
+  expect(dreamPersona).toContain("has to stay in the notes of that person or move to a note outside people/");
+  // The reflection keeps its own rules for skills.
+  expect(reflectionPersona).toContain("Correct that step only.");
+});
+
 test("a last dream in the future, left by a clock that was set back, holds no dream up", () => {
   const { repo } = open();
   const now = Date.parse("2026-12-31T12:00:00.000Z");
@@ -74,20 +85,21 @@ test("a last dream in the future, left by a clock that was set back, holds no dr
   new Journal(repo.runtime, "c").add([{ kind: "user", text: "x".repeat(9000), at: "", line: "x", message: "x" }]);
   for (const origin of ["pressure", "idle", "shutdown"] as const) {
     last(now + 30 * 86_400_000);
-    expect(dreamRefusal(origin, defaults.dream, repo.runtime, now)).toBeUndefined();
+    expect(dreamRefusal(origin, defaults.dream, repo, now)).toBeUndefined();
     last(now);
-    expect(dreamRefusal(origin, defaults.dream, repo.runtime, now)).toBe("the last dream was too recent");
+    expect(dreamRefusal(origin, defaults.dream, repo, now)).toBe("the last dream was too recent");
   }
 });
 
 test("a dream for a large system folder waits an hour after the last one, and the check comes after every turn", async () => {
-  const runtime = join(open().fake.home, "runtime");
+  const { repo: early } = open();
+  const { runtime } = early;
   mkdirSync(runtime, { recursive: true });
   writeFileSync(join(runtime, "dream.json"), JSON.stringify({ lastDreamAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }));
-  expect(dreamRefusal("pressure", defaults.dream, runtime)).toBeUndefined();
-  expect(dreamRefusal("idle", defaults.dream, runtime)).toBe("the last dream was too recent");
+  expect(dreamRefusal("pressure", defaults.dream, early)).toBeUndefined();
+  expect(dreamRefusal("idle", defaults.dream, early)).toBe("the last dream was too recent");
   writeFileSync(join(runtime, "dream.json"), JSON.stringify({ lastDreamAt: new Date(Date.now() - 30 * 60_000).toISOString() }));
-  expect(dreamRefusal("pressure", defaults.dream, runtime)).toBe("the last dream was too recent");
+  expect(dreamRefusal("pressure", defaults.dream, early)).toBe("the last dream was too recent");
 
   const { fake, repo, seen, turn, end } = open({ work: () => ({}) });
   fake.setSettings("memory", { compileWarnTokens: 500, facts: { enabled: false }, reflection: { enabled: false } });

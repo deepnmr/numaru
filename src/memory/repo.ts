@@ -75,6 +75,10 @@ export interface GitOptions {
   timeoutMs?: number;
   /** Codes other than 0 that are an answer, not a failure. */
   accept?: "any";
+  /** A file to use as the index instead of the one of the folder. */
+  index?: string;
+  /** "latin1" gives one letter for each byte, for output whose sizes count bytes. */
+  encoding?: "latin1";
 }
 const gitEnv = (): NodeJS.ProcessEnv => ({
   ...childEnvironment(),
@@ -104,9 +108,9 @@ export function git(dir: string, args: readonly string[], options: GitOptions = 
     const attempt = () =>
       spawnSync("git", [...always, ...args], {
         cwd: dir,
-        env: gitEnv(),
+        env: options.index === undefined ? gitEnv() : { ...gitEnv(), GIT_INDEX_FILE: options.index },
         input: options.input,
-        encoding: "utf8",
+        encoding: options.encoding ?? "utf8",
         timeout: options.timeoutMs ?? 30_000,
         maxBuffer: 256 * 1024 * 1024,
         windowsHide: true,
@@ -267,7 +271,8 @@ export class Repo {
     const wanted = paths.filter((path) => tree.has(path));
     const found = new Map<string, string>();
     if (wanted.length === 0) return found;
-    const out = Buffer.from(this.run(["cat-file", "--batch"], { input: `${wanted.map((path) => tree.get(path)).join("\n")}\n` }).stdout, "utf8");
+    // Read as text, a file that is not UTF-8 would change its length, and every file after it would be cut at a wrong place.
+    const out = Buffer.from(this.run(["cat-file", "--batch"], { input: `${wanted.map((path) => tree.get(path)).join("\n")}\n`, encoding: "latin1" }).stdout, "latin1");
     let at = 0;
     for (const path of wanted) {
       const line = out.indexOf(10, at);

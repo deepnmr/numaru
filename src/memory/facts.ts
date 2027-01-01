@@ -7,7 +7,7 @@ import type { ModelRef } from "../contract.ts";
 import { withLockSync } from "../core/lock.ts";
 import { processAlive } from "../core/process.ts";
 import { ensurePrivateDir, isRecord, readJsonFile, writePrivateFile } from "../core/private-files.ts";
-import { agreementDefaults, agreementsPath, applyRecords, parseRecord, readLedger, renderLedger, type Agreement, type AgreementRecord, type AgreementSettings } from "./agreements.ts";
+import { agreementDefaults, agreementsPath, applyRecords, NotThePerson, parseRecord, personsTurn, readLedger, renderLedger, type Agreement, type AgreementRecord, type AgreementSettings } from "./agreements.ts";
 import { queueRefusals } from "./agreement-notices.ts";
 import { failureCause, maskSecrets, MemoryError, parseFile, renderFile, secretLike } from "./files.ts";
 import { Journal, maxPayload, spoken, type Row } from "./journal.ts";
@@ -383,20 +383,23 @@ async function once({ repo, prepare, models, people: limits, agreements: agreein
   if (picked.tooLarge.length > 0) queue.failed(picked.tooLarge, run, "too_large", `One part of the conversation is larger than ${maxPayload} bytes.`);
   if (picked.ranges.length === 0) return "empty";
   if (!queue.claim(run, picked.ranges)) return "busy";
-  const dir = ensurePrivateDir(join(queue.dir, "runs", run));
+  // From here on the claim is this run's: whatever fails, the end gives it back, or this session stays busy until it ends.
+  const dir = join(queue.dir, "runs", run);
   const drop = () => {
     // The input is a copy of the conversation; it is not kept.
     try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      if (existsSync(dir)) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     } catch (error) {
       // Windows keeps a folder a process still works in; this runs in an abort listener, where a throw ends the session.
       if (process.platform !== "win32") throw error;
+    } finally {
+      queue.release(run);
     }
-    queue.release(run);
   };
-  // A session that ends has no time to wait. Its job counts as not started, not as failed.
-  signal.addEventListener("abort", drop, { once: true });
   try {
+    // A session that ends has no time to wait. Its job counts as not started, not as failed.
+    signal.addEventListener("abort", drop, { once: true });
+    ensurePrivateDir(dir);
     const input = join(dir, "payload.json");
     const output = join(dir, "facts.jsonl");
     writePrivateFile(input, text(picked.payload));
@@ -416,9 +419,23 @@ async function once({ repo, prepare, models, people: limits, agreements: agreein
     let records: AgreementRecord[];
     try {
       const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
-      facts = lines(output).map((line) => parseFact(JSON.parse(line)));
+      // The tools refuse such a record already; one that is here all the same costs itself, not the batch.
+      const proven = <T>(file: string, read: (value: unknown) => T): T[] =>
+        lines(file).flatMap((line) => {
+          try {
+            return [read(JSON.parse(line))];
+          } catch (error) {
+            if (error instanceof NotThePerson) return [];
+            throw error;
+          }
+        });
+      facts = proven(output, (value) => {
+        const fact = parseFact(value);
+        personsTurn((value as { source?: unknown }).source, picked.payload);
+        return fact;
+      });
       const known = new Map((picked.payload.agreements ?? []).map((item) => [item.id, item.text]));
-      records = policy.enabled ? lines(agreementsFile(output)).map((line) => parseRecord(JSON.parse(line), picked.payload, known)) : [];
+      records = policy.enabled ? proven(agreementsFile(output), (value) => parseRecord(value, picked.payload, known)) : [];
     } catch (error) {
       queue.failed(picked.ranges, run, "invalid_extraction", String(error));
       return "failed";

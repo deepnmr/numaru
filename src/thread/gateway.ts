@@ -1,6 +1,6 @@
 // Everything a session can do with another one. The tools, `nmr thread` and the layers above numaru all go through here and
 // differ only in who is calling.
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve as resolvePath } from "node:path";
 import type { ModelRef } from "../contract.ts";
@@ -11,12 +11,13 @@ import { Refused, request, Unreached, type Address, type Info } from "./endpoint
 import { answer, fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { follow, type FollowInput, type Shown } from "./follow.ts";
 import { hostStarter, readLaunch, startHosted, type HostedRequest } from "./hosting.ts";
+import { maskQuestions } from "./follow-state.ts";
 import * as limits from "./limits.ts";
-import { enqueue, fateOf, findMessage, once, retract, settleSend, undelivered, type Fate, type Mode, type Origin, type SendRequest, type Sent } from "./messages.ts";
+import { enqueue, fateOf, findMessage, once, retract, settleSend, undelivered, type Fate, type Mode, type NotWoken, type Origin, type SendRequest, type Sent } from "./messages.ts";
 import { notifyOpeners } from "./notice.ts";
 import { createRelay, decision, notAllowed, type HandOver } from "./relay.ts";
 import { makeWorktree, removeWorktree, type ThreadWorktree, type WorktreeRequest } from "./worktree.ts";
-import { findSaved, findSavedByStart, readFacts, readTranscript, type Part, type ReadOptions, type Saved } from "./sessions.ts";
+import { findSaved, findSavedByStart, readFacts, readTranscript, savedAt, type Part, type ReadOptions, type Saved } from "./sessions.ts";
 
 export const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export interface Caller {
@@ -71,7 +72,7 @@ const row = (entry: Entry): ThreadRow => ({
   ...(entry.info?.created_by ? { created_by: { thread: entry.info.created_by } } : {}),
   ...(entry.info?.archived ? { archived: true } : {}),
   ...(entry.info?.user_is_writing ? { user_is_writing: true } : {}),
-  ...(entry.info?.waiting.length ? { waiting: entry.info.waiting } : {}),
+  ...(entry.info?.waiting.length ? { waiting: maskQuestions(entry.info.waiting) } : {}),
   ...(entry.note ? { error_note: entry.note } : {}),
 });
 
@@ -132,6 +133,14 @@ export interface CreateFrom {
   configRoot: string;
   model: ModelRef | undefined;
   models: () => readonly ModelRef[];
+}
+/** Whether no folder is there. One that cannot be looked at may be. */
+function folderMissing(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isDirectory() !== true;
+  } catch {
+    return false;
+  }
 }
 const full = ({ provider, id }: ModelRef) => `${provider}/${id}`;
 /** A text that names a file, not a session: a saved conversation, or a path that begins like one. */
@@ -215,9 +224,9 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
   /** A session by the path of its saved file. */
   async function byPath(address: string, scope: Scope): Promise<Entry> {
     const path = resolvePath(caller().cwd, address.startsWith("~") ? join(homedir(), address.slice(2)) : address);
-    const facts = readFacts(path);
+    const facts = savedAt(path);
     if (!facts) throw new Refusal("not_found", `${path} is no saved session.`, { path }, "Give the path of a session file, or the thread_id from thread_list.");
-    const entry: Entry = (await openById(facts.id)) ?? { ...facts, thread_id: facts.id, title: facts.opening, file: path, status: "resumable" };
+    const entry: Entry = (await openById(facts.id)) ?? { ...facts, thread_id: facts.id, title: facts.opening, status: "resumable" };
     if (inScope([entry], scope).length === 0) throw new Refusal("scope_denied", `That session belongs to another workspace (${entry.cwd}).`, { cwd: entry.cwd });
     return entry;
   }
@@ -275,16 +284,19 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
   /**
    * Starts a closed session without a terminal again, so that it takes what waits for it. One that had a terminal, or is
    * still running, is left alone. However many messages come, it is started once until it has come up or a minute passed.
+   * Undefined when there was nothing to start, else whether that worked.
    */
-  async function wakeUp(id: string): Promise<boolean> {
-    if (!wakes()) return false;
+  async function wakeUp(id: string): Promise<{ woken: true } | { not_woken: NotWoken } | undefined> {
+    if (!wakes()) return undefined;
     const row = await store.read((tx) => tx.one("SELECT surface, cwd, file, launch, socket, pid, started FROM sessions WHERE id = ?", id));
     const launch = readLaunch(text(row?.launch));
     const cwd = text(row?.cwd);
     const file = text(row?.file);
-    if (row?.surface !== "hosted" || !launch || !cwd || !file || !existsSync(file)) return false;
+    if (row?.surface !== "hosted" || !launch || !cwd || !file || !existsSync(file)) return undefined;
     const pid = number(row.pid);
-    if (row.socket !== null && pid !== null && !(await gone({ pid, started: text(row.started) }))) return false;
+    if (row.socket !== null && pid !== null && !(await gone({ pid, started: text(row.started) }))) return undefined;
+    const missing = { not_woken: { reason: "folder_missing" as const, path: cwd } };
+    if (folderMissing(cwd)) return missing;
     const now = store.now();
     const claimed = await store.write(
       (tx) =>
@@ -293,8 +305,16 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
           ...[now, id, row.socket ?? null, now - limits.hostStartMs],
         ) === 1,
     );
-    if (claimed) hostStarter.wake({ agentDir, id, cwd, launch });
-    return claimed;
+    if (!claimed) return undefined;
+    try {
+      await hostStarter.wake({ agentDir, id, cwd, launch });
+      return { woken: true };
+    } catch (error) {
+      // Nothing was started, so the next message need not wait out the minute.
+      await store.write((tx) => tx.run("UPDATE sessions SET woken_at = NULL WHERE id = ? AND woken_at = ?", id, now));
+      if (folderMissing(cwd)) return missing;
+      return { not_woken: { reason: "start_failed", path: cwd, message: error instanceof Error ? error.message : String(error) } };
+    }
   }
   async function deliver(send: SendRequest, entry: Pick<Entry, "address" | "thread_id">): Promise<Sent> {
     if (send.mode === "steer" && !entry.address) return fail("turn_conflict", "The session is not open, so it has no turn to steer.");
@@ -308,9 +328,9 @@ export function createGateway({ agentDir, store, caller, wakes }: { agentDir: st
         // The message is safe in the store; the session finds it by itself or at its next start.
         reached = false;
       }
-    const woken = !reached && (await wakeUp(entry.thread_id).catch(() => false));
+    const start = reached ? undefined : await wakeUp(entry.thread_id).catch(() => undefined);
     const sent = await settleSend(store, send, written.fresh, !reached);
-    return woken && sent.kind === "ok" ? { ...sent, woken: true } : sent;
+    return start && sent.kind === "ok" ? { ...sent, ...start } : sent;
   }
   const relay = createRelay(store, {
     async hand(session, answer): Promise<HandOver> {

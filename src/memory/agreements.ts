@@ -4,6 +4,7 @@
 // /agreements.
 import { createHash } from "node:crypto";
 import { expiresAt, parseFile, renderFile } from "./files.ts";
+import { byPerson } from "./origin.ts";
 
 export const agreementsPath = "system/agreements.md";
 const description = "Agreements - standing rules of work with my person, and how often a break of each was recorded";
@@ -217,12 +218,29 @@ export function textProblem(text: string): string | undefined {
 }
 export const cleanText = (text: string) => text.trim().replace(/\s+/g, " ");
 
+/** The record rests on words that are not proven to be the person's. It alone is left out; the others of the run stay. */
+export class NotThePerson extends Error {}
+interface Evidence {
+  entries: { conversation: string; rows: { kind: string; message: string; origin?: unknown; sender?: unknown }[] }[];
+}
+/** The turn a record names as its source, which must be one the person wrote themselves. */
+export function personsTurn(value: unknown, payload: Evidence): Source {
+  const source = value as Record<string, unknown> | undefined;
+  if (typeof source !== "object" || source === null || typeof source.sessionId !== "string" || typeof source.messageId !== "string")
+    throw new NotThePerson("source needs the conversation (sessionId) and the message (messageId) of the person's turn");
+  const { sessionId, messageId } = source;
+  const rows = payload.entries.flatMap((entry) => (entry.conversation === sessionId ? entry.rows.filter((row) => row.kind === "user" && row.message === messageId) : []));
+  if (rows.length === 0) throw new NotThePerson("source must name a request of the person in entries: its conversation and its message");
+  if (!rows.every(byPerson)) throw new NotThePerson('the person did not write that message: only a row of kind "user" with origin "person" and no sender can be a source.');
+  return { sessionId, messageId };
+}
+
 /**
  * One call of record_agreement, checked against the payload: its turn must be a request of the person in it. `known`
  * has the text of each agreement by id. A field that belongs to the other action is dropped; only "new" with the id of
  * an agreement is asked back, because either half of it may be the mistake.
  */
-export function parseRecord(value: unknown, payload: { entries: { conversation: string; rows: { kind: string; message: string }[] }[] }, known: ReadonlyMap<string, string>): AgreementRecord {
+export function parseRecord(value: unknown, payload: Evidence, known: ReadonlyMap<string, string>): AgreementRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("an agreement is an object");
   const record = value as Record<string, unknown>;
   const extra = Object.keys(record).find((key) => !["action", "id", "applies", "text", "date", "source"].includes(key));
@@ -231,12 +249,7 @@ export function parseRecord(value: unknown, payload: { entries: { conversation: 
   if (meant !== undefined)
     throw new Error(`${String(record.id)} is the agreement ${JSON.stringify(meant)}. Did the person complain that it was broken? Then use action "reaffirm" with this id. Is it another rule? Then leave the id out. Did they only state it again? Then record nothing.`);
   if (!realDate(record.date)) throw new Error("date is a day, YYYY-MM-DD");
-  const source = record.source as Record<string, unknown> | undefined;
-  if (typeof source !== "object" || source === null || typeof source.sessionId !== "string" || typeof source.messageId !== "string")
-    throw new Error("source needs the conversation (sessionId) and the message (messageId) of the person's turn");
-  const turn = { sessionId: source.sessionId, messageId: source.messageId };
-  if (!payload.entries.some((entry) => entry.conversation === turn.sessionId && entry.rows.some((row) => row.kind === "user" && row.message === turn.messageId)))
-    throw new Error("source must name a request of the person in entries: its conversation and its message");
+  const turn = personsTurn(record.source, payload);
   const text = record.text === undefined ? undefined : cleanText(String(record.text));
   const problem = text === undefined ? undefined : textProblem(text);
   if (problem) throw new Error(problem);

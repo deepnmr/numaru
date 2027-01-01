@@ -36,6 +36,9 @@ export interface FollowPorts {
 }
 type Ending = { how: "full" | "stopped" | "unreachable" | "lost"; reached: boolean } | { how: "moved"; to: Address; reached: true } | { how: "closed"; reason: string; reached: true };
 
+/** A timer set for longer than this fires at once. */
+const longestTimerMs = 2 ** 31 - 1;
+
 const sameAddress = (one: Address | undefined, other: Address | undefined) => one?.socket === other?.socket && one?.secret === other?.secret;
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
@@ -57,7 +60,7 @@ export async function follow(ports: FollowPorts, input: FollowInput, show: (even
   const quit = () => stop.abort();
   if (signal?.aborted || most === 0) quit();
   signal?.addEventListener("abort", quit, { once: true });
-  const timer = most === undefined ? undefined : setTimeout(quit, most);
+  const timer = most === undefined ? undefined : setTimeout(quit, Math.min(most, longestTimerMs));
   let cause: "start" | "restart" | "taken_over" = "start";
   let turn: string | undefined;
   let dropped = 0;

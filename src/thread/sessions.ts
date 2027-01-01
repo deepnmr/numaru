@@ -1,14 +1,16 @@
 // What the saved conversations tell: who a session is without reading all of it, and what was said in it.
-import { closeSync, fstatSync, openSync, readdirSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, type Dirent } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "../core/private-files.ts";
 import { redactSecrets } from "../core/secrets.ts";
-import { fail, type Failure, type Outcome } from "./errors.ts";
+import { fail, Refusal, type Failure, type Outcome } from "./errors.ts";
 import { normalName } from "./address.ts";
 import * as limits from "./limits.ts";
 
 const windowBytes = 64 * 1024;
+/** The longest first line that is still read as the header of a session. */
+const headerBytes = 1024 * 1024;
 const titleChars = 60;
 /** Session entry type of a message that came from another session. */
 export const deliveryType = "thread-delivery";
@@ -38,25 +40,41 @@ const plain = (content: unknown): string =>
       ? content.map((part: unknown) => (isRecord(part) && part.type === "text" ? String(part.text) : "")).join(" ")
       : "";
 
-/** Reads both ends of a session file. Undefined when it is not one. */
+const isGone = (error: unknown) => isRecord(error) && error.code === "ENOENT";
+
+/** Reads both ends of a session file. Undefined when it is not one or cannot be read. */
 export function readFacts(path: string): Facts | undefined {
+  const found = inspect(path);
+  return found === "unreadable" ? undefined : found;
+}
+/** Like `readFacts`, but tells a file that cannot be read from one that is not there or is no session. */
+function inspect(path: string): Facts | "unreadable" | undefined {
   let fd: number;
   try {
     fd = openSync(path, "r");
-  } catch {
-    return undefined;
+  } catch (error) {
+    return isGone(error) ? undefined : "unreadable";
   }
   try {
-    const { size } = fstatSync(fd);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return undefined;
+    const { size } = stat;
     const piece = (from: number, length: number) => {
       const buffer = Buffer.alloc(length);
       return buffer.toString("utf8", 0, readSync(fd, buffer, 0, length, from));
     };
-    const head = piece(0, Math.min(size, windowBytes)).split("\n");
+    let start = piece(0, Math.min(size, windowBytes));
+    let read = Math.min(size, windowBytes);
+    if (read < size && !start.includes("\n")) {
+      read = Math.min(size, headerBytes);
+      start = piece(0, read);
+    }
+    // Another program may have saved the file with a byte order mark.
+    const head = start.replace(/^\uFEFF/, "").split("\n");
     const header = parse(head[0] ?? "");
     if (header?.type !== "session" || typeof header.id !== "string" || typeof header.cwd !== "string" || typeof header.timestamp !== "string") return undefined;
     // The first piece of the tail may be the end of a longer line.
-    const tail = size > windowBytes ? piece(Math.max(windowBytes, size - windowBytes), Math.min(windowBytes, size - windowBytes)).split("\n").slice(1) : [];
+    const tail = size > read ? piece(Math.max(read, size - windowBytes), Math.min(windowBytes, size - read)).split("\n").slice(1) : [];
     let name: string | null = null;
     let opening: string | null = null;
     for (const line of [...head, ...tail]) {
@@ -68,6 +86,8 @@ export function readFacts(path: string): Facts | undefined {
     // Only a complete last line proves when the session was last active.
     const last = parse((tail.length > 0 ? tail : head).findLast((line) => line.trim() !== "") ?? "");
     return { id: header.id, cwd: header.cwd, created_at: header.timestamp, updated_at: typeof last?.timestamp === "string" ? last.timestamp : null, name, opening };
+  } catch {
+    return "unreadable";
   } finally {
     closeSync(fd);
   }
@@ -79,52 +99,66 @@ export interface Saved extends Facts {
 /** Folder name the engine gives the sessions of a working folder, without its end: folders below it begin the same way. */
 const folderPrefix = (cwd: string) => `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}-`;
 
-function listed(dir: string): string[] {
+const unreadable = (path: string, what: string) => new Refusal("unreadable", `${path} cannot be read, so it is not known whether ${what}.`, { path });
+/** What a folder holds. One that is not there holds nothing; one that cannot be read proves nothing. */
+function listed(dir: string): Dirent[] {
   try {
-    return readdirSync(dir);
-  } catch {
-    return [];
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if (isGone(error)) return [];
+    throw unreadable(dir, "the session is saved there");
   }
 }
+const sessionFolders = (top: string): string[] =>
+  listed(top)
+    .filter((entry) => entry.name.startsWith("--") && !entry.isFile())
+    .map(({ name }) => name);
+const filesIn = (dir: string): string[] =>
+  listed(dir)
+    .filter(({ name }) => name.endsWith(".jsonl"))
+    .map(({ name }) => join(dir, name));
 
-/** Saved sessions with this id, else with this name in the given working folders (all of them without `roots`). */
+/** The sessions among these files. When none is, a file that could not be read may have been the one. */
+function savedIn(files: readonly string[], wanted: (facts: Facts) => boolean): Saved[] {
+  let unread: string | undefined;
+  const found = files.flatMap((file) => {
+    const facts = inspect(file);
+    if (facts === "unreadable") unread ??= file;
+    return typeof facts === "object" && wanted(facts) ? [{ ...facts, file }] : [];
+  });
+  if (found.length === 0 && unread !== undefined) throw unreadable(unread, "it is the session");
+  return found;
+}
+/** The session saved in this file. Undefined when there is none; a file that cannot be read is refused as `unreadable`. */
+export const savedAt = (file: string): Saved | undefined => savedIn([file], () => true)[0];
+
+/**
+ * Saved sessions with this id, else with this name in the given working folders (all of them without `roots`). Refuses with
+ * `unreadable` when a folder or file could not be read and the session may be in it.
+ */
 export function findSaved(agentDir: string, address: string, roots: readonly string[] | undefined, idOnly = false): Saved[] {
   const top = join(agentDir, "sessions");
-  const read = (file: string): Saved[] => {
-    const facts = readFacts(file);
-    return facts ? [{ ...facts, file }] : [];
-  };
-  const folders = listed(top).filter((name) => name.startsWith("--"));
-  const byId = folders.flatMap((folder) =>
-    listed(join(top, folder))
-      .filter((name) => name.endsWith(`_${address}.jsonl`))
-      .flatMap((name) => read(join(top, folder, name)))
-      .filter(({ id }) => id === address),
-  );
+  const folders = sessionFolders(top);
+  const named = folders.flatMap((folder) => filesIn(join(top, folder))).filter((file) => file.endsWith(`_${address}.jsonl`));
+  const byId = savedIn(named, ({ id }) => id === address);
   if (byId.length > 0 || idOnly) return byId;
   const wanted = normalName(address);
   const prefixes = roots?.map(folderPrefix);
-  return folders
-    .filter((folder) => !prefixes || prefixes.some((prefix) => folder.startsWith(prefix)))
-    .flatMap((folder) =>
-      listed(join(top, folder))
-        .filter((name) => name.endsWith(".jsonl"))
-        .flatMap((name) => read(join(top, folder, name)))
-        .filter(({ name }) => name !== null && normalName(name) === wanted),
-    );
+  const near = folders.filter((folder) => !prefixes || prefixes.some((prefix) => folder.startsWith(prefix)));
+  return savedIn(
+    near.flatMap((folder) => filesIn(join(top, folder))),
+    ({ name }) => name !== null && normalName(name) === wanted,
+  );
 }
 
-/** Saved sessions whose id begins like this. */
+/** Saved sessions whose id begins like this. Refuses as `findSaved` does. */
 export function findSavedByStart(agentDir: string, start: string): Saved[] {
   const top = join(agentDir, "sessions");
-  return listed(top)
-    .filter((name) => name.startsWith("--"))
-    .flatMap((folder) => listed(join(top, folder)).map((name) => join(top, folder, name)))
-    .filter((file) => file.endsWith(".jsonl") && file.slice(file.lastIndexOf("_") + 1).startsWith(start))
-    .flatMap((file) => {
-      const facts = readFacts(file);
-      return facts?.id.startsWith(start) ? [{ ...facts, file }] : [];
-    });
+  const files = sessionFolders(top).flatMap((folder) => filesIn(join(top, folder)));
+  return savedIn(
+    files.filter((file) => file.slice(file.lastIndexOf("_") + 1).startsWith(start)),
+    ({ id }) => id.startsWith(start),
+  );
 }
 
 /** Which of these messages the saved conversation holds. */

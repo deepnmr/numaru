@@ -30,7 +30,7 @@ export default function (pi) {
     memory: { facts: { debounceSettles: 1 }, reflection: { trigger: { stepCount: 2 } }, dream: { enabled: false } },
   });
   world.script([
-    { model: "second", match: '"primaryHuman"', times: 1, toolCalls: [{ name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05" } }] },
+    { model: "second", match: '"primaryHuman"[\\s\\S]*?"conversation": "([^"]+)"[\\s\\S]*?"message": "([^"]+)"', times: 1, toolCalls: [{ name: "record_fact", arguments: { scope: "project", text: "Deploys happen on Tuesdays", date: "2026-01-05", source: { sessionId: "$1", messageId: "$2" } } }] },
     { model: "second", match: job("steps"), times: 1, toolCalls: [{ name: "read", arguments: { path: "$2" } }] },
     { model: "second", onTool: "read", text: "Summary: nothing to keep." },
     { model: "second", text: "none" },

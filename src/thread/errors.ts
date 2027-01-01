@@ -3,6 +3,7 @@ export type Code =
   | "invalid_arguments"
   | "caller_context_missing"
   | "not_found"
+  | "unreadable"
   | "ambiguous_target"
   | "scope_denied"
   | "name_conflict"
@@ -44,6 +45,7 @@ const next: Record<Code, string> = {
   invalid_arguments: "Correct the arguments as the message says and call again.",
   caller_context_missing: "Name the session by its thread_id or name from thread_list.",
   not_found: "Look the session up with thread_list, with all_scope when the user meant another workspace.",
+  unreadable: "The session may exist all the same. Make what the message names readable for this user, then try again.",
   ambiguous_target: "Use the thread_id of the one you mean from the candidates.",
   name_conflict: "Choose another name, or use that session by its thread_id.",
   unsupported: "This cannot be done here. Tell the user.",

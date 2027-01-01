@@ -13,6 +13,15 @@ test("an already cancelled follow skips discovery", async () => {
   expect(await follow({ find, holder }, { thread: "alias" }, () => {}, AbortSignal.abort())).toMatchObject({ end: "cancelled" });
 });
 
+test("a wait longer than a timer can hold does not end at once", async () => {
+  const stop = new AbortController();
+  const find = () => new Promise<never>(() => {});
+  const result = follow({ find, holder }, { thread: "alias", wait_ms: 2 ** 31 }, () => {}, stop.signal);
+  await Bun.sleep(50);
+  stop.abort();
+  expect(await result).toMatchObject({ end: "cancelled" });
+});
+
 for (const end of ["timeout", "cancelled"] as const) {
   test(`${end} interrupts stalled discovery`, async () => {
     const stop = new AbortController();

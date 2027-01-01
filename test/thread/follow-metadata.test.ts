@@ -16,14 +16,14 @@ test("follow masks display metadata before transmission but preserves routing ID
   const fake = createFake();
   try {
     const ids = { thread_id: `thread/${key}`, turn_id: `turn/${key}`, created_by: `parent/${key}` };
-    const question = { request_id: `ask/${key}`, kind: "select", title: key, options: [key] };
+    const question = { request_id: `ask/${key}`, kind: "select", title: key, options: [key], placeholder: key };
     const reader = createWatchers(fake.api).open({
       ...state, ...ids, name: key, cwd: `/${key}`, file: `/${key}.json`, model: `local/${key}`, thinking: key, waiting: [question],
     });
     reader.stop();
     expect(reader.first).toMatchObject({
       ...ids, name: mask, cwd: `/${mask}`, file: `/${mask}.json`, model: `local/${mask}`, thinking: mask,
-      waiting: [{ ...question, title: mask, options: [mask] }],
+      waiting: [{ ...question, title: mask, options: [mask], placeholder: mask }],
     });
   } finally {
     fake.dispose();

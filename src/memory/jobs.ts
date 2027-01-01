@@ -9,7 +9,7 @@ import { launchInvocation, memoryRole } from "../core/launch.ts";
 import { writePrivateFile } from "../core/private-files.ts";
 import { baseVariable, confine, guardFile, guardVariable, inputsVariable, jobTools, kindVariable, messageVariable, withoutCredentials } from "./confine.ts";
 import { MemoryError } from "./files.ts";
-import { parseRecord, recordLimits } from "./agreements.ts";
+import { parseRecord, personsTurn, recordLimits } from "./agreements.ts";
 import { parseFact, type Payload } from "./facts.ts";
 import { factsPersona } from "./prompts.ts";
 import type { Kind } from "./screen.ts";
@@ -264,6 +264,17 @@ export const memoryJob: FeatureModule = {
       abort();
       return textResult(`Not kept: ${reason} This same call was refused before, so the run ends here; what was kept so far stays.`, undefined, true);
     };
+    let payload: Payload | undefined;
+    const given = () => (payload ??= JSON.parse(readFileSync(process.env[inputVariable] ?? "", "utf8")) as Payload);
+    const turn = (what: string) => ({
+      type: "object",
+      additionalProperties: false,
+      required: ["sessionId", "messageId"],
+      properties: {
+        sessionId: { type: "string", description: `conversation of the entry with ${what}` },
+        messageId: { type: "string", description: 'message of that row, which has the kind "user", the origin "person" and no sender' },
+      },
+    });
     const over = () => textResult("This run has ended; call nothing more.", undefined, true);
     api.registerTool({
       name: "record_fact",
@@ -271,7 +282,7 @@ export const memoryJob: FeatureModule = {
       parameters: {
         type: "object",
         additionalProperties: false,
-        required: ["scope", "text", "date"],
+        required: ["scope", "text", "date", "source"],
         properties: {
           scope: { type: "string", enum: ["person", "project"] },
           person: {
@@ -282,19 +293,20 @@ export const memoryJob: FeatureModule = {
           },
           text: { type: "string", minLength: 1, maxLength: 2000 },
           date: { type: "string", description: "YYYY-MM-DD" },
+          source: turn("the person's statement"),
         },
       },
       async execute(args, context) {
         if (ended) return over();
         try {
-          appendFileSync(output, `${JSON.stringify(parseFact(args))}\n`, { mode: 0o600 });
+          const fact = parseFact(args);
+          appendFileSync(output, `${JSON.stringify({ ...fact, source: personsTurn(args.source, given()) })}\n`, { mode: 0o600 });
           return textResult(`Kept (${++count}).`);
         } catch (error) {
           return refuse(args, error instanceof Error ? error.message : String(error), () => context.session.abort());
         }
       },
     });
-    let payload: Payload | undefined;
     let agreements = { count: 0, bytes: 0 };
     const recorded = new Set<string>();
     api.registerTool({
@@ -310,21 +322,13 @@ export const memoryJob: FeatureModule = {
           applies: { type: "string", enum: ["global", "project"], description: "For new: global for a way of working, wherever it was said; project only for what the person limits to this project or what exists only there" },
           text: { type: "string", description: "The rule, one imperative sentence of at most 240 characters that names no single task, pull request or date" },
           date: { type: "string", description: "YYYY-MM-DD" },
-          source: {
-            type: "object",
-            additionalProperties: false,
-            required: ["sessionId", "messageId"],
-            properties: {
-              sessionId: { type: "string", description: "conversation of the entry with the person's rule or complaint" },
-              messageId: { type: "string", description: "message of that request of the person" },
-            },
-          },
+          source: turn("the person's rule or complaint"),
         },
       },
       async execute(args, context) {
         if (ended) return over();
         try {
-          payload ??= JSON.parse(readFileSync(process.env[inputVariable] ?? "", "utf8")) as Payload;
+          const payload = given();
           if (!payload.agreements) throw new Error("agreements are turned off.");
           const record = parseRecord(args, payload, new Map(payload.agreements.map((item) => [item.id, item.text])));
           const line = `${JSON.stringify(record)}\n`;

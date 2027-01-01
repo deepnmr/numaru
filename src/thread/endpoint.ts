@@ -31,8 +31,11 @@ export interface Info {
   thinking: string;
   /** The user is writing something. Messages wait until it is sent or deleted. */
   user_is_writing: boolean;
-  /** Questions of a session without a screen that somebody has to answer. `permission`: only the person may approve it. */
-  waiting: { request_id: string; kind: string; title: string; options?: string[]; permission?: true }[];
+  /**
+   * Questions of a session without a screen that somebody has to answer. `placeholder`: the hint its empty field would show.
+   * `permission`: only the person may approve it.
+   */
+  waiting: { request_id: string; kind: string; title: string; options?: string[]; placeholder?: string; permission?: true }[];
   /** The session that opened this one. */
   created_by?: string;
   archived?: true;

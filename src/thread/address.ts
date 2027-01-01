@@ -11,6 +11,8 @@ export interface Place {
   cwd: string;
   updated_at: string | null;
   status: "live" | "resumable";
+  /** Where its conversation is saved. */
+  file?: string | null;
 }
 export interface Scope {
   cwd: string;
@@ -117,8 +119,17 @@ export function resolve<T extends Place>(places: readonly T[], address: string, 
   const bad = unusable(address);
   if (bad) return bad;
   // An id names one session, so a hit elsewhere is never answered with "not found".
-  const byId = places.find((place) => place.thread_id === address);
-  if (byId) return inScope([byId], scope).length === 1 ? { kind: "ok", place: byId } : fail("scope_denied", `Session ${address} works in another workspace.`);
+  const byId = places.filter((place) => place.thread_id === address);
+  if (byId.length > 0 && inScope(byId, scope).length === 0) return fail("scope_denied", `Session ${address} works in another workspace.`);
+  if (byId.length === 1) return { kind: "ok", place: byId[0]! };
+  // Copies of one conversation can have gone different ways. Which one counts is not for us to guess.
+  if (byId.length > 1)
+    return fail(
+      "ambiguous_target",
+      `Session ${address} is saved in ${byId.length} files.`,
+      { ...candidates(byId), files: byId.flatMap(({ file }) => file ?? []) },
+      "Give the path of the file you mean instead of the thread_id.",
+    );
   const named = inScope(places.filter((place) => normalName(place.name ?? "") === normalName(address)), scope);
   if (named.length === 1) return { kind: "ok", place: named[0]! };
   if (named.length > 1) return fail("ambiguous_target", `${named.length} sessions are called "${address}".`, candidates(named), "Use the thread_id of the one you mean.");

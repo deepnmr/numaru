@@ -1,9 +1,12 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
+import type { FeatureModule } from "../../src/contract.ts";
 import { guardFile, showLimits } from "../../src/memory/confine.ts";
+import type { Payload } from "../../src/memory/facts.ts";
 import { createMemoryFeature } from "../../src/memory/index.ts";
 import type { JobResult, RunFacts, TidySpec } from "../../src/memory/jobs.ts";
+import { byPerson } from "../../src/memory/origin.ts";
 import { Repo } from "../../src/memory/repo.ts";
 import { projectKey } from "../../src/memory/files.ts";
 import { createFake, type Fake } from "../support/fake-api.ts";
@@ -12,7 +15,7 @@ export const good: JobResult = { code: 0, timedOut: false, stderr: "", blocked: 
 /** What a job does with the worktree it is given; returns its exit code and report. */
 export type Work = (spec: TidySpec, git: (...args: string[]) => string) => { code?: number; report?: string; stderr?: string; timedOut?: boolean } | "lost";
 
-export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unknown[] | JobResult; work?: Work } = {}) {
+export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unknown[] | JobResult; work?: Work; also?: FeatureModule[] } = {}) {
   const seen = { facts: [] as Parameters<RunFacts>[0][], jobs: [] as TidySpec[] };
   const ends: (() => void)[] = [];
   const fake = createFake(
@@ -21,7 +24,10 @@ export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unk
         seen.facts.push(spec);
         const result = options.facts?.(spec) ?? [];
         if (!Array.isArray(result)) return result;
-        for (const fact of result) appendFileSync(spec.output, `${JSON.stringify(fact)}\n`);
+        // A fact of a test rests on the first row the person wrote, unless it names its source.
+        const { entries } = JSON.parse(readFileSync(spec.input, "utf8")) as Payload;
+        const source = entries.flatMap(({ conversation, rows }) => rows.filter(byPerson).map(({ message }) => ({ sessionId: conversation, messageId: message })))[0];
+        for (const fact of result) appendFileSync(spec.output, `${JSON.stringify({ source, ...(fact as object) })}\n`);
         return good;
       },
       tidy(spec) {
@@ -43,17 +49,22 @@ export function world(options: { facts?: (input: Parameters<RunFacts>[0]) => unk
         return { pid: process.pid, warning: undefined, ended: promise };
       },
     }),
+    ...(options.also ?? []),
   );
   fake.hasUI = true;
   const repo = new Repo(fake.shared.configRoot(), projectKey(fake.home));
   let entries = 0;
-  /** Lets the session grow by one request and its answer, and ends the turn. */
-  const turn = async (request: string, answer = "Done.", more: { aborted?: boolean } = {}) => {
-    await fake.fire("input", { text: request, source: "interactive" });
-    await fake.fire("before_agent_start", { prompt: request, systemPrompt: "BASE" });
-    for (const [role, text] of [["user", request], ["assistant", answer]] as const) {
+  /** Lets the session grow by one request and its answer, and ends the turn. `becomes`: what the engine made of the request. */
+  const turn = async (request: string, answer = "Done.", more: { aborted?: boolean; source?: string; becomes?: string } = {}) => {
+    const sent = more.becomes ?? request;
+    await fake.fire("input", { text: request, source: more.source ?? "interactive" });
+    await fake.fire("before_agent_start", { prompt: sent, systemPrompt: "BASE" });
+    for (const [role, text] of [["user", sent], ["assistant", answer]] as const) {
       const id = `m${++entries}`;
-      append(fake, { type: "message", id, parentId: entries > 1 ? `m${entries - 1}` : null, timestamp: new Date().toISOString(), message: { role, content: [{ type: "text", text }] } });
+      const message = { role, content: [{ type: "text", text }], timestamp: Date.now() };
+      // As in the engine, the features hear of a message before the file holds it.
+      if (role === "user") await fake.fire("message_end", { message });
+      append(fake, { type: "message", id, parentId: entries > 1 ? `m${entries - 1}` : null, timestamp: new Date().toISOString(), message });
     }
     await fake.fire("agent_settled", { aborted: more.aborted ?? false });
     await Bun.sleep(5);

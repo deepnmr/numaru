@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { guardFile, showLimits } from "../../src/memory/confine.ts";
 import { repairDescription } from "../../src/memory/files.ts";
 import { runTidy } from "../../src/memory/jobs.ts";
+import { git, Repo } from "../../src/memory/repo.ts";
+import { commitEdits, screen, type Kind } from "../../src/memory/screen.ts";
 import { Schedule } from "../../src/memory/schedule.ts";
 import { file, world, type Work } from "./support.ts";
 
@@ -20,6 +22,8 @@ const before = new Map([
   ["reference/full.md", file("Full", "text")],
   ["notes/facts/2026-01.md", file("Facts", "- [2026-01-01] a")],
 ]);
+/** The folder of numaru above a worktree in `memory/agents/<id>/runtime/worktrees/`. */
+const fakeRoot = (worktree: string) => join(worktree, "../../../../../..");
 type Files = Record<string, string | null>;
 const put = (dir: string, files: Files) => {
   for (const [path, text] of Object.entries(files)) {
@@ -101,24 +105,37 @@ test("a run whose every change was refused counts neither as a success nor as a 
   expect(schedule.state().park.streak).toBe(0);
 });
 
-test("a dream may condense a long note, but not empty one or change a protected one", async () => {
-  const { repo, result } = await reflect(edits({ "reference/long.md": file("Long", "- short"), "reference/full.md": "", "reference/fixed.md": null }), "about notes");
-  expect(result).toMatchObject({ outcome: "merged", paths: ["reference/long.md"], leftOut: 1 });
-  expect(repo.read("reference/long.md")).toContain("- short");
-  expect(repo.read("reference/full.md")).toContain("text");
-  expect(repo.read("reference/fixed.md")).toContain("stays");
+test("a dream that condenses, empties or removes a note gets it back, whatever folder it lies in", async () => {
+  const base = new Map([...before, ["skills/old/SKILL.md", "---\nname: old\ndescription: Old\n---\n1. Do it"]]);
+  const { repo, result } = await reflect(
+    edits({
+      "reference/long.md": file("Long", "- short"),
+      "reference/full.md": "",
+      "reference/fixed.md": null,
+      "notes/facts/2026-01.md": null,
+      "ARCHIVE.md": "January: a",
+      "skills/old/SKILL.md": null,
+      "reference/old.md": file("Old", "to move\nsecond line\nthird line\nand one more"),
+    }),
+    "about notes",
+    base,
+  );
+  expect(result).toMatchObject({ outcome: "merged", leftOut: 5 });
+  expect(repo.read("ARCHIVE.md")).toBeUndefined();
+  expect(result.detail).toContain("ARCHIVE.md (notes of this dream were put back, and this new one holds no line of an old note)");
+  for (const path of ["reference/long.md", "reference/full.md", "reference/fixed.md", "notes/facts/2026-01.md", "skills/old/SKILL.md"]) expect(repo.read(path)).toBe(base.get(path));
+  expect(result.detail).toContain("reference/long.md (200 of 200 lines would be gone from the memory");
+  expect(repo.read("reference/old.md")).toContain("and one more");
 });
 
-test("a dream may move the lines of system/ and people/, but a note there that lost one goes back", async () => {
+test("a dream may move lines, follow a note that moved and add to a line's state, but a note that lost a line goes back", async () => {
   const base = new Map([
     ...before,
     ["system/cut.md", file("Cut", "- first\n- second\n- third")],
     ["system/gone.md", file("Gone", "- only here")],
     ["system/moved.md", file("Moved", "## Part\n- one\n- two")],
     ["system/whole.md", file("Whole", "- whole")],
-    ["system/twice.md", file("Twice", "- same words\n- its own")],
-    ["system/also.md", file("Also", "- same words\n- other")],
-    ["system/marked.md", file("Marked", "- see [[reference/old.md]] and [it](../reference/old.md)\n- [2026-01-01] seen <!-- status: observed -->")],
+    ["system/marked.md", file("Marked", "- see [[reference/old.md]] and [it](../reference/old.md)\n- [2026-01-01] seen <!-- src: m1; status: observed -->")],
     ["people/kim/card.md", file("Kim", "IDENTITY: Kim\nATTRIBUTE: likes tea")],
   ]);
   const { repo, result } = await reflect(
@@ -129,8 +146,9 @@ test("a dream may move the lines of system/ and people/, but a note there that l
       "reference/part.md": file("Part", "## Part\n- one\n- two"),
       "system/whole.md": null,
       "reference/whole.md": file("Whole, moved", "- whole"),
-      "system/twice.md": file("Twice", "- its own"),
-      "system/marked.md": file("Marked", "- see [[reference/new.md]] and [it](../reference/new.md)\n- [2026-01-01] seen <!-- status: disconfirmed -->"),
+      "reference/old.md": null,
+      "reference/new.md": before.get("reference/old.md")!,
+      "system/marked.md": file("Marked", "- see [[reference/new.md]] and [it](../reference/new.md)\n- [2026-01-01] seen <!-- src: m1; status: disconfirmed -->"),
       "people/kim/card.md": file("Kim", "IDENTITY: Kim"),
     }),
     "about notes",
@@ -138,22 +156,41 @@ test("a dream may move the lines of system/ and people/, but a note there that l
   );
   expect(result).toMatchObject({ outcome: "merged", leftOut: 3 });
   expect(result.detail).toContain("system/cut.md (3 of 3 lines would be gone from the memory");
+  expect(result.detail).toContain("people/kim/card.md (1 of 2 lines would be gone from what is kept about this person");
   for (const path of ["system/cut.md", "system/gone.md", "people/kim/card.md"]) expect(repo.read(path)).toBe(base.get(path));
-  expect(result.paths).toEqual(["reference/part.md", "reference/whole.md", "system/marked.md", "system/moved.md", "system/twice.md", "system/whole.md"]);
+  expect(result.paths).toEqual(["reference/new.md", "reference/old.md", "reference/part.md", "reference/whole.md", "system/marked.md", "system/moved.md", "system/whole.md"]);
 });
 
-test("a line whose new place is refused, or whose two copies both go, is not lost", async () => {
-  const base = new Map([...before, ["system/a.md", file("A", "- kept\n- moves")], ["system/b.md", file("B", "- twin\n- b")], ["system/c.md", file("C", "- twin\n- c")]]);
+test("a fact moved word for word into ARCHIVE.md lets its month go, and links to it may follow", async () => {
+  const base = new Map([...before, ["notes/hub.md", "- months: [[notes/facts/2026-01.md]]"]]);
   const { repo, result } = await reflect(
-    edits({ "system/a.md": file("A", "- kept"), "reference/bad.md": "no header\n- moves", "system/b.md": file("B", "- b"), "system/c.md": file("C", "- c") }),
+    edits({ "notes/facts/2026-01.md": null, "ARCHIVE.md": "## notes/facts/2026-01.md\n- [2026-01-01] a", "notes/hub.md": "- months: [[ARCHIVE.md]]" }),
     "about notes",
     base,
   );
-  expect(repo.read("system/a.md")).toBe(base.get("system/a.md"));
+  expect(result.leftOut).toBeUndefined();
+  expect(repo.read("notes/facts/2026-01.md")).toBeUndefined();
+  expect(result.paths).toEqual(["ARCHIVE.md", "notes/facts/2026-01.md", "notes/hub.md"]);
+});
+
+test("a line whose new place is refused, or one of whose two copies goes, is not let go", async () => {
+  const base = new Map([...before, ["system/a.md", file("A", "- kept\n- moves")], ["notes/b.md", "- twin\n- b"], ["notes/c.md", "- twin\n- c"], ["notes/d.md", "- same\n- same"]]);
+  const { repo, result } = await reflect(
+    edits({ "system/a.md": file("A", "- kept"), "reference/bad.md": "no header\n- moves", "notes/b.md": "- b", "notes/d.md": "- same", "reference/full.md": file("Full", "text\nmore") }),
+    "about notes",
+    base,
+  );
+  for (const path of ["system/a.md", "notes/b.md", "notes/d.md"]) expect(repo.read(path)).toBe(base.get(path));
   expect(repo.read("reference/bad.md")).toBeUndefined();
-  // One of the two copies is enough.
-  expect([repo.read("system/b.md"), repo.read("system/c.md")].filter((text) => text?.includes("- twin"))).toHaveLength(1);
-  expect(result).toMatchObject({ outcome: "merged", leftOut: 3 });
+  expect(result).toMatchObject({ outcome: "merged", leftOut: 4 });
+});
+
+test("a reflection cannot take away a file that a read-only note links to", async () => {
+  const base = new Map([...before, ["reference/fixed.md", "---\ndescription: Fixed\nread_only: true\n---\nsee [[reference/old.md]]"]]);
+  const { repo, result } = await reflect(edits({ "reference/old.md": null, "reference/full.md": null }), "", base);
+  expect(result).toMatchObject({ outcome: "merged", paths: ["reference/full.md"], leftOut: 1 });
+  expect(result.detail).toContain("reference/old.md (reference/fixed.md stays as it was and links to this file)");
+  expect(repo.read("reference/old.md")).toBe(base.get("reference/old.md"));
 });
 
 test("lines that were moved to another note are not lost, and a refused move leaves the note where it was", async () => {
@@ -179,6 +216,120 @@ test("a secret in an earlier commit of the job never reaches the history", async
   expect(result).toMatchObject({ outcome: "merged", paths: ["notes/a.md", "notes/b.md"] });
   expect(repo.read("notes/a.md")).toBe("clean");
   expect(repo.run(["log", "-p", "HEAD"]).stdout).not.toContain(secret);
+});
+
+/** A worktree as a job gets it, for checks without the job around them. */
+function branch(files: Files, base = before) {
+  const made = world();
+  dispose = () => made.fake.dispose();
+  const { repo } = made;
+  repo.init(base);
+  const from = repo.head()!;
+  const worktree = join(repo.runtime, "worktrees", "1-run-1");
+  repo.run(["worktree", "add", "--quiet", "-b", "memory/1-run-1", worktree, from]);
+  const take = (kind: Kind = "reflection") => {
+    commitEdits(worktree, kind, join(repo.runtime, "none"));
+    return screen(repo, worktree, from, git(worktree, ["rev-parse", "HEAD"]).stdout.trim(), kind);
+  };
+  put(worktree, files);
+  return { repo, from, worktree, take };
+}
+
+test("what was left out is known again when the check of the branch is repeated", () => {
+  const { repo, from, worktree, take } = branch({ "reference/bad.md": "no header", "reference/good.md": file("Good", "x") });
+  // Left by a check that was killed.
+  writeFileSync(`${worktree}.index.lock`, "");
+  const first = take();
+  expect(first).toMatchObject({ paths: ["reference/good.md"], leftOut: [{ path: "reference/bad.md" }] });
+  expect(git(worktree, ["status", "--porcelain"]).stdout).toBe("");
+  expect(readdirSync(dirname(worktree))).toEqual(["1-run-1"]);
+  expect(take()).toEqual(first);
+  expect(repo.run(["rev-list", "--count", `${from}..memory/1-run-1`]).stdout.trim()).toBe("1");
+});
+
+test("a branch of which nothing may stay keeps a commit that says so", () => {
+  const { repo, from, take } = branch({ "reference/bad.md": "no header", [`notes/${secret}.md`]: "x" });
+  const first = take();
+  if ("refused" in first) throw new Error(first.refused);
+  expect(first).toMatchObject({ paths: [] });
+  expect(first.leftOut).toHaveLength(2);
+  expect(first.tip).not.toBe(from);
+  expect(repo.run(["diff", "--name-only", from, first.tip]).stdout).toBe("");
+  expect(repo.run(["log", "--format=%B", `${from}..${first.tip}`]).stdout).not.toContain(secret);
+  expect(take()).toEqual(first);
+});
+
+test("a check that was cut off before the folder followed the branch lets nothing back in", () => {
+  const { worktree, take } = branch({ "reference/bad.md": "no header", "reference/good.md": file("Good", "x") });
+  const first = take();
+  // The branch is at the finished commit, the folder still holds what the job wrote.
+  put(worktree, { "reference/bad.md": file("Bad", "a header now, refused all the same") });
+  const again = take();
+  expect(again).toMatchObject({ paths: ["reference/good.md"], leftOut: (first as { leftOut: unknown[] }).leftOut });
+  expect(existsSync(join(worktree, "reference/bad.md"))).toBe(false);
+});
+
+test("a stop before the finished commit leaves the branch as the job made it", () => {
+  const { repo, worktree, take } = branch({ "reference/bad.md": "no header", "reference/good.md": file("Good", "x") });
+  commitEdits(worktree, "reflection", join(repo.runtime, "none"));
+  const made = git(worktree, ["rev-parse", "HEAD"]).stdout.trim();
+  // A folder in the place of the index makes the first step fail.
+  mkdirSync(`${worktree}.index.lock`);
+  expect(() => take()).toThrow();
+  expect(git(worktree, ["rev-parse", "HEAD"]).stdout.trim()).toBe(made);
+  expect(git(worktree, ["status", "--porcelain"]).stdout).toBe("");
+  rmSync(`${worktree}.index.lock`, { recursive: true });
+  expect(take()).toMatchObject({ paths: ["reference/good.md"], leftOut: [{ path: "reference/bad.md" }] });
+});
+
+test("a file goes back also when the job put a folder in its place, and keeps its mode", () => {
+  const { repo, worktree, take } = branch({ "reference/old.md": null, "reference/full.md": file("Full", "text\nmore") });
+  put(worktree, { "reference/old.md/part.md": "no header" });
+  const taken = take("dream") as { tip: string; paths: string[] };
+  expect(taken.paths).toEqual(["reference/full.md"]);
+  expect(repo.show(taken.tip, "reference/old.md")).toBe(before.get("reference/old.md"));
+  expect(repo.run(["ls-tree", taken.tip, "reference/old.md"]).stdout).toStartWith("100644 blob");
+});
+
+test("a job that is taken up again after its check was cut off still tells what was left out", async () => {
+  const { result, fake } = await reflect((spec) => {
+    put(spec.worktree, { "reference/bad.md": "no header" });
+    commitEdits(spec.worktree, "reflection", spec.message);
+    const repo = new Repo(fakeRoot(spec.worktree), spec.env.AGENT_ID!);
+    screen(repo, spec.worktree, spec.base, git(spec.worktree, ["rev-parse", "HEAD"]).stdout.trim(), "reflection");
+    return {};
+  });
+  expect(result).toMatchObject({ outcome: "no_changes", leftOut: 1 });
+  expect(result.detail).toContain("reference/bad.md (invalid front matter");
+  expect(fake.notes.at(-1)!.message).toContain("Kept nothing from the last reflection");
+});
+
+test("a check asks git as often for many notes as for one", () => {
+  const notes = (count: number, more = "") => Object.fromEntries(Array.from({ length: count }, (_, i) => [`reference/n${i}.md`, file(`N${i}`, `- line ${i}${more}`)]));
+  const asked = (count: number, kind: Kind, bad: number) => {
+    const { repo, take } = branch({ ...notes(count, "\n- more"), ...Object.fromEntries(Object.entries(notes(bad)).map(([path]) => [path, "no header"])) }, new Map(Object.entries(notes(count))));
+    let calls = 0;
+    const run = repo.run.bind(repo);
+    repo.run = (args, options) => (calls++, run(args, options));
+    const taken = take(kind) as { paths: string[]; leftOut: unknown[] };
+    expect([taken.paths.length, taken.leftOut.length]).toEqual([count - bad, bad]);
+    dispose();
+    return calls;
+  };
+  for (const kind of ["reflection", "dream"] as const) {
+    expect(asked(36, kind, 0)).toBe(asked(2, kind, 0));
+    expect(asked(36, kind, 0)).toBeLessThanOrEqual(8);
+    expect(asked(36, kind, 12)).toBe(asked(3, kind, 1));
+  }
+});
+
+test("a file that is not text does not hide the secret in the next one", () => {
+  const { repo, worktree, take } = branch({ "reference/good.md": file("Good", "x") });
+  writeFileSync(join(worktree, "reference/a.bin"), Buffer.from(Array.from({ length: 300 }, () => 0xff)));
+  put(worktree, { "reference/b.md": file("B", `x ${secret}`) });
+  const taken = take() as { tip: string; paths: string[] };
+  expect(taken).toMatchObject({ paths: ["reference/a.bin", "reference/good.md"], leftOut: [{ path: "reference/b.md" }] });
+  expect([...repo.texts(taken.tip, ["reference/a.bin", "reference/good.md"])]).toEqual([["reference/a.bin", "\ufffd".repeat(300)], ["reference/good.md", file("Good", "x")]]);
 });
 
 test("names of files are never patterns", async () => {

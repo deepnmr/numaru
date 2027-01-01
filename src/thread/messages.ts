@@ -79,7 +79,11 @@ export type Sent = Outcome<{
   collapsed?: true;
   /** The session was closed and has been started again for this message. */
   woken?: true;
+  /** The session is closed and could not be started again for this message, which waits for its next start. */
+  not_woken?: NotWoken;
 }>;
+/** `path` is the folder the session works in. */
+export type NotWoken = { reason: "folder_missing"; path: string } | { reason: "start_failed"; path: string; message: string };
 
 export const openStates = "('queued','admitting','admitted')";
 

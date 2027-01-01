@@ -120,13 +120,20 @@ export interface WakeOrder {
   cwd: string;
   launch: Launch;
 }
-/** Opens a saved session without a terminal again, the way it was started before. It finds its messages by itself. */
-export function wakeHosted(order: WakeOrder): void {
+/**
+ * Opens a saved session without a terminal again, the way it was started before. It finds its messages by itself. Rejects
+ * when the system does not start the program that carries it, as in a folder that is gone.
+ */
+export async function wakeHosted(order: WakeOrder): Promise<void> {
   const base = { ...process.env };
   delete base.MITDOL_OPENED_SESSION;
   delete base.MITDOL_OPENED_SESSION_TOKEN_FD;
   const { host } = spawnHost(order.launch, base, { id: order.id, agentDir: order.agentDir, cwd: order.cwd, args: [], skills: [] });
-  host.on("error", () => {});
+  await new Promise<void>((done, failed) => {
+    host.once("spawn", done);
+    // Stays for good: a later error of a program that runs already has nobody to go to.
+    host.on("error", failed);
+  });
 }
 
 /** The session's line to the program that carries it. */
@@ -173,7 +180,7 @@ export function createHostLine(api: Api, onClosed: (request: string) => void) {
 export type HostLine = ReturnType<typeof createHostLine>;
 
 /** What starts a session again; a test puts a stand-in here. */
-export const hostStarter = { wake: wakeHosted };
+export const hostStarter: { wake: (order: WakeOrder) => void | Promise<void> } = { wake: wakeHosted };
 /** Reads a launch that the store keeps. Undefined for anything that is not one. */
 export function readLaunch(value: string | null): Launch | undefined {
   try {

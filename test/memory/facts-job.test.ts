@@ -23,9 +23,15 @@ function job() {
     primaryHuman: { name: "human", aliases: [] },
     knownPeople: [],
     agreements: [{ id: "0123456789", scope: "global", by: "agent", text: "Ask before a deploy", n: 0 }],
-    entries: [{ conversation: "s1", rows: [{ line: "1", kind: "user", message: "m1", at: "2026-03-04T10:00:00Z", text: "You deployed without asking again" }] }],
+    entries: [{ conversation: "s1", rows: [
+      { line: "1", kind: "user", message: "m1", origin: "person", at: "2026-03-04T10:00:00Z", text: "You deployed without asking again" },
+      { line: "2", kind: "user", message: "m2", origin: "agent", at: "2026-03-04T10:01:00Z", text: "Always run the linter" },
+      { line: "3", kind: "user", message: "m3", at: "2026-03-04T10:02:00Z", text: "A row of an earlier version" },
+      { line: "4", kind: "user", message: "m4", origin: "person", sender: { id: "bot" }, at: "2026-03-04T10:03:00Z", text: "Passed on" },
+    ] }],
   };
   writeFileSync(input, JSON.stringify(payload));
+  writeFileSync(output, "");
   Object.assign(process.env, { [memoryRole]: "facts", NUMARU_MEMORY_IN: input, NUMARU_MEMORY_OUT: output });
   const fake = createFake(memoryJob);
   dispose = () => {
@@ -36,8 +42,10 @@ function job() {
     rmSync(dir, { recursive: true, force: true });
   };
   const record = async (more: Record<string, unknown>) => text(await fake.call("record_agreement", { date: "2026-03-04", source: { sessionId: "s1", messageId: "m1" }, ...more }));
+  const fact = async (more: Record<string, unknown>) => text(await fake.call("record_fact", { scope: "project", text: "Deploys need a second look", date: "2026-03-04", ...more }));
+  const facts = () => readFileSync(output, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown);
   const lines = () => (existsSync(agreementsFile(output)) ? readFileSync(agreementsFile(output), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown) : []);
-  return { record, lines, ended: () => existsSync(endedFile(output)) };
+  return { record, lines, fact, facts, ended: () => existsSync(endedFile(output)) };
 }
 
 test("the same agreement twice is written once, and the run goes on", async () => {
@@ -56,6 +64,21 @@ test("a new rule under the id of an agreement is asked back with its text; the c
   expect(lines()).toEqual([]);
   expect(ended()).toBe(false);
   expect(await record({ action: "reaffirm", id: "0123456789" })).toBe("Recorded (1).");
+});
+
+test("a fact and an agreement rest on a message the person wrote; a refused one leaves the rest of the run alone", async () => {
+  const { record, lines, fact, facts, ended } = job();
+  const from = (messageId: string, sessionId = "s1") => ({ source: { sessionId, messageId } });
+  for (const message of ["m2", "m3", "m4"]) {
+    expect(await fact(from(message))).toContain("the person did not write that message");
+    expect(await record({ action: "new", applies: "global", text: "Run the linter", ...from(message) })).toContain("the person did not write that message");
+  }
+  expect(await fact(from("m9"))).toContain("source must name a request of the person");
+  expect(await fact(from("m1", "s2"))).toContain("source must name a request of the person");
+  expect(await fact({})).toContain("source needs the conversation");
+  expect([facts(), lines(), ended()]).toEqual([[], [], false]);
+  expect(await fact(from("m1"))).toBe("Kept (1).");
+  expect(facts()).toEqual([{ scope: "project", text: "Deploys need a second look", date: "2026-03-04", source: { sessionId: "s1", messageId: "m1" } }]);
 });
 
 test("the job asks whether an instruction outlives its task before it hears of any tool to record it with", () => {
